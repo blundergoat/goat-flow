@@ -13,6 +13,7 @@ import {
   describe,
   it,
   loadHelpers,
+  makeBrowserTerminalGlobals,
   makeLaunchPromptContext,
   makeContext,
   makeTerminalSession,
@@ -137,6 +138,67 @@ describe("dashboard terminal launch flow", () => {
       true,
     );
   });
+
+  // Retry deletes the running session, so a reconnect may offer it only while the session has never printed anything.
+  for (const [earlierOutput, phase, showsRetry] of [
+    ["working", "ready", false],
+    ["", "loading", true],
+  ] as const) {
+    it(`shows ${phase} after reconnecting a quiet session with ${earlierOutput ? "earlier" : "no"} output`, async () => {
+      const { globals, sockets } = makeBrowserTerminalGlobals();
+      const timers = createFakeTimers();
+      const session = makeTerminalSession({
+        id: "session-reconnect",
+        runner: "codex",
+        connected: false,
+        loadingPhase: "connecting",
+      });
+      const helpers = loadHelpers(
+        async () =>
+          ({
+            json: async () => ({
+              sessions: [
+                {
+                  ...session,
+                  status: "active",
+                  createdAt: new Date().toISOString(),
+                  lastInputAt: 1,
+                },
+              ],
+            }),
+          }) as Response,
+        timers,
+        { ...globals, readServerSessionInfo: (value: unknown) => value },
+      );
+      const ctx = makeContext({
+        activeSessionId: session.id,
+        sessions: [session],
+        _terminalRefs: { [session.id]: { retryPrompt: "original prompt" } },
+        openServerSession(row: unknown) {
+          return helpers.dashboardOpenServerSession(this, row);
+        },
+        connectTerminal(id: string, url: string) {
+          helpers.dashboardConnectTerminal(this, id, url);
+        },
+      });
+      ctx.connectTerminal(session.id, "/ws/terminal/session-reconnect");
+      sockets[0]?.onopen?.();
+      if (earlierOutput)
+        sockets[0]?.onmessage?.({
+          data: JSON.stringify({ type: "output", data: earlierOutput }),
+        });
+      sockets[0]?.onclose?.();
+
+      assert.equal(await helpers.dashboardReconnectTerminal(ctx), true);
+      sockets[1]?.onopen?.();
+      timers.tick(11_000);
+
+      const row = ctx.sessions.find((entry) => entry.id === session.id);
+      assert.equal(row?.connected, true);
+      assert.equal(row?.loadingPhase, phase);
+      assert.equal(row?.loadingShowRetry === true, showsRetry);
+    });
+  }
 
   it("keeps reporting capture metadata in recent-session projection", () => {
     const helpers = loadHelpers(

@@ -495,7 +495,7 @@ collapsed_desc_for() {
         "Tests") printf 'selected package test command' ;;
         "Dependency Audit") printf 'npm audit' ;;
         "Browser Tool Pins") printf 'browser-use · Playwright vs PyPI' ;;
-        "GOAT Flow Audit") printf 'all checks' ;;
+        "GOAT Flow Audit") printf 'setup checks' ;;
         "Learning-Loop Schema") printf 'footguns + lessons valid' ;;
         "Content Drift") printf 'cold-path content lint · view-name drift' ;;
         "Doc/Code Drift") printf 'arch counts · setup IDs · code-map' ;;

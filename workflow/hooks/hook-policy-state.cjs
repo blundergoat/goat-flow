@@ -19,12 +19,22 @@ const POLICY_ALIASES = {
   "deny-git-mutations": ["deny-git-mutations"],
 };
 
-// Recognize the policy switches whose saved choices determine whether launchers enforce protection.
+/**
+ * Select the hooks that require strict config validation and default to enabled.
+ *
+ * @param {string} hookId - canonical hook name the caller is looking up
+ * @returns {boolean} True for either policy switch. Retired aliases are resolved separately when reading YAML.
+ */
 function isPolicyHook(hookId) {
   return Object.hasOwn(POLICY_ALIASES, hookId);
 }
 
-// Recognize plain YAML mappings; nulls and lists cannot hold the user's named policy choices.
+/**
+ * Check whether a YAML value can hold named settings.
+ *
+ * @param {unknown} yamlNode - decoded value to inspect before reading any keys
+ * @returns {boolean} True for plain objects, including those with a null prototype. Lists and null return false.
+ */
 function isMapping(yamlNode) {
   return (
     yamlNode !== null &&
@@ -36,9 +46,12 @@ function isMapping(yamlNode) {
 }
 
 /**
- * Read an alias's explicit choice before conflict resolution. A missing `enabled` field supplies no choice.
+ * Read the saved choice for one hook name before checking its aliases for conflicts.
  *
- * @throws {Error} When the alias is not a mapping or its `enabled` field is not a boolean.
+ * @param {object} entry - YAML mapping for this spelling of the hook name
+ * @param {string} alias - name as written in the file, used in error messages
+ * @returns {boolean | undefined} The saved boolean, or undefined if the entry omits `enabled`.
+ * @throws {Error} For a non-mapping entry or a non-boolean `enabled` value.
  */
 function readEntryChoice(entry, alias) {
   // A malformed saved hook row cannot authorize disabling its protection.
@@ -53,8 +66,10 @@ function readEntryChoice(entry, alias) {
 }
 
 /**
- * Read explicit saved policy choices. An empty document or an absent `hooks` key leaves the defaults in effect.
+ * Read the project's explicit policy choices without filling in defaults.
  *
+ * @param {string} text - contents of the project's YAML config, or an empty string for a missing file
+ * @returns {object} Saved booleans by canonical hook name. An empty document or missing `hooks` section yields an empty object.
  * @throws {Error} When the YAML or policy choices are malformed or aliases disagree.
  */
 function parsePolicyChoices(text) {
@@ -85,8 +100,10 @@ function parsePolicyChoices(text) {
 }
 
 /**
- * Resolve current and retired policy spellings without letting iteration order determine the user's protection.
+ * Resolve current and retired names before deciding whether a saved choice disables protection.
  *
+ * @param {object} hooks - YAML hook entries to check for policy names and their aliases
+ * @returns {object} Explicit booleans by canonical name. Hooks without a saved choice are absent.
  * @throws {Error} When an alias is malformed or aliases for the same policy disagree.
  */
 function normalizePolicyChoices(hooks) {
@@ -111,8 +128,10 @@ function normalizePolicyChoices(hooks) {
 }
 
 /**
- * Inspect the config path without following links. A missing path leaves policy defaults in effect.
+ * Inspect a path without following its final symlink so the caller can identify linked files.
  *
+ * @param {string} file - file or directory path to check before trusting its contents
+ * @returns {import('node:fs').Stats | null} Metadata for the path itself, or null when the path is missing.
  * @throws {Error} When the filesystem reports a failure other than a missing path.
  */
 function statIfPresent(file) {
@@ -125,7 +144,13 @@ function statIfPresent(file) {
   }
 }
 
-// Compare file identity and timestamps so a replaced config cannot change protection during one read.
+/**
+ * Check whether a path still identifies the same file or directory with the same metadata.
+ *
+ * @param {object} before - filesystem snapshot taken before reading the policy
+ * @param {object} after - later snapshot of the path or open file descriptor
+ * @returns {boolean} True when device, inode, mode, link count, size and modification and status change times all match.
+ */
 function sameIdentity(before, after) {
   return (
     before.dev === after.dev &&
@@ -139,8 +164,11 @@ function sameIdentity(before, after) {
 }
 
 /**
- * Require the captured config identity before trusting a choice that could disable enforcement.
+ * Reject a policy choice if the file or a parent directory changed during inspection.
  *
+ * @param {object} before - original filesystem snapshot to compare against
+ * @param {object | null} after - current snapshot, or null if the path disappeared
+ * @returns {void} Lets the caller continue only if identity and metadata still match.
  * @throws {Error} When the path disappeared or its identity or metadata changed during the read.
  */
 function requireIdentity(before, after) {
@@ -150,10 +178,12 @@ function requireIdentity(before, after) {
 }
 
 /**
- * Read one validated descriptor under the physical selected root. This detects
+ * Read saved policy switches from a single open file and check its identity and parent directories before accepting the result.
+ * These checks detect observed replacements. They cannot guarantee safety in a hostile checkout.
  *
- * unsafe file shapes and observed replacements, not a hostile checkout attacker.
- * @throws {Error} When config cannot be parsed or its path/descriptor fails trust checks.
+ * @param {string} projectRoot - selected project whose physical root anchors `.goat-flow/config.yaml`
+ * @returns {object} Explicit choices by hook name. A missing workflow directory or config leaves the object empty and defaults in effect.
+ * @throws {Error} If the config is invalid, cannot be read safely or changes during the read.
  */
 function readPolicyChoices(projectRoot) {
   const root = fs.realpathSync(projectRoot);
@@ -173,7 +203,12 @@ function readPolicyChoices(projectRoot) {
     throw new Error("Hook config directory must be a physical directory");
   const file = path.join(directory, "config.yaml");
   const before = statIfPresent(file);
-  // Recheck the captured project and workflow directories before accepting a saved policy choice.
+  /**
+   * Recheck both directories before trusting the config or accepting its absence.
+   *
+   * @returns {void} Allows the read to finish if the project root and workflow directory still match their original snapshots.
+   * @throws {Error} If either directory changed or can no longer be inspected.
+   */
   const verifyParents = () => {
     requireIdentity(rootBefore, fs.statSync(root));
     requireIdentity(dirBefore, fs.lstatSync(directory));
@@ -220,7 +255,14 @@ const POLICY_INSTALL_DIRECTORIES = [
   ".github/hooks",
 ];
 
-/** Include legacy ownership only while that runtime remains in the incoming package. */
+/**
+ * Choose which files the installer compares to detect a change in ownership of GitHub protection.
+ *
+ * @param {string} bundledHooksRoot - incoming hooks directory to check for both legacy shell files
+ * @param {string} [installedHooksRoot] - directory to check for current files. Omitting it selects the current paths.
+ * @returns {readonly string[]} Relative paths. Use legacy files only if both ship and neither current file is installed.
+ * @throws {Error} If a filesystem error prevents checking either directory.
+ */
 function policyOwnershipFiles(bundledHooksRoot, installedHooksRoot) {
   const isLegacyInstall =
     installedHooksRoot &&
@@ -267,7 +309,12 @@ function policyUpgradeReview(
 ) {
   const original = effectivePolicyChoices(originalChoices);
   const requested = effectivePolicyChoices(requestedChoices);
-  // GitHub protection can change during migration only when the two switches disagree.
+  /**
+   * Identify upgrades where moving a check between guards could change whether it runs.
+   *
+   * @param {object} choices - effective settings for both guards, with enabled defaults applied
+   * @returns {boolean} True when exactly one guard is enabled.
+   */
   const hasMixedPolicyChoices = (choices) =>
     choices["deny-dangerous"] !== choices["deny-git-mutations"];
   // Missing or different ownership bytes cannot establish that the user already has the incoming GitHub policy.
@@ -291,8 +338,9 @@ function policyUpgradeReview(
 /**
  * Fingerprint one ownership file so installers can compare the user's installed policy with the bundled policy.
  *
+ * @param {string} file - installed or incoming policy file whose bytes determine whether the upgrade needs review
  * @returns {string|null} Exact byte hash, or null when the file is absent and prior ownership cannot be established.
- * @throws {Error} When the file is linked, unreadable or observed to change during inspection; installation must stop.
+ * @throws {Error} When the file is linked, unreadable or observed to change during inspection. Installation must stop.
  */
 function policyFileIdentity(file) {
   const before = statIfPresent(file);

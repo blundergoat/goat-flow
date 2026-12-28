@@ -1,9 +1,19 @@
 ---
 category: verification-environment
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-28
 ---
 
 **Scope:** Whether the build, tree, or sandbox that produced the evidence is the one the claim is about - a published package standing in for local source, a mutation sandbox that is not the checkout, and suite results taken while another session writes the tree. What counts as proof in general is [verification.md](verification.md); what a test must establish is [verification-testing.md](verification-testing.md).
+
+## Lesson: Git can skip a successful patch replay under the repository scratchpad
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** OBSERVED
+**Decision changed:** Before replaying a saved diff, check which repository Git sees and compare the patched files with the expected bytes.
+**Trigger phase:** VERIFY
+
+**Prevention:** From the replay folder, check `git rev-parse --show-toplevel`. Run `git apply` at the root of a disposable checkout or in an extracted tree outside any repository. Verify each target with `cmp` or a recorded hash. If a file stays unchanged, `git apply --verbose --check` can show which paths Git skipped.
+
+**What happened:** A Gruff trial replay extracted the original files under `.goat-flow/scratchpad/`. Both the check and apply commands exited zero. The copy of `workflow/skills/playbooks/gruff-code-quality.md` still matched the old guide. Git treated the scratch folder as a subdirectory of the surrounding checkout and skipped the paths in the diff. A fresh replay outside the checkout reproduced both guide files, both adapters and the two tests. Reversing the hook patch also restored all four original files.
 
 ## Lesson: Stryker sandboxes need local-state ignores and mutation-safe test selection
 

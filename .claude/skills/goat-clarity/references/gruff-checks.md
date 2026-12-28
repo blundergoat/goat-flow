@@ -58,25 +58,24 @@ Gruff says nothing about a comment that is wrong or repeats the code, or about a
 | Finding | What to do |
 |---|---|
 | Stale parameter tag | Compare the tag with the signature, then repair or remove it. When you rename a parameter, update its tag in the same edit; some releases do not report a leftover tag. |
-| Missing comment, tag or tag description | Let `code-comments.md` decide whether a reader needs it. If so, write the parameters, result and errors in the same edit, because a bare description can trade this finding for several others. |
-| Missing comment on a private helper whose name and types say everything | Leave it and tell the user why. Comment it only when a project instruction or a required gate demands it, and then say something the name does not. An instruction to run Gruff or a rule switched on in its config is not enough. |
+| Missing comment, tag or tag description | In edit mode, write the missing comment on selected code, including private helpers. The verified omission is the concrete `code-comments.md` defect. Use that guide for wording and layout. Cover the purpose, parameters, result and any errors in one edit. Fill only the gaps in an existing comment. Report findings on other code without editing it. |
 | Naming | Let `naming-and-placement.md` decide. A finding never justifies a rename by itself. |
 | Suppression or TODO without a reason | Report it. Never make up a reason. |
 | Complexity, size, types, dead code, tests, security and anything else outside comments and names | Do not fix it here. Report the count in one line, with the rule and file of each security finding, and route it as `SKILL.md` says. |
 
-## Compare the Two Runs
+## Compare the Runs
 
-Match findings by rule, file and symbol, and compare counts too. Several findings can share one identity,
+If you edit again after the second scan, rerun Gruff on the same files.
+Compare the first and final scans by rule, file, symbol and count. Several findings can share one identity,
 and an equal or lower total can hide a new finding.
 
-- **Renames:** a finding on the old name disappears and comes back under the new name. Report it as moved, neither fixed nor new. The move is no reason to add a comment.
-- **Accepted findings:** the project's baseline, usually `gruff-baseline.json`, lists findings it accepted, and Gruff can leave them out of the report. After a rename, one can come back and look new. If the baseline lists the old name, report the finding as moved and tell the user that entry is out of date. If a required gate now fails without a comment, write a useful one and tell the user why it is there; never regenerate the baseline to make the gate pass.
+- **Renames:** a finding can follow a symbol to its new name. Report it as moved, neither fixed nor new. If Gruff flags a missing comment on a function you rename, write it. Count a repair only when the final scan confirms it.
+- **Accepted findings:** the project's baseline, usually `gruff-baseline.json`, can hide a finding until a rename. If the baseline lists the old name, report the move and tell the user that entry is out of date. Apply the same comment rule to the renamed code and never regenerate the baseline to make the gate pass.
 - **Suppressions:** keep a suppression directive directly next to the code it covers. A comment added between them can switch the suppression off, and so can a reason in the wrong form. Write a reason only in the tool's own syntax, such as ESLint's `-- reason`, and put anything else above the directive.
 
 ## Edit Hook Replies
 
-The `gruff-code-quality` hook may report findings after an edit. Judge them the same way. A finding that only
-moved to a new name needs no comment, and a silent hook never replaces the second run.
+Apply the same rules to findings from the `gruff-code-quality` hook after an edit. Run the second scan even if the hook stays silent.
 
 ## Gruff Settings
 
@@ -85,8 +84,10 @@ Never change Gruff configuration, thresholds, allowlists, baselines or suppressi
 ## Tell the User
 
 Say in plain words how many findings there were before and after, and which you fixed, which moved with a
-rename, which your edits added and which you left, grouping the last two by reason. Record both runs and the
+rename, which your edits added and which you left, grouping the last two by reason. Record each run and the
 comparison in the command-evidence ledger.
 
-Illustrative wording, not a real result: "The missing-comment note on `fmtDate` now appears under `formatDate`.
-It is the same note, left because the name already says what the function does."
+Illustrative example
+
+"I added the missing comment when I renamed `fmtDate` to `formatDate`. The second scan confirmed the fix.
+I reported the same finding on a helper outside the selection and left that helper unchanged."

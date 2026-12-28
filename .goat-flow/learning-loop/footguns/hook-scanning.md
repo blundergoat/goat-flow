@@ -1,6 +1,6 @@
 ---
 category: hook-scanning
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-28
 ---
 
 **Scope:** What a hook-driven scanner can and cannot see: changed-file enumeration, diff and rename detection, gitignore and gitattribute interactions, and language or block parsing. Hook registration, launcher runtime, and policy-module behaviour live in `hooks.md`; execution cost lives in `hook-performance.md`; installation and per-agent config live in `hook-installation.md`.
@@ -106,7 +106,7 @@ A bare copy does not escape it: Git 2.43 reads a bare repository's attributes fr
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** Read the symbol under each docblock you touch; a clean analyzer is not attribution evidence, and ADR-059 treats a Gruff documentation finding as a candidate, not a mandate. Two comment blocks with nothing between them mean one is orphaned; find the symbol it was written for instead of deleting it. Treat `@param` and `@return` accuracy on non-exported functions as unchecked, confirm a repeated tag line still describes each site, and when `docs.stale-param-tag` fires, count the tags against the signature before editing because the reported symbol may already be correct.
+**Prevention:** Read the declaration and body below every comment you touch. Under ADR-059, write the comment when a Gruff `docs.*` rule flags code you add, change or were asked to document. A clean Gruff scan cannot tell you whether the comment is true or belongs to that symbol. If two blocks sit together, find which symbol each describes. Check each repeated tag against its own function, including private helpers. When `docs.stale-param-tag` fires, compare the tags with the signature before editing because the reported symbol may already be correct.
 
 **Symptoms:** A docblock that drifted onto a neighbouring function, or a copy-pasted `@param` line still describing its donor, satisfies every enabled rule and reads as clean.
 

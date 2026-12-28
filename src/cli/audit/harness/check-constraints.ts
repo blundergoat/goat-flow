@@ -777,6 +777,9 @@ const settingsRulesMatched: HarnessCheck = {
     normative_level: "BEST_PRACTICE",
     evidence_paths: ["docs/harness-audit.md", "docs/audit-checks.md"],
   },
+  /** Return true when no selected agent keeps permission rules in JSON, so an unchecked agent earns no credit. */
+  skip: (ctx) =>
+    !ctx.agents.some(({ agent }) => agent.settingsFile?.endsWith(".json")),
   /** Run the Permission rules use forms the agent matches check. */
   run: (ctx) => {
     const findings: string[] = [];

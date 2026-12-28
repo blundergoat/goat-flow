@@ -459,6 +459,18 @@ Index/Git files add `blob`; Git files also add `revision`. Modes are `100644` or
 Diff inventory lists changed literal paths without rename inference.
 Optional rename pairs contain `old,new` and must uniquely pair a deleted member with an added member; they grant no additional authority.
 
+**Check one live file.** From a goat-flow source checkout with dependencies installed, run this in Bash with `sha256sum` available.
+
+```bash
+version=$(node -p 'require("./package.json").version')
+node --import tsx src/cli/cli.ts review snapshot --project . --expected-version "$version" <<'JSON'
+{"schema":"goat-review-request/v1","source":{"kind":"paths","paths":[{"path":"docs/cli.md","from":"live"}]}}
+JSON
+sha256sum docs/cli.md
+```
+
+Check that `authority.inventory[0].path` is `docs/cli.md` and `new.sha256` on that entry matches the digest printed by `sha256sum`. The overall `authority.fingerprint` identifies the snapshot. If the hashes differ, check the selected path and whether it changed between reads. Keep the original capture and repeat the check.
+
 Hashes use exact raw bytes, without Git object framing, filters, text conversion, or newline normalization.
 Canonical JSON sorts object keys lexicographically and protocol path arrays by UTF-8 bytes, uses no insignificant whitespace,
 and escapes literal <, >, &, backtick, and pipe as lowercase Unicode escapes. Integers must be exact and safe; unpaired surrogates are rejected.
@@ -586,11 +598,13 @@ Refuter-confirmed IDs may finish confirmed or adjusted; refuted/unresolved resul
 Locally verified leads are counted separately and cannot reuse an outcome ID.
 Legacy `no` and `skipped` rows have zero counts, model=n/a, and no outcomes; a decline alone does not imply refuter failure.
 
-PR provenance assigns each active finding exactly one class: overlap-confirmed, local-only, bot-only-locally-verified, or disputed-match.
-Only tags before the bold finding title declare provenance or refuter participation; tags mentioned in prose carry no credit.
+For numeric PR counts, give each active finding one provenance class. Put the tag in square brackets before the bold title.
+The accepted forms are `[overlap-confirmed:<reviewer>]`, `[local-only]`, `[bot-only-locally-verified:<reviewer>]` and `[disputed-match:<reviewer>]`.
+Only tags before the title declare provenance or refuter participation. Tags in the explanation carry no credit.
 Multiple reviewers may confirm the same class, but its finding counts once. Counters and missed-ID lists match the active prefix tags.
-A successful empty response uses `no-automated-review-present`.
-Missing ingestion uses whole-row `n/a`, `automated-review-uningested`, and a reason. Locally, omit provenance; legacy whole-row n/a remains readable.
+Use `no-automated-review-present` only when a complete check found no automated review. A readable review whose findings were all resolved still gets numeric counts.
+For missing or incomplete retrieval, use whole-row `n/a`, `automated-review-uningested` and a reason. Keep verified findings and credit their sources in reconciliation. Omit provenance tags, counts and missed-ID lists.
+Outside PR mode, omit provenance. Legacy whole-row `n/a` remains readable.
 
 **Receipts.** Final bundle and nonzero ledger paths stay beneath the selected project's `.goat-flow/logs/review/`.
 Every existing ancestor must be a real directory and the leaf a regular file; symlinks and observed substitutions are rejected.
@@ -945,7 +959,7 @@ Gitignored state is not disposable cache.
 
 Before `managed.json` exists, the public CLI inventories every supported agent's legacy `.goat-flow/state/install/<agent>.json` evidence together. Clean, version-ordered evidence bootstraps receipt-free v2 state. One malformed legacy file, or equal or unrankable versions that disagree on a path hash, blocks every agent because selecting one agent cannot resolve project-wide history. Repair the paths named by `goat-flow status . --format json`, then rerun that command; `--force` cannot choose baseline history. Once `managed.json` exists, legacy hashes never regain baseline authority. A public install publishes the v2 state and replaces every supported agent file with a hashless cutover marker under the complete write claims before target mutation. A missing or incompatible marker is reported as `cutover-incompatible` and repaired only through the public install path.
 
-The preview lists every path an approved install may write: source-backed `system-owned` manifest records and the selected agent's canonical skill mirror. It also lists `.goat-flow/config.yaml`, the agent's settings and hook config, the project root `.gitignore`, seeded policy guidance, the active-plan marker, commit guidance, `.goat-flow/state/install/managed.json`, every supported agent's `.goat-flow/state/install/<agent>.json` cutover marker, and the generated learning-loop indexes. Two rows appear only when install may write them or the file already exists: `.goat-flow/plans/.active`, which install writes only when exactly one version-named plan directory exists, and commit guidance, which it writes only in a Git project. Old goat-flow files (retired Bash hook files and replaced playbooks) appear as `remove`, `preserve` or `none` rows; deprecated skill folders that `--clean-deprecated` removes and pre-1.9 path migrations are not listed.
+The preview lists every path an approved install may write: source-backed `system-owned` manifest records and the selected agent's canonical skill mirror. It also lists `.goat-flow/config.yaml`, the agent's settings and hook config, the project root `.gitignore`, seeded policy guidance, the active-plan marker, commit guidance, `.goat-flow/state/install/managed.json`, every supported agent's `.goat-flow/state/install/<agent>.json` cutover marker, and the generated learning-loop indexes. Two rows appear only when install may write them or the file already exists: `.goat-flow/plans/.active`, which install writes only when exactly one version-named plan directory exists, and commit guidance, which it writes only in a Git project. Old goat-flow files (retired Bash hook files and replaced playbooks) appear as `remove`, `preserve` or `none` rows; deprecated skill folders that `--clean-deprecated` removes and pre-1.9 path migrations are not listed. Markdown that goat-flow does not ship in a goat skill's `references/` folder, including files your team added, appears as `remove`, because install deletes it. To keep one of these files, move it to `docs/coding-standards/` before you install. `upgrade` keeps them.
 
 After managed verification, install-state recording, post-install writes and claim release succeed, public `install` and `setup --apply` print a short closing summary. It counts actual changed preview paths, names replaced local content and observed hook-registration changes by agent and hook, and reports preserved local edits. A disabled Stop registration can be removed; disabled deny policies retain their neutral registrations. Requested force flags alone do not count as completed replacements. Failed or interrupted installs do not print verified completion.
 
@@ -999,7 +1013,7 @@ While another agent's config still runs them, the hook files stay, the install s
 The install for the last of those agents removes the retired files.
 
 Read the preview before each install. In an agent shell it prints JSON, because JSON is the default whenever output is not a terminal; add `--format text` for the short form.
-Its header gives the verdict, the count of rows per action, the user-owned files and other agents' configs this install writes, and, while other agents still run the retired hooks, the configs whose installs finish that cleanup.
+Its header gives the verdict, the count of rows per action, the user-owned files and other agents' configs this install writes, any skill references it deletes, and, while other agents still run the retired hooks, the configs whose installs finish that cleanup.
 In JSON, read the top-level `verdict` for the outcome and `summary` for action counts, affected files and pending cleanup. Another agent's skills read `peer-managed` with action `none`.
 The verdict is `pass` when this install has nothing left to write or remove: generated files such as indexes and install records do not count, because install rebuilds them from current state. A kept local edit, a stale install receipt, or another agent's config still running the retired hooks keeps the verdict at `ready`.
 After the last agent's install, each agent's preview reads `pass`. Repeating a command whose `--force-path` names a conflict an earlier run already resolved prints a warning and continues.

@@ -73,6 +73,9 @@ function skipWhenHardlinksUnsupported(
 
 const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
 
+/** Noon local time on 17 May 2026. Event files take the local date, so this one is `2026-05-17.jsonl` in every timezone. */
+const LOCAL_NOON_TIMESTAMP = new Date(2026, 4, 17, 12).toISOString();
+
 const CURRENT_EVENT_KINDS = {
   "terminal.create": "terminal.create",
   "terminal.delete": "terminal.delete",
@@ -432,7 +435,7 @@ describe("EvidenceEnvelope", () => {
           eventType: "audit.run",
           actor: "server",
           projectRoot: root,
-          timestamp: "2026-05-17T00:00:00.000Z",
+          timestamp: LOCAL_NOON_TIMESTAMP,
           payload: { status: "pass" },
         });
 
@@ -468,7 +471,7 @@ describe("EvidenceEnvelope", () => {
         eventType: "audit.run",
         actor: "server",
         projectRoot: root,
-        timestamp: "2026-05-17T00:00:00.000Z",
+        timestamp: LOCAL_NOON_TIMESTAMP,
         payload: { status: "pass" },
       });
 

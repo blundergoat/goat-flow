@@ -3,20 +3,15 @@ goat-flow-reference-version: "1.22.0"
 ---
 # Gruff Code Quality
 
-Use for `gruff-go`, `gruff-rs`, `gruff-ts`, `gruff-php`, `gruff-py` or [edit hook feedback](#edit-hook-feedback). Fix one cluster, rerun the analyzer on it, then verify the project. Static analysis supplements tests, typecheck, lint and maintainer judgment.
+Use for `gruff-go`, `gruff-rs`, `gruff-ts`, `gruff-php`, `gruff-py` or [edit hook feedback](#edit-hook-feedback). Gruff supplements tests, typecheck, lint and maintainer judgment.
+
+A reviewer should be able to predict a call's result from its signature and comment, then check that prediction against the code. After security and correctness, start with [missing parameter and return comments](#documentation-findings).
 
 ## Availability Check
 
-Set `target` from the requested language; another gruff binary is not enough.
+Set `target` for the requested language. Verify that exact tool.
 
-Start with project-declared paths and wrappers. A repo-relative
-`hooks.gruff-code-quality.binaries.<go|rs|ts|php|py>` path in
-`.goat-flow/config.yaml` is explicit project authority for a non-standard or nested install; verify
-that it is executable and remains inside the project. Look for a wrapper in `bin/`, `bin/test/`,
-`scripts/`, or package scripts, inspect what it invokes, and prefer it for the capabilities it owns.
-Wrappers often preserve the working directory, config discovery, or exit-code contract that a raw
-binary call would lose. Do not assume a wrapper forwards raw-binary flags such as `--version`,
-`--help`, or `--format`.
+Check `hooks.gruff-code-quality.binaries.<go|rs|ts|php|py>` in `.goat-flow/config.yaml` first. When configured, it must name an executable inside the project by relative path. Report invalid settings without falling back. Inspect wrappers in `bin/`, `bin/test/`, `scripts/` and package scripts. Prefer them for supported operations. Wrappers can preserve working directory, config and exit behaviour, but may not forward `--version`, `--help` or `--format`.
 
 Availability discovery only inspects wrappers and existing executable paths. It never invokes a package resolver, installer, init command, or dependency-fetching wrapper. Run a wrapper only after inspection proves it uses an already-present executable.
 
@@ -24,19 +19,19 @@ Availability discovery only inspects wrappers and existing executable paths. It 
 target=gruff-ts  # gruff-go | gruff-rs | gruff-ts | gruff-php | gruff-py
 wrapper=
 for candidate in "bin/test/$target.sh" "bin/$target.sh" "scripts/$target.sh"; do
-  if [ -x "$candidate" ]; then wrapper="$candidate"; break; fi
+  if [ -x "$candidate" ]; then wrapper="$PWD/$candidate"; break; fi
 done
 
 found=
 for candidate in \
-  "target/release/$target" \
-  "bin/$target" \
-  "vendor/bin/$target" \
-  "vendor/blundergoat/$target/bin/$target" \
-  "node_modules/.bin/$target" \
-  "node_modules/@blundergoat/$target/bin/$target" \
-  ".venv/bin/$target" \
-  ".cargo-tools/bin/$target" \
+  "$PWD/target/release/$target" \
+  "$PWD/bin/$target" \
+  "$PWD/vendor/bin/$target" \
+  "$PWD/vendor/blundergoat/$target/bin/$target" \
+  "$PWD/node_modules/.bin/$target" \
+  "$PWD/node_modules/@blundergoat/$target/bin/$target" \
+  "$PWD/.venv/bin/$target" \
+  "$PWD/.cargo-tools/bin/$target" \
   "$HOME/.local/bin/$target" \
   "$target"
 do
@@ -59,11 +54,9 @@ printf 'analyzer:'; printf ' %q' "${analyzer[@]}"; echo
 "${analyzer[@]}" --help
 ```
 
-Run this from the selected project or owning subproject root. Start every later Gruff command with
-the words printed after `analyzer:`, or with the printed wrapper once you have inspected it.
-Do not recursively execute name-matched binaries from arbitrary child directories; configure an exact repo-relative path for a deliberately nested tool.
+Run this from the selected project or owning subproject root. Start every later Gruff command with the words printed after `analyzer:`, or with the printed wrapper once inspected. Do not recursively execute name-matched binaries. Configure an exact repo-relative path for a nested tool.
 
-If neither is found, say gruff is unavailable and use the project's normal lint/typecheck/tests; do not resolve tooling or invent gruff findings.
+If neither is found, say gruff is unavailable and use the project's normal lint/typecheck/tests. Do not resolve tooling or invent gruff findings.
 
 ## Project Authority
 
@@ -71,231 +64,227 @@ Project-owned Gruff configuration and accepted quality conventions control analy
 
 ## Intent
 
-Gruff work is a loop:
-
-1. Measure.
-2. Pick one cohesive cluster.
-3. Fix root causes, not symptoms.
-4. Rerun gruff on touched paths.
-5. Run normal verification for the changed code.
-
-Never claim a gruff finding is fixed from inspection. The targeted gruff rerun is the reproduction.
+Judge each fix from the reviewer's perspective. For review-only requests, report findings without edits. Never call a finding fixed without a targeted rerun.
 
 ## Tool vs Target
 
-When the user names a path, classify it before reading deeply:
-
-- **TOOL:** gruff checkout/package/binary/CLI reference to invoke.
-- **TARGET:** codebase or paths to scan/fix.
-
-If the user says "use X to find Y" and X has a binary, package metadata, or CLI README, treat X as the tool and Y as the target. If both readings remain plausible, ask one question before planning or editing.
+In "use X to check Y", X is the Gruff tool and Y the target code. Resolve ambiguous paths with the user before planning or editing.
 
 ## Command Selection
 
-Use the smallest command that answers the question. Examples use `gruff-ts`; type the printed analyzer in its place.
+Choose the smallest applicable command. Substitute the detected analyzer for `gruff-ts`.
 
-```bash
-gruff-ts summary
-gruff-ts analyse src/payments/charge.ts
-gruff-ts analyse --diff working-tree
-gruff-ts analyse --format json src/payments/charge.ts
-gruff-ts check-ignore src/generated/schema.ts
-gruff-ts list-rules --format json
-```
+- Orientation: `gruff-ts summary`
+- Findings while fixing: `gruff-ts analyse src/payments/charge.ts`
+- Findings in uncommitted work, new files included: `gruff-ts analyse --diff working-tree`
+- Every finding, fix advice, exact counts: `gruff-ts analyse --format json src/payments/charge.ts`
+- One rule or the full catalogue: `gruff-ts list-rules <rule-id>` or `gruff-ts list-rules --format json`
+- Verify ignores before CONFIGURE or SKIP-CODEBASE with `gruff-ts check-ignore src/generated/schema.ts`
 
-- Use `summary` for orientation.
-- Use `analyse <path>` while fixing.
-- Use `analyse --format json` for grouping or exact counts.
-- Use `check-ignore <path>` to verify a config ignore before planning CONFIGURE/SKIP.
-- Use `dashboard` or `report` only when the installed tool exposes it and the user needs an artifact.
+Run from the config directory to avoid silently scanning with defaults. Use `--no-interaction` to avoid prompts. Use `dashboard` or `report` only for requested artifacts when supported.
 
-Exit codes matter: `analyse` may exit `1` because findings exist; that is not tool failure. Exit `2` is a real diagnostic such as parse error, missing path, or rejected config. Confirm the threshold flag against `analyse --help` for the exact binary; use its pure-reporting value when supported and do not infer a shared spelling across ports. Separately check display-filter flags (such as `--min-severity` or show/hide selectors) so filtering never hides findings from comparisons.
+Text can omit findings (`Omitted:`) and fix advice. Before fixing a rule, read JSON `remediation` or, if empty, `list-rules <rule-id>`.
+
+For `gruff-rs`, pass the changed files as paths. Only `--diff` modes that run Git require `--diff-git-unsafe`. `--diff -` reads a patch from standard input.
+
+`gruff-php` writes a `.gruff-cache/` folder unless you pass `--no-cache`.
+
+Exit `1` can mean findings. Exit `2` signals a diagnostic, such as a parse error, missing path or rejected config. Confirm the threshold flag against `analyse --help` for this binary. Use its reporting-only value, such as `--fail-on none`, when supported.
 
 ## JSON Triage
 
-For machine-readable comparisons:
+1. Capture stdout alone from `analyse --format json <paths>` in a fresh, permission-restricted temporary file outside tracked source. Never pipe output to an inline interpreter where policy forbids that. Discard raw JSON after comparison and redact summaries before saving.
+2. Bind every comparison to target, source state, analyzer version, trusted base revision, scope, and settings (config, severities, thresholds, profiles, ignores, display filters).
+3. Parse JSON structurally. Check `schemaVersion` and top-level keys for this port.
+4. Reconcile the rows you extracted with the report's own total (for `gruff.analysis.v3`, `summary.findings.total`). Keep duplicate `stableIdentity` rows.
+5. Group by `ruleId`, file, pillar, and symbol. Prefer `stableIdentity` for finding diffs. Line numbers and `fingerprint` move with edits.
 
-1. Run `analyse --format json <paths>` from stdout alone and save outside tracked source.
-2. Bind every comparison to target, source state, analyzer version, trusted base revision, scope, and effective settings (config, rule severities, thresholds, profiles, ignores, display filters).
-3. Parse JSON structurally; read `schemaVersion` and top-level keys before relying on fields (releases and ports differ).
-4. Reconcile extracted finding rows (preserving duplicate `stableIdentity` occurrence counts, not deduplicated sets) against the report's summary total for that schema (for `gruff.analysis.v3`, `summary.findings.total`).
-5. Group by `ruleId`, file, pillar, and symbol. Prefer `stableIdentity` for finding diffs; line numbers and `fingerprint` move with edits.
-
-Findings carry `ruleId`, `message`, `file`, `line`, `severity`, `pillar`, `symbol`, `metadata`, `fingerprint`, and `stableIdentity`. Check `paths.analysedFiles`, ignored/missing paths, `diagnostics`, and display filtering (`minimumSeverity`, show/hide selectors, lowered severities, profiles) before interpreting zero findings as clean. Equal file counts between runs can hide a swapped file: compare `paths.extensions.<go|rs|ts|php|py>.paths.scanned` where published; otherwise rely on the counts and report that limit. If JSON is empty, non-JSON, unreconciled, stale, incomplete, or unsupported by comparable coverage and settings, classify it as **unverified**, not clean; suspect a real diagnostic or config `schemaVersion` failure before schema drift.
-
-## Comment and Documentation Passes
-
-Before editing comments, run Gruff on the exact paths and keep the before-edit JSON outside tracked source. Re-run the same paths afterwards and compare introduced, removed, and unchanged `stableIdentity` values. Zero introduced identities means no new finding; legitimate removals are fine. Aggregate equality is not proof because one finding can replace another without changing totals.
-
-A clean Gruff run does not prove comment meaning. Gruff checks detectable presence and shape; a reviewer still verifies claims against the code they describe.
-
-Disposition each introduced stable identity; a histogram is insufficient. When applying project
-authority introduces a finding, read the full rule and look for a form that satisfies both. If none
-exists, project authority wins and the receipt records the introduced identity, rule conflict, and
-reason. Never revert a correct edit silently or report the analyzer as clean.
-
-Documentation passes edit comments and doc blocks only; they grant no rename, extraction, signature, or structural authority. Route naming findings through [`naming-and-placement.md`](./naming-and-placement.md) and list separately authorized renames. Leave comments meeting `code-comments.md` untouched; rewrite only diagnosed defects without unforced tag alignment or reflow.
-
-The identity diff proves no new finding, not review value. Report untouched compliant comments and whitespace churn; size the pass to one reviewable subsystem.
-
-Keep raw analyzer JSON transient in a fresh, permission-restricted temporary file, extract required identities, then discard it; redact summarized durable receipts in memory. Do not pipe into an inline interpreter when project policy blocks that shape.
-
-## Triage Actions
-
-Classify high-volume rules before editing individual findings.
-
-| Action | Use when | Agent response |
-|---|---|---|
-| APPLY | True positive and small enough to fix | Fix in batches. |
-| APPLY-WITH-CHECK | Useful rule with false positives | Sample and verify each edit. |
-| CONFIGURE | Project vocabulary/threshold is valid | Tune config with rationale. |
-| BASELINE | Remaining findings are accepted debt | Baseline only after cleanup, with notes. |
-| LARGER-REFACTOR | Real issue needs bigger design work | Report; do not smuggle refactor. |
-| SKIP-CODEBASE | Rule conflicts with deliberate convention | Document and avoid churn. |
-
-Hard rule: never set `enabled: false` and never baseline mid-cleanup. If the user asked to "fix", do not tune thresholds or baselines unless they explicitly approve that policy change.
-
-Before CONFIGURE or BASELINE, run one exact true positive and one known-good negative control with the same executable, command shape, and proposed config. The positive must emit the expected rule ID and target identity exposed by the installed port; the negative control emits no finding for that rule. Stop the policy change if either identity or disposition moves unexpectedly.
-
-**Disputes:** To contest a finding without changing rules, thresholds, or baselines, record the reviewed target, source state, and contrary source or test evidence, and keep the finding visible for human review. Agent disputes grant no exception authority and never serve as rule-precision labels; recheck if the disputed file changes.
-
-**Policy and exceptions:** Keep threshold, exclusion, severity-lowering, and baseline proposals pending explicit human approval. Report approved exceptions separately from code repairs.
-
-## Cluster Choice
-
-Fix one verifiable cluster: one file, one rule family across adjacent files, one public contract with tests, or one config/generated-path decision. Prioritize security/correctness, unsafe modernisation, confusing names, hidden contracts, real complexity, then test signal. Do not chase composite score; high-count accepted debt can dominate it.
-
-## Fix Loop
-
-For each cluster:
-
-1. Read source and nearby tests.
-2. Read rule source for high-volume, surprising, security-sensitive, or potentially breaking findings.
-3. Apply only separately authorized naming or structural remedies, then comment where verified intent remains hidden.
-4. Patch the code.
-5. Run a fresh targeted gruff rerun on the same scope; compare removed and introduced findings by rule and duplicate-preserving `stableIdentity` counts (a flat or lower total can hide substitutions).
-6. Run compile/typecheck, lint/format, and focused tests; for behaviour claims, replay the original failing case and confirm tests were not weakened or skipped.
-7. Stop when targeted gruff is clean or each remaining finding is disputed or classified as CONFIGURE, BASELINE, LARGER-REFACTOR, or SKIP-CODEBASE.
+Before reading zero findings as clean, check `paths.analysedFiles`, ignored/missing paths, `diagnostics`, and display filtering (`minimumSeverity`, show/hide selectors, lowered severities, profiles). Equal file counts between runs can hide a swapped file: compare `paths.extensions.<go|rs|ts|php|py>.paths.scanned` where published; otherwise rely on the counts and report that limit. Mark empty, malformed, stale, incomplete, incomparable or unreconciled output **unverified**.
 
 ## Documentation Findings
 
-For `docs.*`, load [`code-comments.md`](./code-comments.md) first. A missing-doc finding is a candidate,
-not proof that prose is required. Apply it when project or language canon requires documentation,
-when the symbol is a public/exported API, or when a file/module/class boundary has a non-obvious
-contract. Otherwise classify the finding against the project's deliberate no-doc convention. When a
-doc comment is required, meet the playbook's block shape and the applicable formatter or fallback ceiling; do not add the
-shortest line that merely silences the analyzer.
+For `docs.*`, load [`code-comments.md`](./code-comments.md) first for wording and layout.
 
-Write comments for caller-visible contract: obligations, edge values, side effects, error behavior, thresholds, determinism, compatibility, or non-obvious rationale. Do not restate syntax or add marker words just to satisfy the analyzer. If `@param`/`@returns` tags are used, each tag needs meaning beyond the type signature.
+**When a `docs.*` rule flags code you are adding or changing, or were asked to document, write the comment.** Even an obvious private function gets one short purpose sentence plus parameter and return descriptions. Report findings on other code without editing it.
 
-Rule scopes differ by port: gruff-ts can flag internal helpers; gruff-py covers every function; gruff-go/rust mostly cover public/exported docs; gruff-php focuses on public/class/file/constant phpdoc. The rule IDs use `docs.`, while the pillar is `documentation`.
+For unflagged code, write a comment when project or language canon requires documentation, when the symbol is a public/exported API, or when a file/module/class boundary has a non-obvious contract.
 
-Test functions follow the useful-contract gate. A descriptive test name and assertions often need no
-comment; document only a non-obvious test contract, and do not expand tests into contract essays.
+Write comments for caller-visible contracts. Cover all applicable parts in one edit. A summary alone can trigger additional findings for missing details. Explain constraints, compatibility and non-obvious reasons when they affect callers. Give each tag meaning beyond the type signature.
 
-A per-dependency missing-doc finding is an accepted false positive only for an obvious non-null service-only constructor whose intent is already documented. A scalar, optional, configured, or side-effectful input is not pure DI and remains a finding.
+- **Function:** the caller's goal.
+- **Parameter:** what it controls, including units, limits, defaults and effects of empty or null inputs.
+- **Return value:** result, units, order and meaning of null or empty.
+- If a function **completes without a value**, say so and explain what changed or finished before control returns to the caller.
+- If a function **never returns normally**, explain why. For example, it always throws, exits the process or loops indefinitely.
+- **Error:** when it happens and what the caller must handle.
+- **Side effect:** what it writes, sends, changes or starts.
+- **Test:** the mistake it catches.
+
+Illustrative example
+
+```ts
+// Avoid empty descriptions like @param limit - the limit.
+/**
+ * Lists a customer's orders for the account page.
+ *
+ * @param limit - maximum orders to show, with 0 showing none
+ * @returns newest orders first, empty for a zero limit, no orders or a failed lookup
+ */
+```
+
+Should a failed lookup look like no orders? The return description makes that decision visible.
+
+- **Test by prediction.** Can a reader predict the result from the signature and comment alone? If unsure, revise.
+- Establish intent from callers, tests and the request. Paraphrasing the body hides mistakes.
+- Resolve disagreements before editing. Fix stale comments. If the code breaks a documented promise, keep the promise and report the bug.
+- If intent is unclear, explain the conflicting readings and name the missing evidence. Never invent reasons, limits or empty cases.
+- Meet the block shape and the applicable formatter or fallback ceiling. Do not add marker words or filler to silence the analyzer.
+
+Check rule IDs under `docs.*` in the `documentation` pillar. All five tools can flag private functions by default. `gruff-php` and `gruff-py` also flag tests. For unflagged tests, descriptive names and assertions often suffice.
+
+Skip a per-dependency finding only for an obvious non-null service-only constructor whose intent is already documented. A scalar, optional, configured, or side-effectful input still needs its comment.
+
+## Comment and Documentation Passes
+
+Edit only comments and doc blocks in one reviewable subsystem. No renames, extraction, signature or structural changes.
+
+1. Run Gruff on the exact paths and keep the before-edit JSON.
+2. Check each comment against its own declaration, the code, and a caller or test. Watch for tags copied from a neighbouring function.
+3. Repair only what is missing or wrong. Do not realign or reflow the rest. Keep suppression directives next to the code they cover.
+4. Rerun on the same paths and compare introduced, removed, and unchanged `stableIdentity` values. Aggregate equality is not proof. One finding can replace another.
+
+A clean Gruff run does not prove comment meaning. Check each claim against its target.
+
+Give each introduced stable identity its own disposition. When applying project authority introduces a finding, read the rule and look for a form that satisfies both. If none exists, project authority wins, the receipt records the identity, conflict and reason, and the finding stays visible. Never silently revert a correct edit.
+
+## Triage Actions
+
+Classify high-volume rules before individual edits.
+
+| Action | Use it when |
+|---|---|
+| APPLY | The finding is right and small. Fix in batches. |
+| APPLY-WITH-CHECK | The rule has false positives. Sample first, then verify each edit. |
+| DISPUTE | The claim is false. Record the target, source state and contrary code or test evidence. Keep the finding visible for human review. Recheck on file changes. Disputes grant no exception and never measure rule precision. |
+| CONFIGURE | A different project setting is valid. Propose it with rationale. |
+| BASELINE | What remains is accepted debt. Propose it only after cleanup, with notes. |
+| LARGER-REFACTOR | The fix requires design work. Report it and defer the refactor. |
+| SKIP-CODEBASE | A written project convention conflicts with the rule. Cite it. |
+| UNRESOLVED | You cannot tell yet. Name the missing evidence. |
+
+"Obvious", "boilerplate" and "too many" are not reasons to dispute or skip a finding.
+
+Never set or propose `enabled: false`, and never baseline mid-cleanup. Threshold, exclusion, severity, profile, allowlist, suppression and baseline changes stay proposals until a person approves them, even when the task is to "fix".
+
+Before CONFIGURE or BASELINE, run one exact true positive and one known-good negative control with the same executable, command shape, and proposed config. The positive must emit the expected rule ID and target identity exposed by the installed port, and the negative control emits no finding for that rule. Stop on any unexpected change.
+
+## Cluster Choice
+
+Fix one verifiable cluster: one file, one rule family across adjacent files, one public contract with tests, or one config/generated-path decision. Unless the project ranks them differently, take them in this order:
+
+1. Security and correctness, including wrong comments and unsafe modernisation.
+2. Missing parameter and return comments, then other missing comments.
+3. Files and functions that are too long.
+4. Low-signal tests.
+5. Confusing names, complexity, then the rest.
+
+Accepted debt can dominate the composite score. Prioritize verified repairs.
+
+## Fix Loop
+
+1. Scan the whole files and save the result. A diff scan can select different code after you edit.
+2. Read source, nearby tests and the finding's `remediation`. Read rule source for high-volume, surprising, security-sensitive, or potentially breaking findings.
+3. Fix the root cause. Rename or restructure only when separately authorized.
+4. Write comments last, then check them against the finished code.
+5. Rerun Gruff on the same files. Compare removed and introduced findings by rule and `stableIdentity`, keeping duplicates. Renames can change identities without fixing findings.
+6. Pass the [Verification Gate](#verification-gate).
+7. Stop when targeted Gruff is clean or each remaining finding has a [triage action](#triage-actions) other than APPLY or APPLY-WITH-CHECK.
 
 ## Naming Findings
 
-For `naming.*`, load [`naming-and-placement.md`](./naming-and-placement.md). It owns role, terminology,
-cardinality, time, placement, guard, and compatibility boundaries. A Gruff finding diagnoses a candidate;
-it never authorizes a rename or structural change. After any separately authorized rename, grep the old
-identifier and run the relevant typecheck and tests.
-
-Use `allowlists.acceptedAbbreviations` for accepted project vocabulary.
+For `naming.*`, load [`naming-and-placement.md`](./naming-and-placement.md). A Gruff finding never authorizes a rename or structural change. Propose `allowlists.acceptedAbbreviations` for accepted project vocabulary.
 
 ## Finding-Specific Guardrails
 
-- Complexity is not an automatic refactor order. Extract only when the result is clearer and safer.
-- Modernisation can change narrowing or public types; run the type checker.
-- Generic type narrowing is good only when the boundary contract is known.
-- Test-quality findings ask whether the test has signal. Do not add no-op helpers, fake SUT calls, or wrappers to game the rule.
-- Data-driven test loops are good when each row asserts behavior; do not de-parametrize to clear a loop smell.
-- Mock-only tests need real assertions: capture-spy arguments or assert observable output/state.
-- PHP `$callable()` -> `$callable->__invoke()` is safe only when the value is known invokable.
+**Size and complexity**
+
+- Just over the limit, put new work in a separate function when authorized. For larger excesses, split by step only when clearer, safer and authorized. Otherwise report LARGER-REFACTOR.
+- Simplify paths with early returns, merged branches and fewer flags. Preserve output and order, especially in renderers and parsers.
+- Report a documentation-caused size finding such as `size.file-length` or `size.class-length`. During a documentation pass, do not trim requested meaning, and do not smuggle in a file split or a rename.
+
+**Tests**
+
+- Name the wrong result that would make the test fail. If there is none, propose merging or removing it under [`test-selection.md`](./test-selection.md).
+- Watch for a discarded comparison, a matcher that is never called, or a value compared with itself.
+- Do not add no-op helpers, fake SUT calls, wrappers, or extra tests to clear a finding.
+- Put near-identical tests in one data-driven test where each row asserts behaviour. Do not split one to clear a loop finding.
+- Assert spy arguments or observable results. Replacing `createMock` with `createStub` alone proves nothing.
+
+**Other**
+
+- Run the type checker after modernisation. Narrow generics only with a known contract.
+- In PHP, replace `$callable()` with `$callable->__invoke()` only for known invokable objects.
+- Check entropy warnings on paths, MIME types, rule strings and metric names for false positives. Preserve readability.
 - Empty/silent catches need real handling plus rationale if swallowing is intentional.
-- High-entropy MIME/path/rule strings and telemetry token metric names may be accepted false positives; do not reduce readability to game entropy.
-- `createMock` -> `createStub` does not by itself clear mock-without-expectation.
-- Report a documentation-caused size finding such as `size.file-length` or `size.class-length`; do not trim requested meaning, and do not smuggle in a file split or a rename during a documentation pass.
+- Never copy a possible secret into a report or comment.
 
 ## Baselines and Reports
 
-Baselines are debt tracking, not cleanup:
+Baselines track accepted debt. Reports never replace repairs or reruns.
 
 ```bash
 <gruff-binary> analyse --generate-baseline gruff-baseline.json
 <gruff-binary> analyse --baseline gruff-baseline.json
+<gruff-binary> analyse --no-baseline
 ```
 
-Generate or update a baseline only after remaining findings are deliberately accepted debt, with notes explaining why. Reports never replace source edits or targeted reruns.
+Check for an automatically loaded `gruff-baseline.json`. Use `--no-baseline` to bypass it. Generate only from a full, unfiltered scan.
 
 ## Progress Reporting
 
-Report targeted deltas with tool version, scope, and both removed and introduced findings, not only global score. Classify disappeared findings explicitly: **verified repair** (code fixed, comparable fresh rerun, zero substitutions, required tests/behaviour replay), **scoped static improvement** (targeted rerun only; behaviour not replayed), **removal** (code/symbol deleted or renamed), **approved policy/accepted debt** (separate human approval), **substitution/regression**, or **unverified/unresolved** (filtered, unreconciled, incomplete, or ambiguous match; keep ambiguous matches unresolved). Illustrative output shape, not evidence of a real scan:
-
-```text
-Fixed:
-- tool: gruff-ts <version>
-- docs.missing-error-behavior-doc: 12 -> 0 on src/payments
-- naming.short-variable: 9 -> 1 on test helpers
-
-Pass hygiene (documentation pass):
-- compliant comments left untouched: 214
-- whitespace-only churn: 0 lines
-- renames: 2 local, listed in the PR body
-
-Remaining:
-- complexity.cyclomatic in renderTextOutput: LARGER-REFACTOR
-- naming.* public API params: SKIP to avoid breaking callers
-```
+Lead with what reviewers can check. Report tool version, scope, removed and introduced findings, and remaining project debt. Classify each disappearance as verified repair (rerun, tests, applicable replay and no substitution), static improvement (rerun only), deletion or rename, approved policy, substitution, or unverified. Keep ambiguous matches unresolved.
 
 ## Verification Gate
 
-Before claiming gruff work is done:
+Before reporting results, complete these checks.
 
-1. Show the fresh targeted gruff rerun for every touched cluster (never a historical report or hook summary alone) with comparable scope, `paths.analysedFiles`, scanned files where published, clean `diagnostics`, and reconciled before/after rule and duplicate-preserving `stableIdentity` counts (removed and introduced).
-2. Show compile/typecheck for the edited language.
-3. Show focused tests for behavior, fixture, or public-shape changes, replaying the original failing case for behaviour claims.
-4. Show lint/format if style or TS/JS changed.
-5. Confirm no `enabled: false` rule disablement was added and no unapproved threshold, exclusion, profile, display-floor (`minimumSeverity`), or severity-lowering change occurred against the trusted base.
-6. Confirm no mid-cleanup baseline was generated.
-7. For separately authorized renames, follow `naming-and-placement.md` and grep the old identifier.
-8. For doc findings, confirm `code-comments.md` bar was followed.
-9. For a documentation pass, compare before/after identities and report any documentation-caused size finding, the untouched-compliant count, and every rename.
-10. For CONFIGURE or BASELINE, show the exact true-positive and known-good negative-control results.
-11. Report remaining, disputed, approved-exception, and unresolved findings by explicit disposition, never as "fixed".
+1. Show the fresh targeted rerun for every touched cluster (never a historical report or hook summary alone) with comparable scope, `paths.analysedFiles`, scanned files where published, clean `diagnostics`, and before/after counts by rule and `stableIdentity`.
+2. Show compile/typecheck, lint/format, and focused tests for the edited code, replaying the original failing case for behaviour claims. Confirm no test was weakened or skipped.
+3. Confirm no `enabled: false`, mid-cleanup baseline, or unapproved settings change against the trusted base, `minimumSeverity` included.
+4. For doc findings, check changed comments against `code-comments.md` and their code. Report untouched compliant counts, whitespace churn and size findings.
+5. For authorized renames, list each rename, follow `naming-and-placement.md` and grep the old identifier.
+6. For CONFIGURE or BASELINE, show both control results.
+7. Report remaining, disputed, approved-exception, and unresolved findings by explicit disposition, never as "fixed".
 
 ## Edit Hook Feedback
 
-Read the `gruff-code-quality` reply after each edit. Antigravity queues edits for the next `PreInvocation` under an active claim (2-minute lease; interrupted claims recover next call, or emit `incomplete-edit-queue` if damaged). Paths expire after 10 minutes with a 24-hour owner-only `expired-edit-queue` notice. Hook summaries never replace reruns.
+Read the `gruff-code-quality` reply after each edit. For missing fix advice, read JSON `remediation`. `ADVISORY` describes delivery, regardless of severity.
 
 | Result | Meaning | Action |
 |---|---|---|
 | Silent scan | No applicable source, findings or changed lines. The hook can skip `.mts` and `.cts` without config or stable `gruff-ts` 0.7.0+. | Carry on. If you expected a scan, run Gruff once. |
-| `ADVISORY` | Findings show `path:line` or `path` and any omitted count. Binary, empty, missing or ignored files may emit `analysis-not-applicable`. | Fix findings you caused. Report others. Notices need no action. |
+| `ADVISORY` | Findings with `path:line` or `path` and any omitted count. Binary, empty, missing or ignored files may give `analysis-not-applicable`. | Fix findings you caused and apply [Documentation Findings](#documentation-findings) to flagged code you changed. Report the rest. Notices need no action. |
 | `INCOMPLETE` | Unreadable file (`edited-file-unreadable`), outside install (`edited-path-outside-project`), expired/unreadable Antigravity queue (`expired-edit-queue`, `incomplete-edit-queue`), Git failure, timeout, unreadable output or zero files analysed. | Check read access if needed. Run the analyzer directly and report unchecked files. |
-| `UNAVAILABLE` | Missing/ambiguous config, invalid project, unusable executable, failed probe/analyzer, or incompatible protocol | Follow the named repair within scope (repeated session advice shortens). Ask before installing software. |
+| `UNAVAILABLE` | Missing/ambiguous config, invalid project, unusable executable, failed probe/analyzer, or incompatible protocol | Follow the named repair within scope. Repeated advice shortens. Ask before installing software. |
 
-What decides one file's result:
+One hook covers its install. Claude Code prefers the session folder's install. Otherwise check the Git root, then search upwards from the working directory. Nested installs supply their own settings.
 
 - **Owning install:** nearest ancestor `.goat-flow/config.yaml`. If `hooks.gruff-code-quality.enabled` is `false`, files beneath are skipped with no parent fallback.
 - **Analyzer config:** nearest ancestor `.gruff-<lang>.yaml` or `.yml`.
-- **Executable:** `GRUFF_<LANG>_BIN` beats `hooks.gruff-code-quality.binaries.<lang>` (must stay relative inside the owning install; invalid path, missing executable, or unsupported wrapper stops discovery). Otherwise search `vendor/bin`, `node_modules/.bin`, `bin`, `.venv/bin` (config folder, owning install, entry install), then `~/.local/bin` and `PATH`.
-- **Changed lines:** Claude Edit/Write uses analyzer-attributed ranges; otherwise filter by supplied ranges or Git diff (whole-file outside Git; Git failure is `INCOMPLETE`).
-- **Analyzer protocol:** requires `gruff.hook.v1` or `gruff.hook.v2`. Upgrade analyzers missing `hook`; update goat-flow for newer protocols; run the reply's diagnostic command on probe failure.
+- **Executable:** `GRUFF_<LANG>_BIN`, then `hooks.gruff-code-quality.binaries.<lang>`. Invalid paths, missing executables or unsupported wrappers stop discovery. Otherwise search `vendor/bin`, `node_modules/.bin`, `bin`, `.venv/bin` (config folder, owning install, entry install), then `~/.local/bin` and `PATH`.
+- **Changed lines:** Claude Edit/Write uses analyzer-attributed ranges. Otherwise use supplied ranges or the Git diff (whole file outside Git). Git failures give `INCOMPLETE`.
+- **Analyzer protocol:** `gruff.hook.v1` or `gruff.hook.v2`. Run the suggested diagnostic on probe failure. Upgrade analyzers missing `hook` or goat-flow for newer protocols.
+- **Antigravity:** edits queue for the next `PreInvocation`. Interrupted claims recover next call. Claims last two minutes, paths ten minutes and owner-only expiry notices 24 hours.
 
-One hook covers its install (Claude Code prefers the session folder's install; otherwise upward from Git root; nested installs supply their own settings/`binaries`). Fresh installs default off; enable with `goat-flow hooks enable gruff-code-quality`, or replay via `goat-flow hooks verify . --agent <id> --scenario gruff-hook --trusted-target`.
+Fresh installs default off. Enable with `goat-flow hooks enable gruff-code-quality`. `goat-flow hooks verify . --agent <id> --scenario gruff-hook --trusted-target` checks the hook reply. Verify the analyzer separately.
 
 ## Troubleshooting
 
-- **Comment exists but finding remains:** it may be attached to the wrong declaration, restate syntax, or omit side effect/error/threshold/invariant language.
-- **Complexity on rendering/parser code:** preserve public output/order compatibility unless extraction clearly lowers risk.
-- **Global score still bad:** report global state plus targeted cluster delta; unrelated debt can remain.
+- **Comment exists but finding remains:** it may sit on the wrong declaration, restate syntax, or leave out a parameter, return, error, side effect or ordering. Read the rule before rewording it again.
+- **A dead-code finding vanishes in a one-file `gruff-rs` scan:** some of those checks need the whole project. Confirm with a full scan.
 - **Ignore seems broken:** a config ignore also covers a file you name, so zero findings there proves nothing. Git ignores may not. Check with `check-ignore`.
-- **`analyse` exits non-zero with no findings and mentions `schemaVersion`:** the config is from an older release. If the tool lists `migrate-config`, run it with `--config <old-file> --dry-run`, then with `--config <old-file> --output <new-file>`, and compare before replacing. Otherwise run `init` in a temporary directory and copy the schema fields across by hand. Never run `init --force` in the project: it can overwrite the config.
+- **Exit `2` naming `schemaVersion` or a config key:** the config is probably from an older release. If supported, preview `migrate-config --config <old-file> --dry-run`, then substitute `--output <new-file>` for `--dry-run` and compare before replacing. Otherwise run `init` in a temporary directory and copy schema fields manually. Never run `init --force` in the project.
 
 ## Related References
 
-- [`naming-and-placement.md`](./naming-and-placement.md) - placement and identifier doctrine for `naming.*` findings.
-- [`code-comments.md`](./code-comments.md) - comment quality bar for documentation findings.
-- [`observability.md`](./observability.md) - instrumentation guidance when a gruff fix touches logs, metrics, or spans.
+[`code-comments.md`](./code-comments.md), [`naming-and-placement.md`](./naming-and-placement.md), [`test-selection.md`](./test-selection.md), and [`observability.md`](./observability.md) when a fix touches logs, metrics, or spans.

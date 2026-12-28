@@ -924,6 +924,7 @@ function runClaimedManagedInstall(
   );
   // V2 state and every old-reader marker become visible while the complete claim batch is held, before the Node writer mutates targets.
   prepareManagedInstallStateForApply(options.projectPath);
+  const referencePaths = new Set(installPreview.summary.skillReferenceRemovals);
   applyInstaller({
     projectPath: options.projectPath,
     agent,
@@ -940,6 +941,11 @@ function runClaimedManagedInstall(
     retirementPaths: installPreview.files
       .filter((file) => file.action === "remove")
       .map((file) => file.path),
+    skillReferenceRemovals: installPreview.files.flatMap((file) =>
+      referencePaths.has(file.path) && file.currentSha256 !== null
+        ? [{ path: file.path, sha256: file.currentSha256 }]
+        : [],
+    ),
     // An edited retired file named by --force-path is deleted only at the bytes this preview showed.
     forcedRetirements: installPreview.files.flatMap((file) =>
       file.action === "remove" &&

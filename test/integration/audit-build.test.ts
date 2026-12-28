@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, rmSync } from "node:fs";
+import { linkSync, readFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { checkDrift } from "../../src/cli/audit/check-drift.js";
 import { loadConfig } from "../../src/cli/config/reader.js";
@@ -17,6 +17,7 @@ import {
 } from "../../src/cli/managed-setup-state.js";
 import { syncHookStates } from "../../src/cli/server/hook-registrar.js";
 import { withTempRepo, writeFile } from "./post-turn-safety-hook.helpers.js";
+import { makeTempProject } from "./setup-install.helpers.js";
 import { join, resolve } from "node:path";
 import { assertExists } from "../helpers/assert-exists.ts";
 import { createRequire, syncBuiltinESMExports } from "node:module";
@@ -594,6 +595,79 @@ describe("audit build: skill-docs discoverability", () => {
     assertExists(result);
     assert.doesNotMatch(result.message, /CLAUDE\.md/);
     assert.match(result.message, /AGENTS\.md/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Skill references goat-flow does not ship
+// ---------------------------------------------------------------------------
+describe("audit build: unlisted skill references", () => {
+  // This fixture writes team files and a hard link into an incomplete install. The deletion warning must come before advice to reinstall.
+  it("warns about unlisted skill references under build and directs users to preview blocked paths", () => {
+    const check = AGENT_CHECKS.find(
+      (candidate) => candidate.id === "agent-skills",
+    );
+    assertExists(check);
+    const projectPath = makeTempProject();
+    const references = ".claude/skills/goat-review/references";
+    writeFile(projectPath, `${references}/build/our-rules.md`, "# Keep\n");
+    writeFile(
+      projectPath,
+      `${references}/folder.md/notes.txt`,
+      "Not Markdown\n",
+    );
+    writeFile(projectPath, "team.md", "# Shared\n");
+    linkSync(
+      join(projectPath, "team.md"),
+      join(projectPath, references, "linked.md"),
+    );
+
+    const result = check.run(
+      makeCtx({
+        agentFilter: "claude",
+        projectPath,
+        fs: createFS(projectPath),
+      }),
+    );
+
+    assertExists(result);
+    assert.match(
+      result.message,
+      /claude:goat-review:references\/build\/our-rules\.md/u,
+    );
+    assert.match(result.message, /references\/linked\.md/u);
+    assert.doesNotMatch(result.message, /folder\.md|install deletes them/u);
+    // Following the fix as written must not lose the file, so the move comes before the install command.
+    assert.match(
+      result.howToFix ?? "",
+      /docs\/coding-standards\/.*install \. --agent <id> --dry-run.*block/su,
+    );
+  });
+
+  // This fixture writes a file where a references folder belongs. Naming the folder alone left users guessing why it was refused.
+  it("says what to look for when a references folder cannot be inspected", () => {
+    const check = AGENT_CHECKS.find(
+      (candidate) => candidate.id === "agent-skills",
+    );
+    assertExists(check);
+    const projectPath = makeTempProject();
+    const references = ".claude/skills/goat/references";
+    writeFile(projectPath, references, "Not a folder\n");
+
+    const result = check.run(
+      makeCtx({
+        agentFilter: "claude",
+        projectPath,
+        fs: createFS(projectPath),
+      }),
+    );
+
+    assertExists(result);
+    assert.ok(result.message.includes(references), result.message);
+    assert.match(
+      result.message,
+      /link.*file in place of a folder.*permissions/u,
+    );
   });
 });
 

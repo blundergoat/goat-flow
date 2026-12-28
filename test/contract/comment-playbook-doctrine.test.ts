@@ -456,18 +456,18 @@ describe("Gruff documentation-pass doctrine", () => {
       const binTestWrapperOffset = content.indexOf('"bin/test/$target.sh"');
       const binWrapperOffset = content.indexOf('"bin/$target.sh"');
       const scriptsWrapperOffset = content.indexOf('"scripts/$target.sh"');
-      const releaseOffset = content.indexOf('"target/release/$target"');
-      const checkoutBinOffset = content.indexOf('"bin/$target"');
-      const composerShimOffset = content.indexOf('"vendor/bin/$target"');
+      const releaseOffset = content.indexOf('"$PWD/target/release/$target"');
+      const checkoutBinOffset = content.indexOf('"$PWD/bin/$target"');
+      const composerShimOffset = content.indexOf('"$PWD/vendor/bin/$target"');
       const composerPackageOffset = content.indexOf(
-        '"vendor/blundergoat/$target/bin/$target"',
+        '"$PWD/vendor/blundergoat/$target/bin/$target"',
       );
-      const npmShimOffset = content.indexOf('"node_modules/.bin/$target"');
+      const npmShimOffset = content.indexOf('"$PWD/node_modules/.bin/$target"');
       const npmPackageOffset = content.indexOf(
-        '"node_modules/@blundergoat/$target/bin/$target"',
+        '"$PWD/node_modules/@blundergoat/$target/bin/$target"',
       );
-      const virtualenvOffset = content.indexOf('".venv/bin/$target"');
-      const cargoOffset = content.indexOf('".cargo-tools/bin/$target"');
+      const virtualenvOffset = content.indexOf('"$PWD/.venv/bin/$target"');
+      const cargoOffset = content.indexOf('"$PWD/.cargo-tools/bin/$target"');
       const userLocalOffset = content.indexOf('"$HOME/.local/bin/$target"');
       const pathOffset = content.indexOf('"$target"');
       assert.ok(configOffset >= 0, playbookPath);

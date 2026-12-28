@@ -3,13 +3,7 @@
  * The install or upgrade command holds the write claims and verifies the resulting files.
  * During a project upgrade, template copies must also match the destinations in the confirmed review.
  */
-import {
-  lstatSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  unlinkSync,
-} from "node:fs";
+import { lstatSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { basename, extname, join, posix } from "node:path";
 import { load } from "js-yaml";
 import { inspectPolicyUpgrade } from "../../../workflow/hooks/hook-policy-state.cjs";
@@ -101,6 +95,8 @@ export interface InstallerApplyOptions {
   /** Present only for an exact project review rebuilt under every destination claim. */
   upgrade?: UpgradeReview;
   retirementPaths?: readonly string[];
+  /** Only these skill references may be deleted, and only while their bytes match the revalidated preview. */
+  skillReferenceRemovals?: readonly { path: string; sha256: string }[];
   /** Edited retired files `--force-path` named, each with the bytes the preview showed; a later change keeps the file. */
   forcedRetirements?: readonly { path: string; sha256: string }[];
   reviewedRuntimePaths?: readonly string[];
@@ -584,38 +580,30 @@ function removeAdmittedRuntimeFiles(
   return removed;
 }
 
-/** Only undeclared Markdown references belong to skill cleanup; preserve other user files. */
+/**
+ * Delete only the skill references admitted under the install claims. Another editor can still change them during template copying.
+ *
+ * @param options - the selected project and the references approved for removal
+ * @param output - reports each deletion or file kept after a change
+ * @returns the number of files actually removed
+ * @throws {Error} when a destination becomes unsafe or unlink fails
+ */
 function pruneSkillReferences(
-  project: string,
-  skill: string,
-  expected: ReadonlySet<string>,
+  options: InstallerApplyOptions,
   output: (message: string) => void,
 ): number {
   let removed = 0;
-  /**
-   * Remove every Markdown file under the directory that the skill's manifest no longer lists, descending into subfolders; it writes to the
-   * filesystem by unlinking each stale file.
-   */
-  const walk = (directory: string): void => {
-    const absolute = join(project, directory);
-    const stat = lstatSync(absolute, { throwIfNoEntry: false });
-    if (!stat) return;
-    installerDestination(project, `${directory}/.goat-flow-directory-check`);
-    for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-      const path = `${directory}/${entry.name}`;
-      if (entry.isDirectory()) walk(path);
-      else if (
-        entry.isFile() &&
-        entry.name.endsWith(".md") &&
-        !expected.has(posix.relative(skill, path))
-      ) {
-        unlinkSync(installerDestination(project, path));
-        removed += 1;
-        output(`  ✗ ${path} (removed stale reference)`);
-      }
+  for (const { path, sha256 } of options.skillReferenceRemovals ?? []) {
+    const current = readManagedTargetEvidence(options.projectPath, path);
+    if (current.status === "missing") continue;
+    if (current.status !== "regular" || current.sha256 !== sha256) {
+      output(`  · ${path} (kept: changed after the install preview)`);
+      continue;
     }
-  };
-  walk(`${skill}/references`);
+    unlinkSync(installerDestination(options.projectPath, path));
+    removed++;
+    output(`  ✗ ${path} (removed stale reference)`);
+  }
   return removed;
 }
 
@@ -1099,21 +1087,14 @@ function installSkillFiles(
   const output = options.output ?? console.log;
   let removed = 0;
   for (const skill of manifest.skills.canonical) {
-    const files = getSkillFiles(skill);
-    for (const file of files)
+    for (const file of getSkillFiles(skill))
       copy(
         `workflow/skills/${skill}/${file}`,
         posix.join(skillsDirectory, skill, file),
       );
-    // An unlisted local reference has no approved deletion in a project upgrade.
-    if (!options.upgrade)
-      removed += pruneSkillReferences(
-        project,
-        posix.join(skillsDirectory, skill),
-        new Set(files),
-        output,
-      );
   }
+  // An unlisted local reference has no approved deletion in a project upgrade.
+  if (!options.upgrade) removed += pruneSkillReferences(options, output);
   if (options.cleanDeprecated) {
     for (const skill of manifest.skills.stale_names) {
       const path = posix.join(skillsDirectory, skill);

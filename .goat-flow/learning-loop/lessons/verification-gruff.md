@@ -1,6 +1,6 @@
 ---
 category: verification-gruff
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-28
 ---
 
 **Scope:** The Gruff analyzer specifically - comment rules, doc-comment complexity, binary discovery, and baseline handling. Other repo-wide gates live in [verification-preflight.md](verification-preflight.md); size-gate crossings caused by added text live in [verification-size-gates.md](verification-size-gates.md).
@@ -87,15 +87,15 @@ Run ESLint on the hook sources before a live capture. The focused tests covered 
 
 **Recurrence 2026-10-16 (standalone generator):** Three focused generator tests and touched checks passed, but preflight rejected cognitive/cyclomatic complexity in `generateHookRuntime`. The touched selector sets `gruff: hasSourceChanges` only for source `.ts` paths, so standalone `.mjs` work still needs the production ratchet. Extracting the existing phases cleared both warnings without changing the tests. `scripts/check-touched.mjs` (search: `gruff: hasSourceChanges`), `scripts/generate-hook-runtime.mjs` (search: `transpileHookModules`; `writeOrCheckRuntimeFiles`) and `test/integration/gruff-warning-ratchet.test.ts` (search: `launches the installed analyzer through the production ratchet`).
 
-## Lesson: docs.missing-internal-function-doc must not be silenced; baseline the residue
+## Lesson: Fix docs.missing-internal-function-doc on code in scope and keep the rule enabled
 
 **Status:** active | **Created:** 2026-05-29
 
-**Prevention:** Triage `docs.missing-internal-function-doc` with the gruff-code-quality playbook: add a comment when project or language canon requires it, when the symbol is a public or exported API, or when a file, module, or class boundary has a non-obvious contract; otherwise rename when that removes the ambiguity, or leave the advisory standing under the documented no-doc convention. Never disable the rule; preflight's `Gruff Policy` gate enforces no disabled rules and the warning-debt ratchet, and advisories do not gate. Evidence anchors: `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` (search: `when the symbol is a public/exported API`), `scripts/preflight-checks.sh` (search: `Gruff Policy`).
+**Prevention:** When a Gruff `docs.*` rule flags code you add, change or were asked to document, write the comment. For a private helper, explain its purpose, what each input controls and what the result means. Report other findings without editing the code. Keep the rule enabled and leave the baseline alone. See `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` (search: `## Documentation Findings`) and `scripts/preflight-checks.sh` (search: `section "Gruff Policy"`).
 
-**What happened:** Gruff reported 337 `docs.missing-internal-function-doc` findings across 73 files. Boilerplate JSDoc on every short helper would satisfy the rule but violate the repo's rewrite-or-rename-before-comment doctrine.
+**What happened:** The original lesson recorded 337 `docs.missing-internal-function-doc` findings across 73 files on 29 May 2026. Repeating each helper's name in JSDoc would have cleared the presence check without helping a reader.
 
-**Root cause:** Two correct rules collide: Gruff rules must not be disabled, and comments must only explain non-obvious WHY. The rule had no tuning options, leaving fix, rename, or accept.
+**Root cause:** The rule had no tuning options, and the guidance at the time let obvious helpers go undocumented. It left agents unsure which findings to address. The scope of the change now determines which comments to write.
 
 ## Lesson: Keep the binary path returned by the gruff availability check
 

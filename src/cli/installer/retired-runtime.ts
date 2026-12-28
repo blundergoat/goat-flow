@@ -1,7 +1,9 @@
 /**
- * Plan cleanup of retired hook files and renamed playbooks.
- * An ordinary install keeps edited copies unless the user names the exact path for removal.
+ * Plan cleanup of retired hook files, renamed playbooks and skill references goat-flow does not ship.
+ * An ordinary install keeps edited hook files and playbooks unless the user names the exact path for removal.
  * Shared runtime files must stay until every provider has stopped using them.
+ *
+ * Skill references are different: install deletes any Markdown there that goat-flow does not ship, even a file the team wrote.
  */
 import {
   lstatSync,
@@ -11,7 +13,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { getAgentProfiles } from "../agents/registry.js";
+import { getAgentProfile, getAgentProfiles } from "../agents/registry.js";
 import {
   resolveAuthorityDecision,
   type ManagedSetupAuthority,
@@ -19,7 +21,9 @@ import {
 import type { ManagedSetupPreviewFile } from "../managed-setup-preview.js";
 import type { ManagedInstallStateV2 } from "../managed-setup-state.js";
 import { readManagedTargetEvidence } from "../managed-setup-write-set.js";
+import { getSkillFiles, loadManifest } from "../manifest/manifest.js";
 import type { AgentId } from "../types.js";
+import { unlistedSkillReferences } from "./skill-references.js";
 import {
   isUserOwnedPlaybook,
   keptRetiredFileAdvice,
@@ -543,4 +547,55 @@ export function applyRetirementPreview(
     packagePaths,
     authority,
   );
+}
+
+/**
+ * List every skill reference install will delete, so a team can move its own file before it is gone.
+ *
+ * @param project - selected project root
+ * @param files - preview rows; a file an older release recorded already has a row, which changes from kept to removed
+ * @param agent - agent whose goat skills this install refreshes
+ * @param standaloneInstall - true only for an ordinary install; anything else leaves the preview unchanged
+ * @returns nothing; the preview gains one `remove` row per file, or a `protect` row that blocks install when a path cannot be deleted safely
+ */
+export function applySkillReferencePreview(
+  project: string,
+  files: ManagedSetupPreviewFile[],
+  agent: AgentId,
+  standaloneInstall: boolean | undefined,
+): void {
+  // An upgrade keeps these files, so its review must not list them.
+  if (!standaloneInstall) return;
+  const { skillsDir } = getAgentProfile(agent);
+  for (const skill of loadManifest().skills.canonical) {
+    const references = unlistedSkillReferences(
+      project,
+      `${skillsDir}/${skill}`,
+      getSkillFiles(skill),
+    );
+    for (const { path, isBlockedFolder } of references) {
+      const row = retirementPreviewRow(project, files, path, null);
+      // Linux allows a backslash in a file name, but install cannot claim that path on every platform.
+      const hasBackslash = path.includes("\\");
+      if (isBlockedFolder || hasBackslash || row.currentStatus !== "regular") {
+        // A file in place of the references directory is an unsafe parent, never a candidate for deletion.
+        if (isBlockedFolder) {
+          row.currentStatus = "non-regular";
+          row.currentSha256 = null;
+        }
+        row.state = "unmanaged";
+        row.action = "protect";
+        row.authority = "refused-path-safety";
+        row.reason = isBlockedFolder
+          ? "Install needs a readable references directory with no links in its path. Repair the path or its permissions."
+          : hasBackslash
+            ? "Install cannot delete a path that contains a backslash. Rename it first."
+            : "Install cannot safely delete this reference. Check for hard links and repair its permissions.";
+        continue;
+      }
+      row.action = "remove";
+      row.reason =
+        "goat-flow does not ship this file, so install deletes it. To keep it, move it to docs/coding-standards/ first.";
+    }
+  }
 }

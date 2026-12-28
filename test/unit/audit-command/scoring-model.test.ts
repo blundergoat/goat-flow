@@ -213,6 +213,23 @@ describe("Audit scoring model", () => {
 });
 
 describe("Audit scoring model", () => {
+  it("skips the JSON permission-rule check for an agent without JSON settings", () => {
+    const { agent } = stubAgentFacts();
+    const statusFor = (settingsFile: string | null) =>
+      computeHarness(
+        makeCtx({
+          agents: [stubAgentFacts({ agent: { ...agent, settingsFile } })],
+        }),
+      ).scope.checks.find((check) => check.id === "settings-rules-matched")
+        ?.status;
+
+    assert.equal(statusFor(".codex/config.toml"), "skipped");
+    assert.equal(statusFor(null), "skipped");
+    assert.equal(statusFor(".claude/settings.json"), "pass");
+  });
+});
+
+describe("Audit scoring model", () => {
   it("audit details flag defaults on and can strip structured payloads", () => {
     const parsed = parseCLIArgs(["audit", ".", "--no-audit-details"]);
     assert.equal(parsed.includeAuditDetails, false);

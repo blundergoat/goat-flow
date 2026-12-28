@@ -110,7 +110,9 @@ After installing, verify each SKILL.md frontmatter has the correct `goat-flow-sk
 
 ## Reference pack pruning
 
-The installer prunes stale per-skill Markdown reference files automatically before copying the current manifest-listed files. For manual setup or recovery, compare each installed goat skill's `references/*.md` files against `workflow/manifest.json` `skills.references`; delete installed Markdown references that are not listed. This is required for upgrades where references were merged or renamed between releases.
+`goat-flow install` copies the manifest-listed files, then deletes any other Markdown in each goat skill's `references/` folder. A team may own some of those files. Run `install --dry-run` first and move the ones to keep to `docs/coding-standards/`. `goat-flow upgrade` keeps them all.
+
+For manual setup or recovery, compare each installed goat skill's `references/*.md` files against `workflow/manifest.json` `skills.references`. Move team files out, then delete the rest that are not listed. Releases can merge or rename references.
 
 ---
 

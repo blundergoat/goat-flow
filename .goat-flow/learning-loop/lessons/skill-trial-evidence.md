@@ -1,10 +1,25 @@
 ---
 category: skill-trial-evidence
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-28
 ---
 
 **Scope:** Skill-trial evidence: observe the action behind a behavioural claim, and keep an unskilled baseline loaded with every current owner before crediting a candidate. Validating, scoring and counting what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
 General evidence claims belong in [agent-evidence-claims.md](agent-evidence-claims.md).
+
+## Lesson: Claude Code can edit through Bash without triggering an Edit or Write hook
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** OBSERVED
+**Decision changed:** Before scoring an agent's response to a hook, check which tool made the edit and whether the session received the finding.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** Decide whether to measure how often the feedback reaches the agent or how the agent responds. For the latter, match editing tools to the registration in every group. Keep repair hints out of the task. Save tool calls and replies together. Report runs without the relevant finding separately, even if the hook returned another finding. Before crediting a repair, match the finding to the function and compare its declaration and comment before and after the reply.
+
+**What happened:** On 28 December the registered Gruff hook reported a missing comment when the trial replayed an `Edit` on `report`. In the first paid session, Claude used Python through Bash for all three file changes. Its seven tests passed and it wrote a comment, but the event record contained no `PostToolUse` reply. The run could tell us nothing about how Claude responds to Gruff.
+
+**Root cause:** The trial allowed Bash for tests and left the choice of editing tool open. The Gruff registration in `src/cli/server/hooks-registry.ts` (search: `id: "gruff-code-quality"`) matches `Edit|Write`. A successful replay covered only one way of making the change.
+
+**Follow-up:** Two fresh sessions used `Edit` and got findings on `report`. Only the second received a finding on `totalsByPerson` and added its missing tags. In a later run Claude documented both functions up front. Gruff reported an unused test import, so the agent never saw the comment advice.
 
 ## Lesson: A follow-up can authorize the feature a trial scores as excess scope
 
@@ -25,7 +40,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Bind behavioural claims to an observed decision or action; neither missing wording nor correct recitation proves how an agent uses guidance. Run the baseline before sizing a behavioural correction.
-**Incident count:** 13 | **Latest occurrence:** 2026-12-27
+**Incident count:** 14 | **Latest occurrence:** 2026-12-28
 
 **Prevention:** Search the skill text for the route, then test the behaviour anyway. Score application on the report's own opened-file trace, never on detection alone, because a seeded defect can be reachable by another path. Keep the seeded rule out of the fixture's code comments; a docstring that states the invariant makes the defect generically discoverable and the fixture stops discriminating. If the baseline passes, record the KEEP and reduce the task to a pointer or nothing; the iron law forbids a new mandatory rule with no failing test behind it.
 
@@ -85,6 +100,10 @@ See `workflow/skills/goat-clarity/SKILL.md` (search: `0.3 Freeze the Target Scop
 **Recurrence 2026-12-27:** The UI trial's isolation probe opened the browser guide named in the copy's project instructions, clicked a button twice and verified both page states. It never opened the playbook index. Requiring an index read as proof of isolation stopped the trial before the first scored case, even though the startup trace showed only the copy's project instructions.
 
 Check which project supplied the instructions and which files the agent opened as separate outcomes. A direct guide read gives no evidence of index discovery. The project setup names both routes in `workflow/setup/agents/claude.md` (search: `or its surface touched`).
+
+**Recurrence 2026-12-28:** A comparison with another project recommended that goat-review read findings from general pull request comments. Its text did nothing with them, and the other project's review bot posts there. Counting goat-flow's own 79 pull requests showed 680 general bot comments, at least 621 of them usage notices or scan results. The findings missing from inline comments were in review summaries, 44 of them from CodeRabbit.
+
+Another project's fix suits its own data. Count yours before recommending it. Evidence: `workflow/skills/goat-review/references/automated-review.md` (search: `never manufacture file positions`) and `workflow/skills/playbooks/answering-review-comments.md` (search: `some bots list findings only there`).
 
 ---
 

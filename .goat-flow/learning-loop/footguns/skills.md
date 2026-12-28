@@ -1,6 +1,6 @@
 ---
 category: skills
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-28
 ---
 
 ## Footgun: Skill parity edits can miss `.github/skills/` and fail repo-level drift checks
@@ -40,7 +40,26 @@ last_reviewed: 2026-12-08
 
 **Why it happens:** Installation overwrites the files the manifest lists, and a copy-only upgrade never deletes files a merge removed from that list.
 
-**Evidence:** A gruff-php upgrade on 2026-05-21 left `auth-authz.md`, `cicd-and-agent-surfaces.md`, `dependency-and-supply-chain.md`, and `secrets-and-data-exposure.md` under `.claude/skills/goat-security/references/` after they were merged into the v1.7.0 `identity-and-data.md` and `supply-chain-and-cicd.md` set. `src/cli/installer/apply.ts` (search: `function pruneSkillReferences`) now removes unlisted Markdown from canonical `references/` directories before copying, and `src/cli/audit/check-agent-setup.ts` (search: `checkUnexpectedSkillReferences`) fails `agent-skills` when installed references are not listed.
+**Evidence:** A gruff-php upgrade on 2026-05-21 left `auth-authz.md`, `cicd-and-agent-surfaces.md`, `dependency-and-supply-chain.md`, and `secrets-and-data-exposure.md` under `.claude/skills/goat-security/references/` after they were merged into the v1.7.0 `identity-and-data.md` and `supply-chain-and-cicd.md` set. `src/cli/installer/apply.ts` (search: `function pruneSkillReferences`) removes approved, unchanged references after copying the skills. `src/cli/audit/check-agent-setup.ts` (search: `checkUnexpectedSkillReferences`) flags unlisted files, including a project's own Markdown.
+
+---
+
+## Footgun: `goat-flow install` deletes Markdown that a project adds to a goat skill's `references/` folder
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Where to put a project's own rules, and what the dry run must show when an installer step deletes files.
+**Trigger phase:** SCOPE
+**Incident count:** 2 | **Latest occurrence:** 2026-12-28
+
+**Prevention:** Never put a project's own files in a goat skill folder. Keep codebase rules in `docs/coding-standards/` and link them from the instruction file. Keep repeatable how-tos in `.goat-flow/skill-docs/playbooks/`, marked `goat-flow-ownership: "user-owned"`. When changing cleanup, pass the paths and hashes from the revalidated preview to the writer. Test a concurrent edit, a new file, an unreadable directory and a file or link in place of the references folder.
+
+**Symptoms:** A team's Markdown file disappears from `.claude/skills/goat-review/references/` after `goat-flow install`, which prints `(removed stale reference)`. If the file was never committed, Git can't bring it back. Check `install --dry-run` for `remove` rows before applying. The installer does not ask for confirmation. Releases up to 1.22.0 omit these files from the preview.
+
+**Why it happens:** `install` treats unlisted Markdown under a canonical skill's `references/` directory as stale, whoever wrote it. It skips new or changed files after the final preview. `goat-flow upgrade` skips this cleanup entirely.
+
+**Evidence:** Reproduced on 2026-12-28 with the source CLI at 1.22.0. In a throwaway project, `install --dry-run` reported `"remove": 0`, then `install` exited 0 and deleted `our-payment-rules.md` and `team/notes.md`. The first file survived in `docs/coding-standards/`, `.goat-flow/skill-docs/playbooks/` and `.claude/rules/`. The first fix crashed on a locked folder. `test/integration/setup-install-preview.test.ts` (search: `reports a skill folder it cannot open as blocked`) checks the refusal. Audit and preview now use `src/cli/installer/skill-references.ts` (search: `export function unlistedSkillReferences`). Give the project an instruction file before running a selected-agent audit.
+
+**Recurrence 2026-12-28:** At `9912100c`, a second scan deleted a team file edited after admission. A file or link at `goat/references` also let the preview exit 0. The real installer now keeps the edit, a new file survives, and each invalid root blocks before writes. `test/integration/setup-install-preview.test.ts` (search: `keeps references created or edited after install revalidates its preview`) exercises the timing.
 
 ---
 

@@ -31,6 +31,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-clarity` edits when you ask it to check and shorten. It also works in folders without Git and tells you where your originals are.
 - `/goat-clarity` rewords text you name in a data file or table and leaves the rest of the file unchanged. [Guide](docs/skills.md#goat-clarity)
 - `/goat-clarity` runs Gruff before and after editing in projects set up for it, and says which findings it fixed, moved or left.
+- In edit mode, `/goat-clarity` adds missing comments that Gruff flags on selected code, including private helpers and renamed functions.
 - `/goat-critique` replies start with the verdict and the must-fix changes. Process details move to the saved record. [Guide](docs/skills.md#goat-critique)
 - `/goat-critique` no longer says CLEAN while a must-fix change is open. The verdict is at least CONCERNS.
 - Choosing apply after a `/goat-critique` takes only the must-fix changes. Say "apply all" or name findings to get the optional ones.
@@ -41,6 +42,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-critique` reports nine pass or fail checks instead of a score out of 100, and adds a fact check when you ask about stale facts.
 - The [release notes guide](workflow/skills/playbooks/release-notes.md) sets one GitHub release format with 3-10 one-line highlights, and adds a command to check drafts.
 - The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md) compares scanned file lists as well as counts, where the analyzer publishes them.
+- The Gruff guide now asks agents to document flagged functions they add or change, including private helpers, and explain what an empty result means.
 - The [Gitleaks](workflow/skills/playbooks/gitleaks.md), [Semgrep](workflow/skills/playbooks/semgrep.md) and [runtime evidence](workflow/skills/playbooks/passive-runtime-evidence.md) guides let an approved report or capture stay where it is. Agents never copy its secrets or raw output.
 - The [security test guide](workflow/skills/playbooks/security-regression-testing.md) accepts records that a request was denied. CI-only scans no longer need a verified finding.
 - The [skill trial guide](workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md) allows 20 tool calls for runs that must complete a task and five for runs that only decide.
@@ -57,6 +59,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) records pages at desktop width, so menus that small screens hide stay visible. Recording now needs Playwright 1.61 or later.
 - The [agent instructions guide](workflow/skills/playbooks/agent-instruction-files.md) also covers Copilot and Antigravity, and lists the files each agent reads.
 - The [review comments guide](workflow/skills/playbooks/answering-review-comments.md) shows how to fetch comments left on specific lines.
+- `/goat-plan` checks each promised file before handoff. A request to verify an existing file needs no edit.
 - Agents no longer checkpoint after 15 turns. Context compaction still triggers one. Existing instruction files keep the old rule until you edit them.
 - For a milestone with a forecast basis, `goat-flow plans check` prints corrected lines to paste when its range is missing, or its range or item count is wrong.
 - `goat-flow stats --check` warns, without failing, from 14 days before `audit --harness` fails a lesson or footgun file for an old review.
@@ -69,6 +72,11 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- `/goat-review` checks findings in PR review summaries even without inline comments and counts only distinct issues still present.
+- `goat-flow review validate` rejects bot-comment counts in a report that says the comments could not be fetched.
+- Reconnecting to a dashboard terminal no longer hides a running session behind the loading screen, where Retry would end it.
+- `audit --harness` skips the JSON permission-rule check for agents without JSON settings. Codex used to get a pass for it.
+- With default settings, `gruff-ts` 0.8.0 now reports 74 fewer missing parameter and return descriptions in `.goat-flow/hooks/`.
 - Gruff resolves relative edits from the agent’s working folder and checks Copilot writes made with `create` and `str_replace_editor`.
 - When a batch runs out of time, Gruff returns the finished findings and tells you how many files remain unchecked.
 - Gruff no longer writes health markers through linked folders or files.
@@ -100,6 +108,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [changelog guide](workflow/skills/playbooks/changelog.md) finds long entries under `## [Unreleased]` and linked versions, in `*` lists and in files with Windows line endings.
 - `goat-flow upgrade` lists instruction, script, workflow and `package.json` lines that still name a removed file. Only `install` did.
 - `goat-flow install` no longer tells you to replace lines that name an old guide you marked as your own.
+- `install --dry-run` and `audit` name Markdown you added to a goat skill's `references/` folder, which `install` deletes, and say how to keep it. For a folder it cannot read, `audit` lists what to check.
 - The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md#baselines-and-reports) saves a baseline as `gruff-baseline.json`, which Gruff loads by itself. Rename an old `.gruff-baseline.json`.
 - Browser tool installers stop under `sudo` with exit `2` instead of installing into root's home folder.
 - Stop blocks merge conflicts and literal config-file passwords in staged text that Git treats as binary, such as files marked `-diff`.

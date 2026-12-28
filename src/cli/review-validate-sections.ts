@@ -593,7 +593,11 @@ function validateActiveProvenance(
       .sort(),
   );
   // No bot activity or unavailable ingestion grants no bot-derived tags; ingestion failure must stay distinct from an empty successful response.
-  if (field.value === "no-automated-review-present" || field.value === "n/a") {
+  if (
+    field.value === "no-automated-review-present" ||
+    field.value === "n/a" ||
+    integrity.flags.has("automated-review-uningested")
+  ) {
     validateAbsentPrProvenance(field, integrity, ids, violations);
     return;
   }
