@@ -1,6 +1,6 @@
 ---
 category: dashboard-terminal
-last_reviewed: 2026-12-06
+last_reviewed: 2026-12-28
 ---
 
 Pre-v1.8.0 evidence below may name Gemini; Antigravity replaced Gemini in v1.8.0. Where a trap shape applies equally to Antigravity (box-bordered menus, selection-bullet glyphs, quiet-delay submits), the Gemini references stay as historical evidence and the `gemini-startup.txt` fixture remains legacy coverage.
@@ -87,3 +87,15 @@ Pre-v1.8.0 evidence below may name Gemini; Antigravity replaced Gemini in v1.8.0
 **Why it happens:** The runner owns the sandbox for its own tool calls. Implementation and full verification need nested processes, network, and project writes; quality and reporting prompts need reads plus narrowly admitted local artifacts. One global override cannot satisfy both.
 
 **Evidence:** `src/cli/server/terminal-spawn.ts` (search: `CODEX_DASHBOARD_ARGS`) keeps workspace sessions on `--sandbox danger-full-access` and `buildCodexReportingProfile` supplies the restricted alternative; `src/dashboard/dashboard-terminal-paste.ts` (search: `dashboardTerminalAccessMode`) maps prompt and role intent to `workspace` or `reporting`; `test/smoke/dashboard-endpoints.test.ts` (search: `preflight-capable sandbox`) pins POSIX and Windows launch shapes; `test/unit/terminal-spawn.test.ts` (search: `restricted permission profile`) pins profile construction. Probes: on 2026-06-14 bare `codex doctor --summary` reported `restricted fs + restricted network` while `codex --sandbox danger-full-access doctor --summary` reported `unrestricted fs + enabled network`; on 2026-07-26 ignored report and build writes exited 0 while source, tracked-anchor, rename, and delete attempts exited 1.
+
+## Footgun: A terminal reconnect can replay a prefix and silently lose the final result
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Verify the task result independently before retrying after a reconnect.
+**Trigger phase:** READ
+
+**Prevention:** Check the task’s exit status or promised output before declaring success or sending it again. When testing reconnects, send a distinct final chunk while disconnected and a different live chunk after reconnecting. Assert what happened to each. A working socket proves only that live output resumed.
+
+**Why it happens:** `src/cli/server/terminal.ts` (search: "const DETACH_BUFFER_LIMIT") limits how much disconnected output the session retains. In the same file, `wireSessionPtyEvents` tests the current size before appending a whole chunk. Once the buffer fills, it drops later chunks. `replayDetachBuffer` sends the retained prefix as ordinary output without indicating a gap.
+
+**Evidence:** On 2026-12-28 at `1e0023dc`, an in-memory `TerminalManager` probe with a simulated terminal and sockets sent a separate 12-character marker after 524,287 UTF-16 code units. Replay included all 524,299 units. Starting the marker at 524,288 lost the entire marker. The next live message arrived in both cases. The small-buffer case in `test/smoke/dashboard-endpoints.test.ts` (search: "replays detached output exactly once when a browser reconnects") checks one-time delivery and never reaches the cutoff.

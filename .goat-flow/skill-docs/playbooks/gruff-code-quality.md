@@ -114,7 +114,8 @@ Write comments for caller-visible contracts. Cover all applicable parts in one e
 - **Function:** the caller's goal.
 - **Parameter:** what it controls, including units, limits, defaults and effects of empty or null inputs.
 - **Return value:** result, units, order and meaning of null or empty.
-- **No return value:** say so and explain what changed or finished.
+- If a function **completes without a value**, say so and explain what changed or finished before control returns to the caller.
+- If a function **never returns normally**, explain why. For example, it always throws, exits the process or loops indefinitely.
 - **Error:** when it happens and what the caller must handle.
 - **Side effect:** what it writes, sends, changes or starts.
 - **Test:** the mistake it catches.
