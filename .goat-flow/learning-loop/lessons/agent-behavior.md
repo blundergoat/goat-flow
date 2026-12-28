@@ -1,6 +1,6 @@
 ---
 category: agent-behavior
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-28
 ---
 
 **Scope:** Reading the request and retrieving memory - parsing what was asked, honouring an explicit next step, naming the real failure class in retrieval terms, sizing a proposal to the reproduced defect, and treating end-of-task rules as deliverables. Using tools and the environment is [agent-tooling.md](agent-tooling.md); what an explicit skill invocation obliges is [skill-invocation.md](skill-invocation.md).
@@ -28,7 +28,7 @@ last_reviewed: 2026-12-24
 
 1. **Never propose `enabled: false` for any gruff-ts rule in `.gruff-ts.yaml`**, regardless of finding volume, severity, or apparent conflict with project norms. Hard rule.
 2. **Group findings as Fix / Investigate / Tune - never as Disable.** "Tune" means options the rule exposes: `threshold`, allowlists (`acceptedAbbreviations`, `booleanPrefixes`, `placeholderNames`, etc.), or `paths.ignore` for off-target subtrees. The rule stays on.
-3. **When a rule conflicts with a project norm, satisfy or tune - never silence.** If `docs.missing-function-doc` flags hundreds of functions and the comment doctrine (ADR-059: doc comments are conditional, a Gruff doc finding is a candidate rather than a mandate) points the other way, tune via the rule's thresholds/allowlists or reconcile the doctrine in an ADR - the rule stays enabled.
+3. **When a rule conflicts with a project norm, satisfy or tune - never silence.** A large number of findings tells you how much work remains. Under ADR-059, address `docs.*` findings on code you add, change or were asked to document, including private helpers. Report the rest. If a rule misclassifies code, propose a supported adjustment for separate approval and keep the rule enabled.
 4. **Treat the rule set as fixed; the codebase changes.** The analyser's controlled vocabulary is the contract. Help the codebase satisfy it, don't renegotiate by attrition.
 5. **Read score in order: errors > warnings > advisory.** A 0-error report with thousands of advisories is a triage queue, not a quality emergency. F-on-a-letter-grade misleads when severity-0 is empty.
 

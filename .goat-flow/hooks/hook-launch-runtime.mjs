@@ -20,7 +20,13 @@ const STOP_RECOVERY_FAILURE_CODE_LIMIT = 64; // Cap: leaves room for the recover
 const STOP_RECOVERY_PUBLICATION_WAIT_MS = 250; // Cap: lets a concurrent initial writer finish without an unbounded Stop wait.
 const STOP_RECOVERY_RECORD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // Cap: no Stop cycle lasts a week, so older sibling records are stale.
 
-/** Keep the AGY conversation, retry flag and terminal suppression cause. A cancellation or host error must never restart the agent. */
+/**
+ * Translate an Antigravity Stop event and suppress another turn after cancellation, a host error or an active continuation.
+ *
+ * @param {unknown} payload - decoded event whose conversation ID, execution count and continuation flag identify the turn
+ * @param {number} deadlineAt - original Stop deadline in milliseconds since the Unix epoch, carried into the valid context
+ * @returns {object} Normalized scanner input and continuation status, or an invalid Antigravity context if the event fails validation.
+ */
 function antigravityStopContext(payload, deadlineAt) {
   if (payload?.hookEventName !== "Stop" || typeof payload.conversationId !== "string" ||
       !payload.conversationId.trim() || Buffer.byteLength(payload.conversationId) > 512 ||
@@ -46,7 +52,12 @@ function antigravityStopContext(payload, deadlineAt) {
   };
 }
 
-/** Build one invalid Stop context, tagging Antigravity when the registered mode identifies it. */
+/**
+ * Mark an unreadable or invalid Stop so recovery cannot rely on a guessed turn identity.
+ *
+ * @param {boolean} isAntigravity - true when the registered mode identifies Antigravity even without a usable payload
+ * @returns {object} An invalid context with a provider tag only for Antigravity.
+ */
 function invalidStopContext(isAntigravity) {
   return isAntigravity
     ? { state: "invalid", provider: "antigravity" }
@@ -98,9 +109,17 @@ function readBoundedInputDetailed(inputStream, maxBytes, timeoutMs) {
       if (inputBytes > maxBytes) return finishInput(null, "oversized");
       inputChunks.push(bytes);
     }
-    /** Complete the original payload after the provider closes its input. */
+    /**
+     * Treat the end of the stream as a successful read.
+     *
+     * @returns {void} Resolves the pending read with all received bytes, or an empty buffer if none arrived.
+     */
     function endInput() { finishInput(Buffer.concat(inputChunks), null); }
-    /** Reject a truncated host payload rather than running the child with guessed identity. */
+    /**
+     * Reject a stream error or premature close before a partial payload can reach the scanner.
+     *
+     * @returns {void} Resolves a pending read with `read-error` and no bytes. An already finished read keeps its result.
+     */
     function failInput() { finishInput(null, "read-error"); }
     inputStream.on("data", receiveInput);
     inputStream.once("end", endInput);
@@ -167,7 +186,12 @@ export async function readManagedStopContext(responseMode, projectRoot, inputStr
   }
 }
 
-/** Map a bounded stdin read failure to its contract-valid `goat-flow.hook-result.v1` code and specific user-facing reason. */
+/**
+ * Explain why the launcher stopped before running Gruff.
+ *
+ * @param {string} readError - failure reported while reading Antigravity's input, such as a timeout or oversized payload
+ * @returns {object} The reply's code and reason. A timeout uses `execution-timeout`. Other failures use `input-invalid`.
+ */
 function antigravityGruffReadFailure(readError) {
   if (readError === "oversized") {
     return {
@@ -344,7 +368,13 @@ function stopRecoveryRecordIsSafe(stateDescriptor, ownerId, cycleKey) {
   }
 }
 
-/** Require the complete saved allowance for this exact turn; a different or malformed record cannot prove exhaustion. */
+/**
+ * Check whether the saved retry allowance was spent on this exact turn.
+ *
+ * @param {unknown} record - parsed JSON from the private recovery file, possibly null or malformed
+ * @param {string} cycleKey - hash identifying the project, session and turn being checked
+ * @returns {boolean} True only for a four-field version 1 record with this key, a spent retry and a valid failure hash format.
+ */
 function stopRecoveryRecordMatchesTurn(record, cycleKey) {
   return record !== null && record.version === 1 && record.cycleKey === cycleKey && record.retrySpent === true &&
     typeof record.failureKey === "string" && /^[a-f0-9]{64}$/u.test(record.failureKey) && Object.keys(record).length === 4;

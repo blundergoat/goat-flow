@@ -303,7 +303,12 @@ function hasBinaryCheckEvidence(result) {
     findings.every((finding) => finding.code === "binary-checked");
 }
 
-/** Completed warnings have no omitted hazard, failed capture or pending recovery. */
+/**
+ * Check whether the launcher can treat a Stop warning as a finished check.
+ *
+ * @param {object} result - decoded result with execution metadata for the launcher and its child
+ * @returns {boolean} True when there is no summary, execution failure, recovery record or output capture failure.
+ */
 function hasUninterruptedStopResult(result) {
   const { execution } = result;
   return result.summary === undefined && execution.failureClass === undefined && execution.recovery === undefined &&
@@ -325,7 +330,12 @@ function binaryCheckFailureReason(result) {
     : "binary checks require a verified incomplete Stop without findings or recovery";
 }
 
-/** A merge advisory can end Stop only when all roots finished and the sole finding describes Git's unmerged files. */
+/**
+ * Identify a completed safety scan whose only warning concerns unmerged files.
+ *
+ * @param {object} result - validated Stop result with coverage and findings for the scanned roots
+ * @returns {boolean} True for an uninterrupted scan of at least one root with full coverage and a single `unmerged-files` advisory.
+ */
 function isCompletedMergeAdvisory(result) {
   const { coverage, findings } = result;
   return result.hookId === "post-turn-safety" && result.event === "turn-stop" &&
@@ -336,7 +346,12 @@ function isCompletedMergeAdvisory(result) {
     findings.length === 1 && findings[0].code === "unmerged-files";
 }
 
-/** A merge notice may contain a path count. File contents and unbounded child diagnostics do not belong in this warning. */
+/**
+ * Keep file contents and unrelated diagnostics out of the merge warning.
+ *
+ * @param {string | undefined} message - candidate notice from a merge finding or the optional second line of a binary finding
+ * @returns {string | undefined} The original line if it matches the fixed warning with a positive file count, otherwise undefined.
+ */
 function verifiedMergeNotice(message) {
   return typeof message === "string" &&
     /^Git reports [1-9][0-9]{0,15} unmerged files?\. Leave the conflict markers for the user to resolve\.$/u.test(message)
@@ -477,15 +492,16 @@ export function decodeHookResultOutput(childStandardOutput) {
 }
 
 /**
- * Recognise the one advisory shape that says only "no analysable source unit was present".
+ * Identify edits with no analysable source files so the agent can receive a single line.
+ * Even a single attempted check or a multiline finding requires the detailed reply.
  *
- * Invariant: only one non-source advisory with zero declared scope can be compacted; findings and incomplete work retain detailed feedback.
- * Analyzer-confirmed ignores and multiline detail fail this predicate because a compact line would erase their explanation.
- *
- * @param {{hookId: string, outcome: string, reasonCode: string,
- * coverage: {status: string, attemptedUnits: number, completedUnits: number, skippedUnits: number},
- * findings: ReadonlyArray<{code: string, target?: string, message: string}>}} hookResult - decoded envelope; no findings means no advisory to compact
- * @param {string} hookEvent - hook event the host is adapting, such as `post-tool`
+ * @param {object} hookResult - decoded envelope to check before replacing detailed feedback with one line
+ * @param {string} hookResult.hookId - must identify `gruff-code-quality` to qualify for a single line
+ * @param {string} hookResult.outcome - only an advisory can be compacted
+ * @param {string} hookResult.reasonCode - must be `findings-reported` for this shortcut
+ * @param {{status: string, attemptedUnits: number, completedUnits: number, skippedUnits: number}} hookResult.coverage - complete with all counts zero
+ * @param {ReadonlyArray<{code: string, target?: string, message: string}>} hookResult.findings - must contain just the non-source notice
+ * @param {string} hookEvent - registered event, which must be `post-tool` for a compact reply
  * @returns {boolean} true only for the verified non-source advisory that is safe to compact
  */
 function isNonApplicableSourceAdvisory(hookResult, hookEvent) {

@@ -13,8 +13,11 @@ const BOOL_FLAGS = new Set(["include", "paginate", "slurp", "silent", "verbose",
 const SHORT_FLAGS = { F: "field", f: "raw-field", X: "method", H: "header", q: "jq", t: "template", p: "preview", i: "include", h: "help" };
 
 /**
- * Recover quoting from the original shell text because the decoded arguments no longer show which characters were quoted.
- * For a REST path, record the word containing simple double-quoted variables so the caller can verify it is the endpoint.
+ * Decode shell words so the caller can check that only the REST endpoint uses variables.
+ *
+ * @param {string} text - original shell stage, including quotes and escapes
+ * @param {boolean} allowPathVariables - true permits simple double-quoted variables in one word without expanding them
+ * @returns An object with `words` and `variableWord` (index or null if absent), or null for incomplete or unsupported syntax.
  */
 function literalWords(text, allowPathVariables) {
   const state = { words: [], word: "", quote: "", started: false };
@@ -39,14 +42,25 @@ function literalWords(text, allowPathVariables) {
   return { words: state.words, variableWord };
 }
 
-/** Keep quoted empty arguments while discarding unquoted whitespace. */
+/**
+ * Keep quoted empty arguments while discarding unquoted whitespace.
+ *
+ * @param {object} state - current word and the list of completed shell arguments
+ * @returns {void} Appends the word if it was started, then clears the buffer for the next argument.
+ */
 function finishLiteralWord(state) {
   if (state.started) state.words.push(state.word);
   state.word = "";
   state.started = false;
 }
 
-/** Decode Bash escapes without interpreting their contents; a trailing escape is unresolved. */
+/**
+ * Decode a backslash escape using the current quoting rules.
+ *
+ * @param {object} state - word buffer and quote context to update
+ * @param {string | undefined} next - character after the backslash, or undefined at the end of the stage
+ * @returns {boolean} True appends the escaped character or skips a line continuation. A trailing backslash returns false.
+ */
 function appendEscapedCharacter(state, next) {
   if (next === undefined) return false;
   if (next === "\n") return true;
@@ -57,7 +71,13 @@ function appendEscapedCharacter(state, next) {
   return true;
 }
 
-/** Track quoting and reject executable or expanding syntax outside literal single quotes. */
+/**
+ * Track quoting and reject syntax that could change the arguments before the command runs.
+ *
+ * @param {object} state - word buffer, open quote and completed arguments to update
+ * @param {string} char - next character after the caller has handled escapes and allowed path variables
+ * @returns {boolean} True if the character was consumed. False stops decoding because the word might expand or start shell syntax.
+ */
 function appendLiteralCharacter(state, char) {
   if (state.quote === "'") {
     if (char === "'") state.quote = "";
@@ -86,8 +106,10 @@ function appendLiteralCharacter(state, char) {
 }
 
 /**
- * Parse known gh API flags without opening field files or resolving placeholders.
- * Unknown selection semantics return null because they cannot prove which request gh would execute.
+ * Identify the single endpoint and its options without opening files or resolving placeholders.
+ *
+ * @param {string[]} args - decoded words after `gh api`, with `--` marking the end of options
+ * @returns The endpoint, its argument index and the flags in order, or null for a missing or extra endpoint or an unresolved option.
  */
 function apiRequest(args) {
   const flags = [];
@@ -111,7 +133,14 @@ function apiRequest(args) {
   return endpointIndex === null ? null : { endpoint: args[endpointIndex], endpointIndex, flags };
 }
 
-/** Return the last consumed argv index, or null when the long option cannot be resolved. */
+/**
+ * Read one long option, taking a required value from the next argument when it is absent from the option itself.
+ *
+ * @param {string[]} args - decoded arguments after `gh api`
+ * @param {number} index - position of the long option in `args`
+ * @param {Array} flags - receives the option name and value, using the string `true` for a bare boolean flag
+ * @returns {number | null} Last consumed index, or null for an unknown option, missing operand or invalid boolean.
+ */
 function readLongOption(args, index, flags) {
   const word = args[index];
   const separator = word.indexOf("=");
@@ -127,7 +156,14 @@ function readLongOption(args, index, flags) {
   return index;
 }
 
-/** Decode pflag boolean bundles followed by one attached or separated value; null rejects an unknown option. */
+/**
+ * Read bundled short flags until a flag takes the rest of the word or the next argument as its value.
+ *
+ * @param {string[]} args - decoded arguments after `gh api`
+ * @param {number} index - position of the short option bundle in `args`
+ * @param {Array} flags - receives each decoded pair in order, including any pairs before a rejected flag
+ * @returns {number | null} Last consumed index, or null if a flag is unknown or lacks its required value.
+ */
 function readShortOptions(args, index, flags) {
   const word = args[index];
   for (let j = 1; j < word.length; j += 1) {
@@ -145,7 +181,12 @@ function readShortOptions(args, index, flags) {
   return index;
 }
 
-/** Match GraphQL URLs or URL-decoding errors so neither reaches REST's GET/HEAD exception. */
+/**
+ * Keep GraphQL paths and undecodable endpoints out of the REST method check.
+ *
+ * @param {string} endpoint - path or URL to resolve against the GitHub API base
+ * @returns {boolean} True for a normalized `/graphql` or `/api/graphql` path, an invalid URL or a path that cannot be decoded.
+ */
 function isGraphqlOrUnresolvedEndpoint(endpoint) {
   try {
     const url = new URL(endpoint, "https://api.github.com/");
@@ -157,8 +198,12 @@ function isGraphqlOrUnresolvedEndpoint(endpoint) {
 }
 
 /**
- * Require one query with resolved fragments and variables because valid syntax alone also admits mixed operations.
- * The server still owns schema validation; these local checks prove only the operation's read classification.
+ * Require one query with resolved variables and acyclic fragment references. The server still validates the schema.
+ *
+ * @param {string} query - GraphQL document supplied in the request fields
+ * @param {string | undefined} selectedName - operation name to match when the caller supplied one
+ * @returns {boolean} True only when the sole operation is a query and every definition passes the local checks.
+ * @throws {Error} If parsing fails or exceeds the token limit. The caller blocks the request.
  */
 function isReadDocument(query, selectedName) {
   const document = parse(query, { noLocation: true, maxTokens: 4096 });
@@ -178,7 +223,12 @@ function isReadDocument(query, selectedName) {
   return isAcyclicFragmentGraph(edges);
 }
 
-/** Index unique fragment definitions within the bound; reject other document definition kinds. */
+/**
+ * Index fragments so the query and other fragments can refer to them by name.
+ *
+ * @param {object} document - parsed GraphQL document whose operation definitions are checked separately
+ * @returns {Map | null} Definitions by name, empty if none. Duplicates, unsupported definitions or more than 64 fragments return null.
+ */
 function documentFragments(document) {
   const fragments = new Map();
   for (const definition of document.definitions) {
@@ -189,7 +239,12 @@ function documentFragments(document) {
   return fragments.size > 64 ? null : fragments;
 }
 
-/** Collect declared variable names, returning null for an ambiguous duplicate declaration. */
+/**
+ * Collect the names that the query and its fragments can use as variables.
+ *
+ * @param {object} operation - selected query whose declarations define the allowed names
+ * @returns {Set | null} Declared names, empty for a query without variables, or null if a name is declared twice.
+ */
 function operationVariables(operation) {
   const variables = new Set();
   for (const definition of operation.variableDefinitions) {
@@ -200,7 +255,14 @@ function operationVariables(operation) {
   return variables;
 }
 
-/** Resolve fragment and variable references without exceeding the per-definition AST bound. */
+/**
+ * Check one definition's references while building the graph used to detect recursive fragments.
+ *
+ * @param {object} definition - operation or fragment to traverse
+ * @param {Map} fragments - definitions by name used to resolve fragment spreads
+ * @param {Set} variables - names declared by the selected query
+ * @returns {Set | null} Referenced fragment names, empty if none, or null for an unknown reference or a traversal over 16,384 nodes.
+ */
 function definitionReferences(definition, fragments, variables) {
   const references = new Set();
   const pending = [definition];
@@ -221,10 +283,20 @@ function definitionReferences(definition, fragments, variables) {
   return references;
 }
 
-/** Reject recursive fragment dependencies, including fragments unused by the query. */
+/**
+ * Check every fragment for recursion, including those the query never uses.
+ *
+ * @param {Map} edges - each fragment name mapped to the names it references
+ * @returns {boolean} True if no dependency path loops back on itself. An empty graph also passes.
+ */
 function isAcyclicFragmentGraph(edges) {
   const visiting = new Set(), visited = new Set();
-  // A second visit on the active path is a cycle; a completed path can be reused.
+  /**
+   * Detect a cycle on the current path while allowing branches to share a fully checked fragment.
+   *
+   * @param {string} name - fragment to follow from the current point in the search
+   * @returns {boolean} False if this path revisits an active fragment. True lets later paths reuse the result.
+   */
   function isAcyclic(name) {
     if (visiting.has(name)) return false;
     if (visited.has(name)) return true;
@@ -238,8 +310,11 @@ function isAcyclicFragmentGraph(edges) {
 }
 
 /**
- * Return 0 for a proven query, 3 for REST delegation, or 2 on unsafe input, parser errors or unresolved selection.
- * Match raw shell provenance before admitting GraphQL because decoded arguments alone cannot prove literal input.
+ * Decide whether the GitHub guard can admit a query or needs to check the REST method and body.
+ *
+ * @param {string} rawStage - original shell text used to verify quoting and the source of the arguments
+ * @param {string[]} args - decoded words after `gh api`, including the endpoint and options
+ * @returns {number} 0 admits a verified query, 3 delegates to the REST checks and 2 blocks an unsafe or unresolved request.
  */
 function classify(rawStage, args) {
   if (!isBoundedInput(rawStage, args)) return 2;
@@ -269,14 +344,27 @@ function classify(rawStage, args) {
   }
 }
 
-/** Limit the complete parser input before decoding shell words or constructing an AST. */
+/**
+ * Limit the combined input before decoding shell words or parsing a GraphQL document.
+ *
+ * @param {string} rawStage - shell text whose UTF-8 bytes count toward the limit
+ * @param {string[]} args - decoded API words whose bytes share the same budget
+ * @returns {boolean} True for a string and an array of strings that together use at most 65,536 bytes.
+ */
 function isBoundedInput(rawStage, args) {
   if (typeof rawStage !== "string" || !Array.isArray(args)) return false;
   if (args.some((word) => typeof word !== "string")) return false;
   return Buffer.byteLength(rawStage) + args.reduce((sum, word) => sum + Buffer.byteLength(word), 0) <= MAX_TEXT_BYTES;
 }
 
-/** Require raw shell provenance to reproduce the decoded API arguments byte for byte. */
+/**
+ * Verify that the original shell stage spells out the same arguments the guard inspected.
+ *
+ * @param {string} rawStage - shell text to decode with the original quoting intact
+ * @param {string[]} args - expected words following `api`, in order
+ * @param {number | null} pathIndex - endpoint position in `args`, or null to reject variable expansion in every word
+ * @returns {boolean} True if the decoded arguments match exactly and any allowed variables occur only in the endpoint.
+ */
 function matchesApiArguments(rawStage, args, pathIndex) {
   const parsed = literalWords(rawStage, pathIndex !== null);
   if (!parsed) return false;
@@ -286,7 +374,12 @@ function matchesApiArguments(rawStage, args, pathIndex) {
   return apiIndex >= 1 && words[apiIndex] === "api" && args.every((word, i) => words[apiIndex + i + 1] === word);
 }
 
-/** Resolve exactly one query and optional selector; request-body files and conflicting methods remain denied. */
+/**
+ * Identify the query that can be checked without opening a request body file.
+ *
+ * @param {Array} flags - option names and operands in command order, including repeated flags
+ * @returns The query text and optional operation name, or null for missing or ambiguous input, a body file or a disallowed method.
+ */
 function graphqlSelection(flags) {
   const selection = { query: undefined, operationName: undefined };
   let methodCount = 0;
@@ -299,7 +392,14 @@ function graphqlSelection(flags) {
   return selection.query === undefined ? null : selection;
 }
 
-/** Accept literal fields without reading files; selectors must remain unique, scalar and unexpanded. */
+/**
+ * Separate the query and operation name from ordinary GraphQL fields.
+ *
+ * @param {object} selection - receives the query or operation name the first time each occurs
+ * @param {string} flag - `field` rejects file references and query placeholders that `raw-field` treats literally
+ * @param {string} operand - field name and value separated by the first `=`
+ * @returns {boolean} True accepts the field. False rejects an invalid field, a file reference in `field` or an ambiguous selector.
+ */
 function applyGraphqlField(selection, flag, operand) {
   const equals = operand.indexOf("=");
   if (equals < 1) return false;

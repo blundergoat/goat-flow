@@ -1,10 +1,25 @@
 ---
 category: skill-trial-evidence
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-28
 ---
 
 **Scope:** Skill-trial evidence: observe the action behind a behavioural claim, and keep an unskilled baseline loaded with every current owner before crediting a candidate. Validating, scoring and counting what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
 General evidence claims belong in [agent-evidence-claims.md](agent-evidence-claims.md).
+
+## Lesson: Claude Code can edit through Bash without triggering an Edit or Write hook
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** OBSERVED
+**Decision changed:** Before scoring an agent's response to a hook, check which tool made the edit and whether the session received the finding.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** Decide whether to measure how often the feedback reaches the agent or how the agent responds. For the latter, match editing tools to the registration in every group. Keep repair hints out of the task. Save tool calls and replies together. Report runs without the relevant finding separately, even if the hook returned another finding. Before crediting a repair, match the finding to the function and compare its declaration and comment before and after the reply.
+
+**What happened:** On 28 December the registered Gruff hook reported a missing comment when the trial replayed an `Edit` on `report`. In the first paid session, Claude used Python through Bash for all three file changes. Its seven tests passed and it wrote a comment, but the event record contained no `PostToolUse` reply. The run could tell us nothing about how Claude responds to Gruff.
+
+**Root cause:** The trial allowed Bash for tests and left the choice of editing tool open. The Gruff registration in `src/cli/server/hooks-registry.ts` (search: `id: "gruff-code-quality"`) matches `Edit|Write`. A successful replay covered only one way of making the change.
+
+**Follow-up:** Two fresh sessions used `Edit` and got findings on `report`. Only the second received a finding on `totalsByPerson` and added its missing tags. In a later run Claude documented both functions up front. Gruff reported an unused test import, so the agent never saw the comment advice.
 
 ## Lesson: A follow-up can authorize the feature a trial scores as excess scope
 

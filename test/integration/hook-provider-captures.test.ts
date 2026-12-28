@@ -560,6 +560,7 @@ describe("host-specific hook provider captures", () => {
           "hook-launch.mjs",
           "hook-launch-runtime.mjs",
           "hook-provider-adapters.mjs",
+          "hook-policy-state.cjs",
           "post-turn-safety.mjs",
           "post-turn/binary.mjs",
           "post-turn/context.mjs",

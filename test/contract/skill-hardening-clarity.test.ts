@@ -481,7 +481,10 @@ describe("skill hardening contracts: goat-clarity", () => {
             "For gruff-php add `--no-cache`",
             "must match the number of selected files in that run",
             "Never report its missing findings as fixed",
-            "Comment it only when a project instruction or a required gate demands it",
+            "In edit mode, write the missing comment on selected code, including private helpers.",
+            "The verified omission is the concrete `code-comments.md` defect.",
+            "If Gruff flags a missing comment on a function you rename, write it.",
+            "If you edit again after the second scan, rerun Gruff on the same files.",
             "A finding never justifies a rename by itself",
             "Report it as moved, neither fixed nor new",
             "never regenerate the baseline to make the gate pass",
@@ -1036,6 +1039,7 @@ describe("skill hardening contracts: goat-clarity", () => {
       "workflow/skills/goat-clarity/references/receipt-evidence.md",
       `workflow/skills/goat-clarity/${GRUFF_REFERENCE}`,
       "runs it before and after editing and tells you which findings it fixed, which moved with a rename and which it left",
+      "When editing, it adds missing comments that Gruff flags on selected code, including private helpers.",
     ]);
     assert.doesNotMatch(
       publicGuidance,

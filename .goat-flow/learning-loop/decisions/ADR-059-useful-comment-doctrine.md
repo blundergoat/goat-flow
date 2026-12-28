@@ -4,6 +4,7 @@
 **Date:** 2026-08-14
 **Updated:** 2026-09-05 - evidence now cites the committed contract test and playbook instead of local milestone files that no longer exist; deferred-owner milestone references are removed.
 **Updated:** 2026-12-21 - D1 now follows the enforced formatter width so the decision and the comment playbook agree on when the 150-character fallback applies.
+**Updated:** 2026-12-28 - D6 now covers code flagged by Gruff. On 9 December the comment on `wholeFile` in `src/hooks/gruff/ranges.mts` recorded that an unreadable file and an empty file both returned an empty string (`9fd3cf05`). That ambiguity hid missed scans. It was reported and fixed on 26 December (`15aa860e`).
 
 ## Context
 
@@ -20,7 +21,7 @@ Comments are required by usefulness contracts, not by syntax quotas.
 | D3 | Select the interface reader first: product user, caller, or operator. Apply a separate layer lens for domain/service invariants, repository/query result-set contracts, and infrastructure consequences and mechanisms. |
 | D4 | Diagnose rewrites with `STALE`, `FALSE`, `RESTATES`, `TERM`, `METAPHOR`, `HISTORY`, `REMOTE`, `VERBOSE`, or `MISSING-CONSEQUENCE`. Record one primary code and optional secondary codes in a ledger or report, never in source comments. |
 | D5 | Reject compensating prose that explains what a better name, type, or structure would show. The comment pass grants no structural authority. |
-| D6 | Require doc comments where project or language canon requires them, for public and exported APIs, and for file, module, or class boundaries with a non-obvious contract. Self-explanatory private and local units need none. |
+| D6 | Require doc comments where project or language canon requires them, for public and exported APIs, and for file, module, or class boundaries with a non-obvious contract. When a Gruff `docs.*` rule flags code you add, change or were asked to document, write the comment, even for a self-explanatory private or local helper. |
 
 This narrows the earlier width-and-fullness, blanket-branch, and blanket-unit rules. It preserves the 150-character fallback, the anti-fragmentation rule, `@param` and `@returns` consequence contracts, evidenced catch comments, journey anchors at flow entry points and non-obvious triggers, verified rationale, and the discretionary inline-comment contract. Detailed naming ownership and project-precedence semantics are not decided here. ADR-023's progressive-reference budget stays `<3000` words.
 
@@ -36,7 +37,7 @@ This narrows the earlier width-and-fullness, blanket-branch, and blanket-unit ru
 
 - Contract tests reject active fullness wording and blanket branch or private-unit quotas.
 - Reader selection and code-layer interpretation are independent decisions; rewrite reports separate a primary defect from secondary observations.
-- Gruff documentation findings are candidates that must pass the same usefulness gate; analyzer presence alone does not require a comment. Compliant comments stay unchanged unless a diagnosed defect justifies a rewrite.
+- A verified missing comment or tag on flagged code in scope is a concrete defect. Use `code-comments.md` for wording and layout. Give even a simple private helper a purpose sentence and describe its parameters and return value. Preserve accurate text, report findings on unrelated code and keep review-only requests read-only.
 
 ## Reversibility
 
