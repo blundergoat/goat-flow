@@ -86,6 +86,7 @@ const SHARED_PLAYBOOK_FILENAMES = [
   "security-incident-handoff.md",
   "actionlint.md",
   "test-selection.md",
+  "ui-ux-design.md",
   "agent-instruction-files.md",
   "writing-agent-facing-instructions.md",
   "writing-fidelity-audit.md",

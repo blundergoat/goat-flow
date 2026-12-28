@@ -27,7 +27,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SETUP_CHECKS } from "../../src/cli/audit/check-goat-flow.js";
-import { STANDALONE_PLAYBOOK_FILES } from "../../src/cli/audit/skill-docs-contract.js";
+import {
+  STANDALONE_PLAYBOOK_FILES,
+  WEB_UI_READ_RULE,
+} from "../../src/cli/audit/skill-docs-contract.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
 import { readMarkdownSection } from "../contract/skill-hardening.helpers.js";
 import { makeCtx, stubFS } from "../fixtures/projects/index.js";
@@ -68,8 +71,11 @@ assertExists(playbookContractCheck);
 function compliantInstructionText(): string {
   return `# Agent instructions
 
-## READ
+## Execution Loop
+
+### READ
 Before declaring any tool or capability unavailable, read .goat-flow/skill-docs/playbooks/ and run its Availability Check.
+${WEB_UI_READ_RULE} Skip capture-only requests.
 
 ## Router Table
 | Skill playbooks | .goat-flow/skill-docs/playbooks/ |

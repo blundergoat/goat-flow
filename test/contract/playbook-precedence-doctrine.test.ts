@@ -33,6 +33,7 @@ const AUTHORITY_PLAYBOOKS = [
   "gruff-code-quality.md",
   "naming-and-placement.md",
   "test-selection.md",
+  "ui-ux-design.md",
   "agent-instruction-files.md",
   "writing-agent-facing-instructions.md",
   "writing-fidelity-audit.md",

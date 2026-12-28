@@ -66,6 +66,7 @@ Install the playbook pack from `workflow/skills/playbooks/`:
 - `.goat-flow/skill-docs/playbooks/security-incident-handoff.md` from `workflow/skills/playbooks/security-incident-handoff.md` - preparing a private incident handoff and checking evidence for recovery
 - `.goat-flow/skill-docs/playbooks/actionlint.md` from `workflow/skills/playbooks/actionlint.md` - checking GitHub Actions workflow files with optional actionlint, or by hand without it
 - `.goat-flow/skill-docs/playbooks/test-selection.md` from `workflow/skills/playbooks/test-selection.md` - value-led test selection, placement, disposition, and mutation-handoff discipline
+- `.goat-flow/skill-docs/playbooks/ui-ux-design.md` from `workflow/skills/playbooks/ui-ux-design.md` - web UI design, simplification, review and verification
 - `.goat-flow/skill-docs/playbooks/agent-instruction-files.md` from `workflow/skills/playbooks/agent-instruction-files.md` - reviewing and improving CLAUDE.md, AGENTS.md and other agent instruction files
 - `.goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md` from `workflow/skills/playbooks/writing-agent-facing-instructions.md` - authoring discipline for agent-read documents: skills, playbooks, shared preamble/conventions, instruction files, hook messages, and README discovery rows
 - `.goat-flow/skill-docs/playbooks/writing-diagnostics.md` from `workflow/skills/playbooks/writing-diagnostics.md` - document and sentence problems that remain after the writing core
@@ -147,6 +148,7 @@ The installer prunes stale per-skill Markdown reference files automatically befo
 - [ ] `.goat-flow/skill-docs/playbooks/security-incident-handoff.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/actionlint.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/test-selection.md` exists
+- [ ] `.goat-flow/skill-docs/playbooks/ui-ux-design.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/agent-instruction-files.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md` exists
 - [ ] `.goat-flow/skill-docs/playbooks/writing-diagnostics.md` exists

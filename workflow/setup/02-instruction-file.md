@@ -27,6 +27,7 @@ Read it completely before changing anything. Then:
 2. **Add a goat-flow section at the top** with any missing required sections from the list below. The existing content stays below it unchanged. Top-of-file survives context compaction.
 3. If the existing file mixes project/domain knowledge into the hot path, move that material to `.goat-flow/architecture.md` and/or `.goat-flow/glossary.md`. Keep behavioral rules in the instruction file.
 4. If it IS an existing goat-flow instruction file (has execution loop, autonomy tiers, router table already), update it in place - fix stale paths, preserve the project heading, add missing sections.
+   - Compare READ with the [canonical audit snippets](#canonical-audit-snippets) below. An upgrade can leave new rules missing even when every heading is present.
    - Check for a blanket ban on lockfile changes. If it blocks the project's dependency update workflow, propose the Autonomy Tiers wording from `workflow/setup/reference/execution-loop.md` through the project's instruction-file review gate. Preserve stricter project policies unless the maintainer approves a change.
 5. **If the existing Execution Loop uses legacy steps**, rewrite it. Specifically: if the section lists `CLASSIFY` or trailing `LOG` (the v1.0 `READ → CLASSIFY → SCOPE → ACT → VERIFY → LOG` pattern), replace the whole Execution Loop block with the current four-step version from `workflow/setup/reference/execution-loop.md` (`READ → SCOPE → ACT → VERIFY`). This is the canonical v1.2 loop every goat-* skill assumes. Applies to ALL instruction files - CLAUDE.md, AGENTS.md, and `.github/copilot-instructions.md` - no agent keeps the legacy loop. After rewriting, grep the rest of the file for residual `CLASSIFY` / `LOG` references in Router Table, DoD, or prose and remove them.
 6. **If the existing file references legacy task-state files**, remove those references. goat-flow uses `.goat-flow/logs/sessions/` for session state - not legacy task-state files.
@@ -59,11 +60,13 @@ Adapt all examples, Ask First boundaries, and essential commands for THIS projec
 
 ## Canonical audit snippets
 
-The setup audit requires these phrases. Paste or adapt them with the required words intact.
+The setup audit requires these phrases. Copy the first sentence of the web UI rule exactly, including punctuation. Paste or adapt the rest with the required words intact.
 
 READ step:
 
 > Before declaring any tool or capability unavailable, read the matching playbook in `.goat-flow/skill-docs/playbooks/` and run its "Availability Check" verbatim. Tools at `~/.local/bin/` count.
+>
+> Before planning, designing, building, changing, reviewing or testing a web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md`. Include labels, controls, layouts and flows. Skip capture-only requests.
 >
 > Before creating, changing, reviewing, consolidating, moving, or pruning tests, read `.goat-flow/skill-docs/playbooks/test-selection.md`.
 
@@ -96,6 +99,7 @@ After writing/updating the instruction file:
 - [ ] Examples and boundaries reference real project files
 - [ ] Workspace boundary guidance distinguishes controlling goat-flow workspace from selected target project without hardcoded absolute paths
 - [ ] READ step keeps the canonical skill-docs/playbooks phrases: "Before declaring any tool or capability unavailable", `.goat-flow/skill-docs/playbooks/`, and "Availability Check"
+- [ ] READ step routes web UI decisions through `ui-ux-design.md` and leaves capture-only work to the browser guides
 - [ ] READ step routes creating, changing, reviewing, consolidating, moving, or pruning tests through `test-selection.md`
 - [ ] Router table includes the canonical `.goat-flow/skill-docs/playbooks/` tool playbooks row
 - [ ] Commit guidance matches target applicability: without `.git`, neither guide nor a `## Commit Messages` bridge is required; with `.git`, the preferred guide and bridge exist unless `skipped-references` preserved the former guide and its still-valid references, a safe former-only guide was renamed only after the peer-reference preflight passed, and pre-existing dual guides were preserved

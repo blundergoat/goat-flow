@@ -28,6 +28,7 @@ For skill testing and hardening, load `skill-quality-testing.md` beside this REA
 | [`manual-test-gif.md`](./manual-test-gif.md) | Someone asks for a GIF of a browser action and its result | Python Playwright, FFmpeg and ffprobe |
 | [`cypress.md`](./cypress.md) | The request names Cypress or Cypress Cloud or gives a Cypress Cloud run URL, or you edit or review `*.cy.{js,jsx,ts,tsx}`, `cypress.config.*` or files under `cypress/` | Optional `cy-cloud` and `cypress` CLIs |
 | [`test-selection.md`](./test-selection.md) | You create, change, review, move or remove tests, or decide whether a change needs one | Nothing |
+| [`ui-ux-design.md`](./ui-ux-design.md) | You plan, build, simplify, review or test a web UI, from a label to a whole journey. Skip it for capture alone | Nothing |
 
 ### GitHub and releases
 

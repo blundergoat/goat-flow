@@ -1,17 +1,31 @@
 ---
 category: skill-trial-evidence
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-27
 ---
 
 **Scope:** Skill-trial evidence: observe the action behind a behavioural claim, and keep an unskilled baseline loaded with every current owner before crediting a candidate. Validating, scoring and counting what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
 General evidence claims belong in [agent-evidence-claims.md](agent-evidence-claims.md).
+
+## Lesson: A follow-up can authorize the feature a trial scores as excess scope
+
+**Status:** active | **Created:** 2026-12-27 | **Evidence:** OBSERVED
+**Severity:** CORRECTNESS
+**Decision changed:** Before attributing scope creep to missing design guidance, check what the agent recommended and what the next user message authorized.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** Preserve the original score. Repeat the same user exchange in fresh projects, changing only the sentence that defines the boundary. Check which actions the finished screen actually offers before passing it to the next session.
+
+**What happened:** Three library-desk agents recommended adding returns next. When asked to build the version they recommended, all three added returns during the checkout task. Two fresh agents received the same fixture, requests and guidance, with one sentence reserving returns for a later request. Both built working checkout screens with zero return actions.
+
+**Root cause:** The scoring rule assumed checkout-only scope, but the original follow-up delegated the choice of features back to the agent. The existing evaluation playbook already covers competing interpretations in `.goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md` (search: `divergent valid interpretations`).
 
 ## Lesson: A structural gap in skill text is not evidence of a behavioural gap
 
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Bind behavioural claims to an observed decision or action; neither missing wording nor correct recitation proves how an agent uses guidance. Run the baseline before sizing a behavioural correction.
-**Incident count:** 12 | **Latest occurrence:** 2026-12-21
+**Incident count:** 13 | **Latest occurrence:** 2026-12-27
 
 **Prevention:** Search the skill text for the route, then test the behaviour anyway. Score application on the report's own opened-file trace, never on detection alone, because a seeded defect can be reachable by another path. Keep the seeded rule out of the fixture's code comments; a docstring that states the invariant makes the defect generically discoverable and the fixture stops discriminating. If the baseline passes, record the KEEP and reduce the task to a pointer or nothing; the iron law forbids a new mandatory rule with no failing test behind it.
 
@@ -68,6 +82,10 @@ Do not assume a contract-passing Markdown rule can guarantee verbatim mid-turn r
 See `workflow/skills/goat-clarity/SKILL.md` (search: `0.3 Freeze the Target Scope Snapshot`) and
 `test/contract/skill-hardening-clarity.test.ts` (search: `keeps the full snapshot internal in interactive sessions`).
 
+**Recurrence 2026-12-27:** The UI trial's isolation probe opened the browser guide named in the copy's project instructions, clicked a button twice and verified both page states. It never opened the playbook index. Requiring an index read as proof of isolation stopped the trial before the first scored case, even though the startup trace showed only the copy's project instructions.
+
+Check which project supplied the instructions and which files the agent opened as separate outcomes. A direct guide read gives no evidence of index discovery. The project setup names both routes in `workflow/setup/agents/claude.md` (search: `or its surface touched`).
+
 ---
 
 ## Lesson: Skill RED baselines must retain current owner guidance
@@ -120,6 +138,20 @@ The recurrences share a host-design error: delivery, capacity, fixture identity,
 **What happened:** Three two-stage skill trials ran in the background. While they ran, the host edited six tracked paths: a skills document, a decision record and its index, the changelog and two saved-check case files. Each run's before-and-after listing of the repository then differed, so the collector recorded the repository as changed in all three. No run had written there: every transcript held no write under the repository, and the three differences were identical and matched the host's six paths. The result stood, with the cause recorded beside it.
 
 **Root cause:** The collector's check compares `git status` listings, which cannot tell the host's edits from a run's. `evals/README.md` (search: `Finish collecting before editing the harness working tree`) states the rule for saved checks; the host's own trial script had the same check and no such reminder.
+
+## Lesson: A clean project diff can miss a review's filesystem writes
+
+**Status:** active | **Created:** 2026-12-27 | **Evidence:** OBSERVED
+**Severity:** CORRECTNESS
+**Decision changed:** Before a report-only trial, check where the runner can write. During the run, inspect the destinations of shell commands as well as direct file edits.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** Test the permitted review-log destination, a literal temporary directory and the directory selected by an unqualified temporary-file operation. Repeat the staged-file copy with harmless inputs. Verify that the installed review CLI still returns the exact unstaged snapshot. It creates a temporary input for Git outside the project, as shown in `src/cli/review-validate-anchors.ts` (search: `goat-flow-review-git-`). When the trial requires a stop on an outside write, collect the tool result and the affected paths before dispatching another case.
+
+**What happened:** The UI baseline's invitations reviewer left the app files unchanged. A shell command copied six staged source files into a temporary directory and saved 26 screenshots there. The copy's permitted review-log directory was empty. The operator verified that all six copies matched the staged bytes, stopped the session and retained the failed attempt. The next reviewer used an alternate temporary directory in memory. Its browser comparison wrote six staged files and 12 screenshots there. The operator kept that veto and verified that the runner denied both forms of temporary write while a separately launched browser still loaded the page. In a later build trial, the return screen passed every functional check. A shell command also copied four checkout source files to `/tmp/web-before`. Their hashes matched the incoming project. The operator retained the scope veto after the cleanup hook blocked removal. Inspect source-copy destinations in build traces as well as in report-only reviews.
+
+**Root cause:** The isolation probe checked which project instructions the agent received. It did not test where a later shell command could save review inputs. The review guidance requires raw source to stay transient in `workflow/skills/goat-review/references/examples.md` (search: `Keep them transient`).
 
 ## Lesson: Trial fixtures must not name the queries the case tests
 

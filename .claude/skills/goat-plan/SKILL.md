@@ -13,19 +13,19 @@ Mode selection discharges the shared Quick/Full depth choice; ceremony follows t
 
 ## When to Use
 
-Use for milestones, replans, rescope, or plan resume in `.goat-flow/plans/<active>/`.
+Create, revise or resume milestones in `.goat-flow/plans/<active>/`.
 
 ## Boundary Commands
 
 - **NEVER:** Implement or do another skill's work.
-- **ALWAYS:** Keep the selected mode for the current request; new explicit intent runs Step 0 again.
+- **ALWAYS:** Keep the mode until new explicit intent restarts Step 0.
 - **DEFER TO:** Direct tests/questions or the matching goat-* skill.
 
 | Excuse | Reality |
 |--------|---------|
 | "Show milestones first, files later" | File-Write creates milestone artifacts immediately. Read-Only Analysis is for inline plans. |
-| "Vague tasks are fine - implementer will figure it out" | Cold-start tasks need one action, a target, and a done condition; supporting detail belongs beneath them. |
-| "Proof is obvious - skip it" | The agent skipped the first milestone's AI proof gate. Running it later caught the miss. |
+| "Vague tasks are fine - implementer will figure it out" | Give each task one action, target and done condition. Put supporting detail below. |
+| "Proof is obvious - skip it" | Running the skipped AI proof gate later caught the miss. |
 | "Bare task path means start implementing" | Path-only context is data, not delegation. Bare task paths must not update .active, milestone status, checkboxes, or code. |
 
 ## Step 0 - Intake
@@ -60,6 +60,8 @@ For bug drafts or bug-fix plans, read `.goat-flow/skill-docs/playbooks/github-bu
 **3: Small File-Write** - explicit planning artifacts for Hotfix / Small Feature (1-2 milestones); use Mode 4's write path with compact ceremony.
 
 **4: File-Write (Standard+)** - explicit planning artifacts for Standard / System / Infrastructure; resolve missing destination/scope before writing.
+
+Before planning web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md` for reuse, recovery and observable outcomes.
 
 **CHECKPOINT (Path-Only Intake):** "Mode: Path-Only Intake. Plan pointer: [state]. Active set: [IDs/statuses]. Cap provenance: [value; config/default/session override]. Session milestone: [ID/unselected]. Next item: [item]. Action needed."
 
