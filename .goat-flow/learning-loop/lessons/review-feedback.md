@@ -151,12 +151,15 @@ last_reviewed: 2026-12-27
 ## Lesson: A recommendation to cut planned work is a claim about what depends on it
 
 **Status:** active | **Created:** 2026-12-27 | **Evidence:** OBSERVED
-**Decision changed:** Before recommending that planned work be cut, read its stated reason, search every release's plans for what reuses its output, and check the maintainer's recorded decisions about it.
+**Decision changed:** Before recommending that planned work be cut, or that a milestone take on new work, read its stated reason and scope, search every release's plans for what reuses its output, and check the maintainer's recorded decisions about it.
 **Trigger phase:** READ
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-28
 
-**Prevention:** A cut claims that nothing needs the work. Before recommending one in a plan review, make three reads: the item's own stated reason, a search of every release's plans for its file names and outputs, and the maintainer's recorded decisions about it. Recommend the cut only when all three allow it. Otherwise recommend a small probe or leave the item alone. Finish these reads before the first summary, because the reader may act on it.
+**Prevention:** A cut claims that nothing needs the work. Before recommending one in a plan review, make three reads: the item's own stated reason, a search of every release's plans for its file names and outputs, and the maintainer's recorded decisions about it. Recommend the cut only when all three allow it. Otherwise recommend a small probe or leave the item alone. Finish these reads before the first summary, because the reader may act on it. Before naming a milestone as the home for new work, read its scope too, because its `Out:` line may exclude that work.
 
 **What happened:** A review of nine release plans was first given as a short summary, and a detailed report followed. Rereading each item for the report withdrew two cuts and one merge, turned two more cuts into probes, and downgraded three must-fix items to choices. One item the summary said shipped nothing was a two-run probe of a problem the maintainer had reported. One cut item builds a test project that the next release's plan reuses. A third had its storage decided by the maintainer five days earlier. The report lists these changes in a section of their own. No plan had been edited from the summary.
 
 **Root cause:** I judged each item from its title and objective, searched only the current release's plans, and gave the summary before the per-item reads.
+
+**Recurrence 2026-12-28:** I told the maintainer that an existing milestone could carry a change to one review step, because it edits the same skill. Its scope lists that step as out. I had matched the milestone by the file it edits and read its scope only when writing the detailed notes.

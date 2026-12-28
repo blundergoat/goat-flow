@@ -368,6 +368,7 @@ function expectedReferenceFiles(ctx: AuditContext, skill: string): Set<string> {
 /**
  * Check installed skill references that are no longer declared by the manifest.
  * Use after upgrades, because a reference file left behind by a rename still looks authoritative to an agent reading it.
+ * The finding also covers a team's own file, so it says how to save one before install deletes it.
  *
  * @param ctx - audit context; empty agent list produces no stale reference findings
  * @returns - unexpected scanned references, or null when no scanned reference falls outside the manifest's declared set
@@ -408,9 +409,9 @@ function checkUnexpectedSkillReferences(
   if (unexpectedSkillReferences.length === 0) return null;
   return {
     check: "Agent skills",
-    message: `Unexpected stale skill reference files found: ${unexpectedSkillReferences.join(", ")}`,
+    message: `goat-flow does not ship these skill reference files, and install deletes them: ${unexpectedSkillReferences.join(", ")}`,
     evidence: unexpectedSkillReferences[0],
-    howToFix: `Run \`${PINNED_GOAT_FLOW_INVOCATION} install . --agent <id>\` for the affected agent. The installer prunes manifest-unlisted skill reference files during upgrades.`,
+    howToFix: `First move any file you want to keep to docs/coding-standards/. Then run \`${PINNED_GOAT_FLOW_INVOCATION} install . --agent <id>\` for the affected agent, which deletes the rest.`,
   };
 }
 

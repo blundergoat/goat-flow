@@ -3,13 +3,7 @@
  * The install or upgrade command holds the write claims and verifies the resulting files.
  * During a project upgrade, template copies must also match the destinations in the confirmed review.
  */
-import {
-  lstatSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  unlinkSync,
-} from "node:fs";
+import { lstatSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { basename, extname, join, posix } from "node:path";
 import { load } from "js-yaml";
 import { inspectPolicyUpgrade } from "../../../workflow/hooks/hook-policy-state.cjs";
@@ -71,6 +65,7 @@ import {
   inspectRuntimeRetirement,
   removeRetiredRuntimeFile,
   retiredRuntimeReferences,
+  unlistedSkillReferences,
   validateRetiredTimingSelections,
   type RuntimeRetirementFile,
 } from "./retired-runtime.js";
@@ -584,39 +579,23 @@ function removeAdmittedRuntimeFiles(
   return removed;
 }
 
-/** Only undeclared Markdown references belong to skill cleanup; preserve other user files. */
+/** Delete the references the dry run lists. A linked folder stops the install before anything in it is deleted. */
 function pruneSkillReferences(
   project: string,
+  skillsDirectory: string,
   skill: string,
-  expected: ReadonlySet<string>,
   output: (message: string) => void,
 ): number {
-  let removed = 0;
-  /**
-   * Remove every Markdown file under the directory that the skill's manifest no longer lists, descending into subfolders; it writes to the
-   * filesystem by unlinking each stale file.
-   */
-  const walk = (directory: string): void => {
-    const absolute = join(project, directory);
-    const stat = lstatSync(absolute, { throwIfNoEntry: false });
-    if (!stat) return;
-    installerDestination(project, `${directory}/.goat-flow-directory-check`);
-    for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-      const path = `${directory}/${entry.name}`;
-      if (entry.isDirectory()) walk(path);
-      else if (
-        entry.isFile() &&
-        entry.name.endsWith(".md") &&
-        !expected.has(posix.relative(skill, path))
-      ) {
-        unlinkSync(installerDestination(project, path));
-        removed += 1;
-        output(`  ✗ ${path} (removed stale reference)`);
-      }
-    }
-  };
-  walk(`${skill}/references`);
-  return removed;
+  installerDestination(
+    project,
+    posix.join(skillsDirectory, skill, "references/.goat-flow-directory-check"),
+  );
+  const unlisted = unlistedSkillReferences(project, skillsDirectory, skill);
+  for (const path of unlisted) {
+    unlinkSync(installerDestination(project, path));
+    output(`  ✗ ${path} (removed stale reference)`);
+  }
+  return unlisted.length;
 }
 
 /** An existing marker or ambiguous directory list always preserves the user's choice. */
@@ -1099,20 +1078,14 @@ function installSkillFiles(
   const output = options.output ?? console.log;
   let removed = 0;
   for (const skill of manifest.skills.canonical) {
-    const files = getSkillFiles(skill);
-    for (const file of files)
+    for (const file of getSkillFiles(skill))
       copy(
         `workflow/skills/${skill}/${file}`,
         posix.join(skillsDirectory, skill, file),
       );
     // An unlisted local reference has no approved deletion in a project upgrade.
     if (!options.upgrade)
-      removed += pruneSkillReferences(
-        project,
-        posix.join(skillsDirectory, skill),
-        new Set(files),
-        output,
-      );
+      removed += pruneSkillReferences(project, skillsDirectory, skill, output);
   }
   if (options.cleanDeprecated) {
     for (const skill of manifest.skills.stale_names) {

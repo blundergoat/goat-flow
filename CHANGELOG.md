@@ -103,6 +103,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [changelog guide](workflow/skills/playbooks/changelog.md) finds long entries under `## [Unreleased]` and linked versions, in `*` lists and in files with Windows line endings.
 - `goat-flow upgrade` lists instruction, script, workflow and `package.json` lines that still name a removed file. Only `install` did.
 - `goat-flow install` no longer tells you to replace lines that name an old guide you marked as your own.
+- `install --dry-run` and `audit` name Markdown you added to a goat skill's `references/` folder, which `install` deletes, and say how to keep it.
 - The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md#baselines-and-reports) saves a baseline as `gruff-baseline.json`, which Gruff loads by itself. Rename an old `.gruff-baseline.json`.
 - Browser tool installers stop under `sudo` with exit `2` instead of installing into root's home folder.
 - Stop blocks merge conflicts and literal config-file passwords in staged text that Git treats as binary, such as files marked `-diff`.

@@ -1,6 +1,6 @@
 ---
 category: skills
-last_reviewed: 2026-12-08
+last_reviewed: 2026-12-28
 ---
 
 ## Footgun: Skill parity edits can miss `.github/skills/` and fail repo-level drift checks
@@ -40,7 +40,23 @@ last_reviewed: 2026-12-08
 
 **Why it happens:** Installation overwrites the files the manifest lists, and a copy-only upgrade never deletes files a merge removed from that list.
 
-**Evidence:** A gruff-php upgrade on 2026-05-21 left `auth-authz.md`, `cicd-and-agent-surfaces.md`, `dependency-and-supply-chain.md`, and `secrets-and-data-exposure.md` under `.claude/skills/goat-security/references/` after they were merged into the v1.7.0 `identity-and-data.md` and `supply-chain-and-cicd.md` set. `src/cli/installer/apply.ts` (search: `function pruneSkillReferences`) now removes unlisted Markdown from canonical `references/` directories before copying, and `src/cli/audit/check-agent-setup.ts` (search: `checkUnexpectedSkillReferences`) fails `agent-skills` when installed references are not listed.
+**Evidence:** A gruff-php upgrade on 2026-05-21 left `auth-authz.md`, `cicd-and-agent-surfaces.md`, `dependency-and-supply-chain.md`, and `secrets-and-data-exposure.md` under `.claude/skills/goat-security/references/` after they were merged into the v1.7.0 `identity-and-data.md` and `supply-chain-and-cicd.md` set. `src/cli/installer/apply.ts` (search: `function pruneSkillReferences`) now removes unlisted Markdown from canonical `references/` directories before copying, and `src/cli/audit/check-agent-setup.ts` (search: `checkUnexpectedSkillReferences`) fails `agent-skills` when installed references are not listed. That removal also deletes files a project added itself; the next entry covers it.
+
+---
+
+## Footgun: `goat-flow install` deletes Markdown that a project adds to a goat skill's `references/` folder
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Where to put a project's own rules, and what the dry run must show when an installer step deletes files.
+**Trigger phase:** SCOPE
+
+**Prevention:** Never put a project's own files in a goat skill folder. Keep codebase rules in `docs/coding-standards/` and link them from the instruction file. Keep repeatable how-tos in `.goat-flow/skill-docs/playbooks/`, marked `goat-flow-ownership: "user-owned"`. When you change an installer step that deletes files, build the dry run and the deletion from one list. Then test a folder goat-flow can't open, because an uncaught error there replaces the whole report.
+
+**Symptoms:** A team's Markdown file disappears from `.claude/skills/goat-review/references/` after `goat-flow install`, which prints `(removed stale reference)`. If the file was never committed, Git can't bring it back. The dry run and the audit name each file and say where to move it, but `install` itself doesn't ask. Releases up to 1.22.0 don't list the file in the dry run.
+
+**Why it happens:** goat-flow owns its skill folders, so the cleanup deletes every `.md` file under `references/` that the manifest doesn't list, including files in subfolders. It never checks who wrote the file. `goat-flow upgrade` skips this step.
+
+**Evidence:** Reproduced on 2026-12-28 with the source CLI at 1.22.0. In a throwaway project, `install --dry-run` reported `"remove": 0`, then `install` exited 0 and deleted `our-payment-rules.md` and `team/notes.md`. The first file survived in `docs/coding-standards/`, `.goat-flow/skill-docs/playbooks/` and `.claude/rules/`. Both commands now read one list from `src/cli/installer/retired-runtime.ts` (search: `export function unlistedSkillReferences`). `test/integration/setup-install-preview.test.ts` (search: `lists every unlisted skill reference that install deletes`) compares it with the files that are gone. The first version of that fix crashed the dry run with `EACCES` on a locked folder it used to report as `blocked`; running the old and new code on the same projects caught it. `src/cli/installer/apply.ts` (search: `An unlisted local reference has no approved deletion`) leaves these files alone during `upgrade`, and `src/cli/audit/check-agent-setup.ts` (search: `function checkUnexpectedSkillReferences`) reports them. To repeat the audit result, give the project an instruction file first. Without one, `agent-skills` fails on the missing file and never reaches this check.
 
 ---
 

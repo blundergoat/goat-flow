@@ -88,6 +88,18 @@ Pre-v1.8.0 evidence below may name Gemini; Antigravity replaced Gemini in v1.8.0
 
 **Evidence:** `src/cli/server/terminal-spawn.ts` (search: `CODEX_DASHBOARD_ARGS`) keeps workspace sessions on `--sandbox danger-full-access` and `buildCodexReportingProfile` supplies the restricted alternative; `src/dashboard/dashboard-terminal-paste.ts` (search: `dashboardTerminalAccessMode`) maps prompt and role intent to `workspace` or `reporting`; `test/smoke/dashboard-endpoints.test.ts` (search: `preflight-capable sandbox`) pins POSIX and Windows launch shapes; `test/unit/terminal-spawn.test.ts` (search: `restricted permission profile`) pins profile construction. Probes: on 2026-06-14 bare `codex doctor --summary` reported `restricted fs + restricted network` while `codex --sandbox danger-full-access doctor --summary` reported `unrestricted fs + enabled network`; on 2026-07-26 ignored report and build writes exited 0 while source, tracked-anchor, rename, and delete attempts exited 1.
 
+## Footgun: Replayed output can mark a restored terminal ready before any live output
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Check for fresh runner output separately from the pane’s ready state.
+**Trigger phase:** VERIFY
+
+**Prevention:** When verifying a restored pane, check its state after replay and again after a distinct live message. Use a control with no buffered text. Treat the loading indicator as evidence that the pane received text. A task needs separate evidence of progress. Preserve the first connection path, where the runner can print a genuine prompt before the browser attaches.
+
+**Why it happens:** `src/cli/server/terminal.ts` (search: "private replayDetachBuffer") sends saved chunks as ordinary output. `src/dashboard/dashboard-terminal-connect.ts` (search: "function dashboardApplyTerminalOutput") routes them through the same handler as live data. With an empty output history, `src/dashboard/dashboard-terminal-paste.ts` (search: "function dashboardMarkTerminalLoadingReady") accepts the first nonempty chunk.
+
+**Evidence:** On 2026-12-28 at `42dd47c3`, an in-memory probe connected the terminal manager to the dashboard helpers using `test/unit/dashboard-terminal-launch/fakes.ts` (search: "function makeBrowserTerminalGlobals"). One short message buffered during disconnection changed the restored pane from `loading` to `ready` before any live message. With no buffered text, the pane stayed in `loading` until the live message. Neither case reached the buffer limit.
+
 ## Footgun: A terminal reconnect can replay a prefix and silently lose the final result
 
 **Status:** active | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED

@@ -1,7 +1,9 @@
 /**
- * Plan cleanup of retired hook files and renamed playbooks.
- * An ordinary install keeps edited copies unless the user names the exact path for removal.
+ * Plan cleanup of retired hook files, renamed playbooks and skill references goat-flow does not ship.
+ * An ordinary install keeps edited hook files and playbooks unless the user names the exact path for removal.
  * Shared runtime files must stay until every provider has stopped using them.
+ *
+ * Skill references are different: install deletes any Markdown there that goat-flow does not ship, even a file the team wrote.
  */
 import {
   lstatSync,
@@ -10,8 +12,8 @@ import {
   rmSync,
   unlinkSync,
 } from "node:fs";
-import { basename, join } from "node:path";
-import { getAgentProfiles } from "../agents/registry.js";
+import { basename, join, posix } from "node:path";
+import { getAgentProfile, getAgentProfiles } from "../agents/registry.js";
 import {
   resolveAuthorityDecision,
   type ManagedSetupAuthority,
@@ -19,6 +21,7 @@ import {
 import type { ManagedSetupPreviewFile } from "../managed-setup-preview.js";
 import type { ManagedInstallStateV2 } from "../managed-setup-state.js";
 import { readManagedTargetEvidence } from "../managed-setup-write-set.js";
+import { getSkillFiles, loadManifest } from "../manifest/manifest.js";
 import type { AgentId } from "../types.js";
 import {
   isUserOwnedPlaybook,
@@ -543,4 +546,93 @@ export function applyRetirementPreview(
     packagePaths,
     authority,
   );
+}
+
+/** Report whether a project folder exists with no link anywhere on its path. */
+function isRealFolder(project: string, folder: string): boolean {
+  let current = project;
+  try {
+    return folder.split("/").every((name) => {
+      current = join(current, name);
+      return lstatSync(current).isDirectory();
+    });
+  } catch {
+    // The folder is missing, or its skill folder is locked. The preview already reports a locked skill through that skill's shipped files.
+    return false;
+  }
+}
+
+/**
+ * List the Markdown files in one goat skill's `references/` folder that goat-flow does not ship.
+ * Install deletes this list and its dry run shows it, so the two always name the same files.
+ *
+ * @param project - selected project root
+ * @param skillsDirectory - the agent's skills folder, relative to the project
+ * @param skill - goat skill whose shipped references stay out of the list
+ * @returns project-relative paths, including files the team wrote and any folder that cannot be opened; empty when `references/` is missing or linked
+ */
+export function unlistedSkillReferences(
+  project: string,
+  skillsDirectory: string,
+  skill: string,
+): string[] {
+  const shipped = new Set(
+    getSkillFiles(skill).map((file) =>
+      posix.join(skillsDirectory, skill, file),
+    ),
+  );
+  const unlisted: string[] = [];
+  /** Add each unshipped Markdown file, including those in subfolders. Links and other file types are left alone. */
+  const walk = (directory: string): void => {
+    try {
+      for (const entry of readdirSync(join(project, directory), {
+        withFileTypes: true,
+      })) {
+        const path = `${directory}/${entry.name}`;
+        if (entry.isDirectory()) walk(path);
+        else if (
+          entry.isFile() &&
+          entry.name.endsWith(".md") &&
+          !shipped.has(path)
+        )
+          unlisted.push(path);
+      }
+    } catch {
+      // List a folder that cannot be opened, so the dry run reports it and install stops before changing anything.
+      unlisted.push(directory);
+    }
+  };
+  const references = posix.join(skillsDirectory, skill, "references");
+  if (isRealFolder(project, references)) walk(references);
+  return unlisted;
+}
+
+/**
+ * List every skill reference install will delete, so a team can move its own file before it is gone.
+ *
+ * @param project - selected project root
+ * @param files - preview rows; a file an older release recorded already has a row, which changes from kept to removed
+ * @param agent - agent whose goat skills this install refreshes
+ * @param standaloneInstall - true only for an ordinary install; anything else leaves the preview unchanged
+ * @returns nothing; the preview gains one `remove` row per file, or a `protect` row that blocks install when a path cannot be deleted safely
+ */
+export function applySkillReferencePreview(
+  project: string,
+  files: ManagedSetupPreviewFile[],
+  agent: AgentId,
+  standaloneInstall: boolean | undefined,
+): void {
+  // An upgrade keeps these files, so its review must not list them.
+  if (!standaloneInstall) return;
+  const { skillsDir } = getAgentProfile(agent);
+  for (const skill of loadManifest().skills.canonical) {
+    for (const path of unlistedSkillReferences(project, skillsDir, skill)) {
+      const row = retirementPreviewRow(project, files, path, null);
+      const isDeletable = row.currentStatus === "regular";
+      row.action = isDeletable ? "remove" : "protect";
+      row.reason = isDeletable
+        ? "goat-flow does not ship this file, so install deletes it. To keep it, move it to docs/coding-standards/ first."
+        : "Install cannot check or delete this safely, because it is hard-linked or cannot be read. Move it out of the skill or fix its permissions.";
+    }
+  }
 }

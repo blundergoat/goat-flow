@@ -5,6 +5,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -17,9 +18,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
 
+import type { ManagedSetupPreview } from "../../src/cli/managed-setup-preview.js";
+import { renderManagedSetupPreviewText } from "../../src/cli/managed-setup-preview-summary.js";
 import {
   canonicalManagedInstallStateBytes,
   createManagedInstallStateRow,
@@ -671,6 +674,108 @@ describe("managed setup preview", () => {
       "preview-only local edit\n",
     );
     assert.equal(readFileSync(statePath, "utf-8"), stateBefore);
+  });
+
+  // A team's own reference has no install record, while a leftover from an older release does. Install deletes both, so the test plants both.
+  it("lists every unlisted skill reference that install deletes, and no other file", () => {
+    const projectPath = installedClaudeGitProject();
+    const review = ".claude/skills/goat-review";
+    const leftover = ".claude/skills/goat-security/references/auth-authz.md";
+    const deleted = [
+      `${review}/references/our-rules.md`,
+      `${review}/references/team/naming.md`,
+      leftover,
+    ];
+    const planted = [
+      ...deleted,
+      `${review}/our-rules.md`,
+      `${review}/references/our-rules.txt`,
+    ];
+    const content = "# Team rules\n";
+    for (const path of planted) {
+      mkdirSync(dirname(join(projectPath, path)), { recursive: true });
+      writeFileSync(join(projectPath, path), content);
+    }
+    mutateManagedInstallState(projectPath, (state) => {
+      state.files.push(
+        createManagedInstallStateRow({
+          path: leftover,
+          expectedSha256: createHash("sha256").update(content).digest("hex"),
+          provenance: { kind: "verified-install", goatFlowVersion: "1.16.0" },
+        }),
+      );
+    });
+    /** List the planted files that are gone from disk. */
+    const missing = () =>
+      planted.filter((path) => !existsSync(join(projectPath, path)));
+
+    const dryRun = runCliInstaller(
+      projectPath,
+      "--agent",
+      "claude",
+      "--dry-run",
+      "--format",
+      "json",
+    );
+    assert.equal(dryRun.status, 0, dryRun.stderr || dryRun.stdout);
+    const report = JSON.parse(dryRun.stdout) as ManagedSetupPreview;
+    const removals = report.files.filter((file) => file.action === "remove");
+    assert.deepEqual(
+      removals.map((file) => file.path),
+      deleted,
+    );
+    // Each row must say how to save the file, because the next install deletes it.
+    for (const file of removals)
+      assert.match(file.reason, /docs\/coding-standards\//u, file.path);
+    assert.equal(report.verdict, "warning");
+    // The rows are easy to miss in a long report, so the summary and the text header name the same files.
+    assert.deepEqual(report.summary.skillReferenceRemovals, deleted);
+    const header = renderManagedSetupPreviewText(report).split("\n\n")[0] ?? "";
+    for (const path of deleted) assert.ok(header.includes(path), path);
+    assert.deepEqual(missing(), []);
+
+    const install = runCliInstaller(projectPath, "--agent", "claude");
+    assert.equal(install.status, 0, install.stderr || install.stdout);
+    assert.deepEqual(missing(), deleted);
+    assert.match(install.stdout, /, 3 removed;/u);
+  });
+
+  // Install cannot see inside a locked folder. The dry run must still print its report, and install must stop before changing anything.
+  it("reports a skill folder it cannot open as blocked", (context) => {
+    if (process.platform === "win32" || process.getuid?.() === 0)
+      return context.skip("this account can open a locked folder");
+    for (const folder of [
+      ".claude/skills/goat-review",
+      ".claude/skills/goat-review/references/team",
+    ]) {
+      const projectPath = installedClaudeGitProject();
+      const locked = join(projectPath, folder);
+      mkdirSync(locked, { recursive: true });
+      writeFileSync(join(locked, "naming.md"), "# Team rules\n");
+      chmodSync(locked, 0o000);
+      try {
+        const dryRun = runCliInstaller(
+          projectPath,
+          "--agent",
+          "claude",
+          "--dry-run",
+          "--format",
+          "json",
+        );
+        assert.equal(dryRun.status, 1, dryRun.stderr || dryRun.stdout);
+        const report = JSON.parse(dryRun.stdout) as ManagedSetupPreview;
+        assert.equal(report.verdict, "blocked");
+        assert.equal(report.summary.actions.remove, 0);
+
+        const install = runCliInstaller(projectPath, "--agent", "claude");
+        assert.equal(install.status, 1, install.stdout);
+        assert.match(install.stderr, /blocked before changes/u);
+        assert.ok(install.stderr.includes(folder), install.stderr);
+      } finally {
+        chmodSync(locked, 0o755);
+      }
+      assert.ok(existsSync(join(locked, "naming.md")), folder);
+    }
   });
 
   /**

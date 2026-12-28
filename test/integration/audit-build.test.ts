@@ -598,6 +598,40 @@ describe("audit build: skill-docs discoverability", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Skill references goat-flow does not ship
+// ---------------------------------------------------------------------------
+describe("audit build: unlisted skill references", () => {
+  it("says install deletes a team's own reference, and where to move it first", () => {
+    const check = AGENT_CHECKS.find(
+      (candidate) => candidate.id === "agent-skills",
+    );
+    assertExists(check);
+    const references = ".claude/skills/goat-review/references/";
+
+    const result = check.run(
+      makeCtx({
+        agentFilter: "claude",
+        fs: stubFS({
+          glob: (pattern) =>
+            pattern.startsWith(references) ? [`${references}our-rules.md`] : [],
+        }),
+      }),
+    );
+
+    assertExists(result);
+    assert.match(
+      result.message,
+      /install deletes.*claude:goat-review:references\/our-rules\.md/u,
+    );
+    // Following the fix as written must not lose the file, so the move comes before the install command.
+    assert.match(
+      result.howToFix ?? "",
+      /docs\/coding-standards\/.*install \. --agent/su,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Version skew direction
 // ---------------------------------------------------------------------------
 const configVersionCheck = SETUP_CHECKS.find(

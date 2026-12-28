@@ -20,6 +20,7 @@ import { readDecisionsReadmeTransfer } from "./decisions-readme-transfer.js";
 import { getPackageVersion, getTemplatePath } from "./paths.js";
 import {
   applyRetirementPreview,
+  applySkillReferencePreview,
   forgetAbsentRetiredRows,
 } from "./installer/retired-runtime.js";
 import { readProjectTextFile } from "./project-file.js";
@@ -1020,7 +1021,7 @@ function appendManagedInstallPreviewLimits(
  *
  * @param authority - overwrite permissions the user granted by flag; the default grants none, so conflicts stay blocked
  * @param pendingMigrations - path-to-summary rows naming in-place edits install will make; empty means none
- * @param standaloneInstall - only ordinary installs seed commit guidance and select an initial plan
+ * @param standaloneInstall - only ordinary installs seed commit guidance, select an initial plan and delete unlisted skill references
  *
  * @returns deterministic path-sorted preview; files is empty only when no managed templates exist
  */
@@ -1084,6 +1085,7 @@ export function buildManagedSetupPreview(
     new Set(Object.keys(loadManifest().file_ownership)),
     authority,
   );
+  applySkillReferencePreview(projectPath, files, agent, standaloneInstall);
 
   // User-owned and generated destinations complete the write set an approved install may touch.
   for (const definition of collectProjectWriteDefinitions(

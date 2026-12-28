@@ -1,9 +1,9 @@
 ---
 category: test-platform-compat
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-28
 ---
 
-**Scope:** Platform and runtime differences that break tests - CI Node versions older than local, Windows path/URL shapes and symlink privileges, filesystem-clock skew, and npm scripts that assume a POSIX shell. Choosing and invoking the runner is [test-execution-environment.md](test-execution-environment.md); shell and process behaviour under a test is [test-shell-environment.md](test-shell-environment.md).
+**Scope:** Platform and runtime differences that break tests - CI Node versions older than local, Windows path/URL shapes and symlink privileges, filesystem-clock skew, time zones, and npm scripts that assume a POSIX shell. Choosing and invoking the runner is [test-execution-environment.md](test-execution-environment.md); shell and process behaviour under a test is [test-shell-environment.md](test-shell-environment.md).
 
 ## Lesson: Test runners need CI-runtime reproduction when local Node is newer
 
@@ -195,3 +195,20 @@ Incident ledger: distinguish a missing fixture capability from a product failure
 **Root cause:** On Windows, Python's `shutil.which` matched only names that end in a PATHEXT extension, so the converters directory behaved like the empty one. The spread `process.env` also kept Windows' `Path` key beside the test's `PATH`. On POSIX, `shutil.which` accepts any executable file, so the same stub is found there.
 
 **Evidence:** Measured 2026-12-19 with Python 3.13.7 on Windows 11: `shutil.which("ffmpeg", path=<directory holding the extensionless stub>)` returned `None`. After the fix, the test file passed 5 of 5 on Windows with none skipped.
+
+---
+
+## Lesson: A test that expects a UTC date in a local-date filename fails in US time zones
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Start a test from a local time when it checks a local-date filename, and run it in a zone west of UTC before calling it portable.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** goat-flow names each event file by the local date. When a test expects one of those names, build its timestamp from a local time, such as `new Date(2026, 4, 17, 12).toISOString()`. That is noon on 17 May in every time zone, so the test can keep `2026-05-17.jsonl` written out. A fixed UTC timestamp can't do this. Midnight UTC is still the previous day in New York, and midday UTC is already the next day in New Zealand. Then run the test file with `TZ=America/New_York` as well as the usual zone.
+
+**What happened:** Three tests passed in UTC and in the zones tried east of it, and failed in New York. Two in `test/unit/evidence-envelope.test.ts` wrote an event at midnight UTC and expected `2026-05-17.jsonl`. One in `test/unit/plans-time.test.ts` expected `1970-01-01.jsonl`. A run of all 318 test files with `TZ=America/New_York` on 2026-12-28 had these three failures out of 6,592 tests. Starting each test from local noon fixed them, and both files then passed in ten zones from 12 hours behind UTC to 14 ahead.
+
+**Root cause:** The expected name was written as the timestamp's UTC date, but the product uses the local date. CI sets no time zone and passed, so nothing in the usual runs showed the mistake.
+
+**Evidence:** `src/cli/evidence/envelope.ts` (search: `function localCalendarDate`), `test/unit/evidence-envelope.test.ts` (search: `LOCAL_NOON_TIMESTAMP`; `rejects a symlinked daily event file`; `rejects a hardlinked daily event file`) and `test/unit/plans-time.test.ts` (search: `records pause, category change, and finalization`).

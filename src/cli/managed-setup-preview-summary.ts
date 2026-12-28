@@ -1,6 +1,6 @@
 /**
  * Build the install preview summary and render it above the file list so users can assess proposed writes before reviewing individual paths.
- * The summary names user-owned files, other agents' files and the provider configs that still need retired hooks.
+ * The summary names user-owned files, other agents' files, skill references install deletes and provider configs that still need retired hooks.
  * Use the summary and the per-file decisions together when deciding whether to proceed.
  */
 import { posix } from "node:path";
@@ -25,6 +25,7 @@ export interface ManagedSetupAgentPath {
 /** Counts and notices an operator reads before approving the install. */
 export interface ManagedSetupPreviewSummary {
   actions: Record<ManagedSetupAction, number>;
+  skillReferenceRemovals: string[];
   userOwnedWrites: string[];
   peerAgentWrites: ManagedSetupAgentPath[];
   pendingRuntimeCleanup: ManagedSetupAgentPath[];
@@ -146,6 +147,7 @@ export function emptyManagedSetupPreviewSummary(): ManagedSetupPreviewSummary {
       migrate: 0,
       remove: 0,
     },
+    skillReferenceRemovals: [],
     userOwnedWrites: [],
     peerAgentWrites: [],
     pendingRuntimeCleanup: [],
@@ -267,6 +269,14 @@ export function settleManagedSetupPreview(
   for (const file of preview.files) actions[file.action] += 1;
   preview.summary = {
     actions,
+    // A team may have written one of these. Files removed from anywhere else are goat-flow's own retired copies.
+    skillReferenceRemovals: preview.files
+      .filter(
+        (file) =>
+          file.action === "remove" &&
+          file.path.startsWith(`${getAgentProfile(preview.agent).skillsDir}/`),
+      )
+      .map((file) => file.path),
     userOwnedWrites: preview.files
       .filter(
         (file) =>
@@ -307,7 +317,7 @@ function agentPathList(entries: readonly ManagedSetupAgentPath[]): string {
  * Render the summary as the header lines that follow the verdict in the text preview.
  *
  * @param summary - settled preview summary
- * @returns three lines, plus a fourth naming pending runtime cleanup when any config still runs the retired hooks
+ * @returns three lines, plus one naming skill references install deletes and one naming pending runtime cleanup when either applies
  */
 function summaryLines(summary: ManagedSetupPreviewSummary): string[] {
   const counts = Object.entries(summary.actions)
@@ -318,6 +328,11 @@ function summaryLines(summary: ManagedSetupPreviewSummary): string[] {
     `User-owned files this install writes: ${summary.userOwnedWrites.length > 0 ? summary.userOwnedWrites.join(", ") : "none"}`,
     `Peer-agent files this install writes: ${agentPathList(summary.peerAgentWrites)}`,
   ];
+  // The rows for these files sit among more than a hundred others, so the header says which go and how to keep one.
+  if (summary.skillReferenceRemovals.length > 0)
+    lines.push(
+      `Skill references this install deletes: ${summary.skillReferenceRemovals.join(", ")}. Move any you want to keep to docs/coding-standards/ first.`,
+    );
   // Retired hook files stay on disk while any provider still runs them, so name each config whose install finishes the cleanup.
   if (summary.pendingRuntimeCleanup.length > 0)
     lines.push(
