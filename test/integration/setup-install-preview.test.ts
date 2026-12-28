@@ -19,7 +19,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { parseCLIArgs } from "../../src/cli/cli-parser.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
+import { handleInstallCommand } from "../../src/cli/install-command.js";
 
 import type { ManagedSetupPreview } from "../../src/cli/managed-setup-preview.js";
 import { renderManagedSetupPreviewText } from "../../src/cli/managed-setup-preview-summary.js";
@@ -676,7 +678,7 @@ describe("managed setup preview", () => {
     assert.equal(readFileSync(statePath, "utf-8"), stateBefore);
   });
 
-  // A team's own reference has no install record, while a leftover from an older release does. Install deletes both, so the test plants both.
+  // The fixture writes team files and a recorded leftover from an older release. Only the listed Markdown references should disappear.
   it("lists every unlisted skill reference that install deletes, and no other file", () => {
     const projectPath = installedClaudeGitProject();
     const review = ".claude/skills/goat-review";
@@ -740,7 +742,88 @@ describe("managed setup preview", () => {
     assert.match(install.stdout, /, 3 removed;/u);
   });
 
-  // Install cannot see inside a locked folder. The dry run must still print its report, and install must stop before changing anything.
+  // The fixture writes an unchanged file alongside the edits to prove that preserving concurrent edits does not disable cleanup.
+  it("keeps references created or edited after install revalidates its preview", async (context) => {
+    const project = installedClaudeGitProject();
+    const folder = join(project, ".claude/skills/goat-review/references");
+    const edited = join(folder, "edited.md");
+    const added = join(folder, "added.md");
+    const unchanged = join(folder, "unchanged.md");
+    writeFileSync(edited, "# Before\n");
+    writeFileSync(unchanged, "# Stale\n");
+
+    // The installer announces itself after admission, before copying skills. Simulate another editor at that point without a timer.
+    context.mock.method(console, "log", (message: string) => {
+      if (!message.startsWith("goat-flow install:")) return;
+      writeFileSync(edited, "# Updated\n");
+      writeFileSync(added, "# New\n");
+    });
+    await handleInstallCommand(
+      parseCLIArgs(["install", project, "--agent", "claude"]),
+    );
+
+    assert.equal(readFileSync(edited, "utf8"), "# Updated\n");
+    assert.equal(readFileSync(added, "utf8"), "# New\n");
+    assert.equal(existsSync(unchanged), false);
+  });
+
+  /** Run the preview and the installer against the same disposable project. Force must leave the unsafe path protected in both. */
+  function assertBlockedReference(project: string, path: string): void {
+    const args = ["--agent", "claude", "--force-managed"];
+    const dryRun = runCliInstaller(
+      project,
+      ...args,
+      "--dry-run",
+      "--format",
+      "json",
+    );
+    assert.equal(dryRun.status, 1, dryRun.stderr || path);
+    const report = JSON.parse(dryRun.stdout) as ManagedSetupPreview;
+    assert.equal(report.verdict, "blocked");
+    assert.equal(
+      report.files.find((row) => row.path === path)?.action,
+      "protect",
+    );
+    assert.deepEqual(report.summary.skillReferenceRemovals, []);
+    const install = runCliInstaller(project, ...args);
+    assert.equal(install.status, 1, install.stdout);
+    assert.match(install.stderr, /blocked before changes/u);
+    assert.ok(install.stderr.includes(path), install.stderr);
+  }
+
+  // The fixture writes a team file and links it into the skill. Neither name may disappear during cleanup.
+  it("protects a hard-linked skill reference even with --force-managed", () => {
+    const project = installedClaudeGitProject();
+    const file = ".claude/skills/goat-review/references/linked.md";
+    const original = join(project, "team.md");
+    writeFileSync(original, "# Team rules\n");
+    linkSync(original, join(project, file));
+
+    assertBlockedReference(project, file);
+    assert.equal(lstatSync(original).nlink, 2);
+  });
+
+  // The goat skill ships no references, so no template path beneath this folder would expose the obstruction.
+  for (const kind of ["file", "symlink"]) {
+    it(`blocks a ${kind} at the goat references root before any writes`, (context) => {
+      const project = makeTempProject();
+      const folder = ".claude/skills/goat/references";
+      const target = join(project, folder);
+      mkdirSync(dirname(target), { recursive: true });
+      if (kind === "file") writeFileSync(target, "# Keep\n");
+      else if (!symlinkDirectoryOrSkip(context, makeTempProject(), target))
+        return;
+
+      assertBlockedReference(project, folder);
+      assert.equal(existsSync(join(project, ".goat-flow")), false);
+      assert.equal(
+        existsSync(join(project, ".claude/skills/goat/SKILL.md")),
+        false,
+      );
+    });
+  }
+
+  // This fixture writes a reference and locks its folder. The dry run must still report why install cannot proceed.
   it("reports a skill folder it cannot open as blocked", (context) => {
     if (process.platform === "win32" || process.getuid?.() === 0)
       return context.skip("this account can open a locked folder");

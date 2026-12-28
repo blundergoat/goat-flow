@@ -8,6 +8,7 @@ import type { AuditFailure, BuildCheck, AuditContext } from "./types.js";
 import type { CheckEvidence } from "./provenance-types.js";
 import type { ReadonlyFS } from "../types.js";
 import { AUDIT_VERSION, getSkillNames } from "../constants.js";
+import { unlistedSkillReferences } from "../installer/skill-references.js";
 import { agentDenyMechanism } from "./check-agent-deny-mechanism.js";
 import { agentSettings } from "./check-agent-codex.js";
 import {
@@ -346,72 +347,50 @@ function checkCanonicalSkills(ctx: AuditContext): AuditFailure | null {
 }
 
 /**
- * Identify the reference paths the manifest still permits so stale-file findings do not target the skill body.
- *
- * @param ctx - manifest structure; an absent reference map approves no extra reference paths
- * @param skill - canonical skill whose reference declaration is being inspected
- * @returns - declared references/ paths; an empty set approves none of the caller's installed reference candidates
- */
-function expectedReferenceFiles(ctx: AuditContext, skill: string): Set<string> {
-  // Missing reference metadata leaves the caller with no approved reference candidates for this skill.
-  const references = ctx.structure.skills.references ?? {};
-  // Only an array of reference paths can establish which installed files the manifest still owns.
-  const referenceFiles = Array.isArray(references[skill])
-    ? references[skill].filter(
-        (file): file is string =>
-          typeof file === "string" && file.startsWith("references/"),
-      )
-    : [];
-  return new Set(referenceFiles);
-}
-
-/**
- * Check installed skill references that are no longer declared by the manifest.
- * Use after upgrades, because a reference file left behind by a rename still looks authoritative to an agent reading it.
- * The finding also covers a team's own file, so it says how to save one before install deletes it.
+ * Use the installer inventory because ordinary project scans skip folders such as build/ where a team may keep references.
+ * List inaccessible folders separately because only the dry run can confirm which files install will delete.
  *
  * @param ctx - audit context; empty agent list produces no stale reference findings
- * @returns - unexpected scanned references, or null when no scanned reference falls outside the manifest's declared set
+ * @returns the folders to repair and references to review, or null when all inventoried paths match the manifest
  */
 function checkUnexpectedSkillReferences(
   ctx: AuditContext,
 ): AuditFailure | null {
-  const unexpectedSkillReferences: string[] = [];
-
-  // Every agent mirror can retain stale files after an upgrade, so inspect each one.
-  for (const agentFacts of ctx.agents) {
-    // Stale references are scoped per canonical skill directory.
+  const unexpected: string[] = [];
+  const blocked: string[] = [];
+  for (const { agent } of ctx.agents) {
     for (const skill of ctx.structure.skills.canonical) {
-      const skillRoot = `${agentFacts.agent.skillsDir}/${skill}`;
-      const referencesDir = `${skillRoot}/references`;
-      // Skills without a references directory have no stale references to prune.
-      if (!ctx.fs.exists(referencesDir)) continue;
-
-      const expected = expectedReferenceFiles(ctx, skill);
-      // Glob installed Markdown references so removed files still surface.
-      for (const path of ctx.fs.glob(`${referencesDir}/**/*.md`)) {
-        const prefix = `${skillRoot}/`;
-        // Compare installed files with the manifest's skill-relative paths; unfamiliar prefixes remain intact for that comparison.
-        const relativeFile = path.startsWith(prefix)
-          ? path.slice(prefix.length)
-          : path;
-        // Any manifest-unlisted reference may give the agent outdated workflow guidance.
-        if (!expected.has(relativeFile)) {
-          unexpectedSkillReferences.push(
-            `${agentFacts.agent.id}:${skill}:${relativeFile}`,
+      const root = `${agent.skillsDir}/${skill}`;
+      const references = unlistedSkillReferences(
+        ctx.projectPath,
+        root,
+        ctx.structure.skills.references?.[skill],
+      );
+      for (const { path, isBlockedFolder } of references) {
+        if (isBlockedFolder) blocked.push(path);
+        else
+          unexpected.push(
+            `${agent.id}:${skill}:${path.slice(root.length + 1)}`,
           );
-        }
       }
     }
   }
 
-  // No stale references means the installed mirror matches manifest ownership.
-  if (unexpectedSkillReferences.length === 0) return null;
+  const warnings: string[] = [];
+  if (blocked.length)
+    warnings.push(
+      `Cannot inspect skill reference folders: ${blocked.join(", ")}.`,
+    );
+  if (unexpected.length)
+    warnings.push(
+      `goat-flow does not ship these skill references: ${unexpected.join(", ")}.`,
+    );
+  if (warnings.length === 0) return null;
   return {
     check: "Agent skills",
-    message: `goat-flow does not ship these skill reference files, and install deletes them: ${unexpectedSkillReferences.join(", ")}`,
-    evidence: unexpectedSkillReferences[0],
-    howToFix: `First move any file you want to keep to docs/coding-standards/. Then run \`${PINNED_GOAT_FLOW_INVOCATION} install . --agent <id>\` for the affected agent, which deletes the rest.`,
+    message: warnings.join(" "),
+    evidence: blocked[0] ?? unexpected[0],
+    howToFix: `Move any team references you want to keep to docs/coding-standards/. Run \`${PINNED_GOAT_FLOW_INVOCATION} install . --agent <id> --dry-run\`. Fix any blocked paths and preview again. Running without \`--dry-run\` deletes references marked \`remove\`.`,
   };
 }
 
@@ -526,10 +505,10 @@ const agentSkills: BuildCheck = {
     );
     // Missing instruction files block deeper skill checks because remediation starts with setup.
     if (instructionFailure) return instructionFailure;
-    // Missing files take priority; once restored, the next audit can identify stale references, versions, or retired skill names.
+    // Show files at risk before suggesting a reinstall to restore missing skills.
     return (
-      checkCanonicalSkills(ctx) ??
       checkUnexpectedSkillReferences(ctx) ??
+      checkCanonicalSkills(ctx) ??
       checkSkillVersions(ctx) ??
       checkDeprecatedSkills(ctx)
     );

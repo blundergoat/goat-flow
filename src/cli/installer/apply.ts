@@ -65,7 +65,6 @@ import {
   inspectRuntimeRetirement,
   removeRetiredRuntimeFile,
   retiredRuntimeReferences,
-  unlistedSkillReferences,
   validateRetiredTimingSelections,
   type RuntimeRetirementFile,
 } from "./retired-runtime.js";
@@ -96,6 +95,8 @@ export interface InstallerApplyOptions {
   /** Present only for an exact project review rebuilt under every destination claim. */
   upgrade?: UpgradeReview;
   retirementPaths?: readonly string[];
+  /** Only these skill references may be deleted, and only while their bytes match the revalidated preview. */
+  skillReferenceRemovals?: readonly { path: string; sha256: string }[];
   /** Edited retired files `--force-path` named, each with the bytes the preview showed; a later change keeps the file. */
   forcedRetirements?: readonly { path: string; sha256: string }[];
   reviewedRuntimePaths?: readonly string[];
@@ -579,23 +580,31 @@ function removeAdmittedRuntimeFiles(
   return removed;
 }
 
-/** Delete the references the dry run lists. A linked folder stops the install before anything in it is deleted. */
+/**
+ * Delete only the skill references admitted under the install claims. Another editor can still change them during template copying.
+ *
+ * @param options - the selected project and the references approved for removal
+ * @param output - reports each deletion or file kept after a change
+ * @returns the number of files actually removed
+ * @throws {Error} when a destination becomes unsafe or unlink fails
+ */
 function pruneSkillReferences(
-  project: string,
-  skillsDirectory: string,
-  skill: string,
+  options: InstallerApplyOptions,
   output: (message: string) => void,
 ): number {
-  installerDestination(
-    project,
-    posix.join(skillsDirectory, skill, "references/.goat-flow-directory-check"),
-  );
-  const unlisted = unlistedSkillReferences(project, skillsDirectory, skill);
-  for (const path of unlisted) {
-    unlinkSync(installerDestination(project, path));
+  let removed = 0;
+  for (const { path, sha256 } of options.skillReferenceRemovals ?? []) {
+    const current = readManagedTargetEvidence(options.projectPath, path);
+    if (current.status === "missing") continue;
+    if (current.status !== "regular" || current.sha256 !== sha256) {
+      output(`  · ${path} (kept: changed after the install preview)`);
+      continue;
+    }
+    unlinkSync(installerDestination(options.projectPath, path));
+    removed++;
     output(`  ✗ ${path} (removed stale reference)`);
   }
-  return unlisted.length;
+  return removed;
 }
 
 /** An existing marker or ambiguous directory list always preserves the user's choice. */
@@ -1083,10 +1092,9 @@ function installSkillFiles(
         `workflow/skills/${skill}/${file}`,
         posix.join(skillsDirectory, skill, file),
       );
-    // An unlisted local reference has no approved deletion in a project upgrade.
-    if (!options.upgrade)
-      removed += pruneSkillReferences(project, skillsDirectory, skill, output);
   }
+  // An unlisted local reference has no approved deletion in a project upgrade.
+  if (!options.upgrade) removed += pruneSkillReferences(options, output);
   if (options.cleanDeprecated) {
     for (const skill of manifest.skills.stale_names) {
       const path = posix.join(skillsDirectory, skill);
