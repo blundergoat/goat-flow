@@ -52,6 +52,7 @@ import {
   collectPlanStructureErrors,
   VALID_STATUSES,
 } from "./plans-check-structure.js";
+import { escapeUnsafeCharacters } from "./terminal-safe-text.js";
 
 /** Effort categories in the order their split mismatch errors are reported. */
 const CATEGORIES = ["product", "proof", "other"] as const;
@@ -780,7 +781,9 @@ function collectLifecycleErrors(record: PlanExportRecord): string[] {
   if (record.warnings.includes("missing status")) return [];
   // An unfamiliar label cannot tell the user which lifecycle obligations apply.
   if (!VALID_STATUSES.has(status)) {
-    return [`${record.sourceFile}: unsupported status \`${status}\``];
+    return [
+      `${record.sourceFile}: unsupported status \`${escapeUnsafeCharacters(status)}\``,
+    ];
   }
 
   const errors = collectStatusReasonErrors(record, status);
@@ -940,11 +943,21 @@ export function runPlansCheckReport(options: ParsedCLI): {
     )
     .filter((line): line is string => line !== null);
   const planSummary = renderPlanSummary(records);
-  // Readiness follows the active rows so the author reads what is running, then what can start next, before the totals.
+  // No effort rows and no errors means the user selected a legacy plan, even when prose advice follows.
+  const legacyNotes =
+    milestoneLines.length === 0 &&
+    planSummary.length === 0 &&
+    errors.length === 0
+      ? [
+          "no effort estimates found - this plan predates the estimation notation (informational)",
+        ]
+      : [];
+  // The author reads what is running, then what can start and what must wait, before any estimate.
   const reportLines = [
-    ...milestoneLines,
     ...renderActivePlanSummary(records, maxActive),
     ...renderReadinessSummary(records, maxActive),
+    ...legacyNotes,
+    ...milestoneLines,
     ...planSummary,
   ];
   if (!errors.length) reportLines.push(...renderTimingAdvice(records));
@@ -956,6 +969,7 @@ export function runPlansCheckReport(options: ParsedCLI): {
         records,
         forecastBandQuantiles,
         invalidMeasured,
+        options.isVerbose,
       ),
     );
   }
@@ -963,17 +977,6 @@ export function runPlansCheckReport(options: ParsedCLI): {
   reportLines.push(
     ...renderAdvisedRates(pool, forecastBandQuantiles, unstarted),
   );
-
-  // No effort rows and no errors means the user selected a legacy plan, even when prose advice follows.
-  if (
-    milestoneLines.length === 0 &&
-    planSummary.length === 0 &&
-    errors.length === 0
-  ) {
-    reportLines.unshift(
-      "no effort estimates found - this plan predates the estimation notation (informational)",
-    );
-  }
 
   // Non-blocking findings stay visible so authors can clean old or default-mode prose without breaking automation.
   if (structureAdvisories.length > 0) {

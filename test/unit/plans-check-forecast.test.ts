@@ -144,8 +144,13 @@ describe("plans check: configured forecast bands", () => {
       replayRecord(720, 11, 100000),
       missing,
     ];
-    const wide = renderCalibrationSummary(records, [10, 90]);
-    const narrow = renderCalibrationSummary([...records].reverse(), [20, 80]);
+    /** Print the detailed report, whose `rule sample:` lines only appear with `--verbose`. */
+    const renderDetail = (
+      history: typeof records,
+      quantiles: [number, number],
+    ) => renderCalibrationSummary(history, quantiles, new Set(), true);
+    const wide = renderDetail(records, [10, 90]);
+    const narrow = renderDetail([...records].reverse(), [20, 80]);
     // Keep only the per-milestone `rule sample:` lines, so each band compares its samples without the surrounding report.
     const samples = (lines: string[]) =>
       lines.filter((line) => line.startsWith("rule sample:"));
@@ -180,24 +185,25 @@ describe("plans check: configured forecast bands", () => {
     );
     assert.deepEqual(
       samples(wide),
-      samples(renderCalibrationSummary([...records].reverse())),
+      samples(renderDetail([...records].reverse(), [10, 90])),
     );
   });
 
   it("discloses no score for empty history and for a tied group with only seven earlier samples", () => {
     assert.ok(
-      renderCalibrationSummary([]).includes(
+      renderCalibrationSummary([], [10, 90], new Set(), true).includes(
         "rule coverage: scored 0 of 0 eligible work-unit samples; no score (n/a); skipped 0 insufficient history, 0 missing completion time",
       ),
     );
     const prior = Array.from({ length: 7 }, (_, i) =>
       replayRecord(180, i + 1, 10000 + i * 10000),
     );
-    const lines = renderCalibrationSummary([
-      ...prior,
-      replayRecord(180, 8, 80000),
-      replayRecord(180, 9, 80000),
-    ]);
+    const lines = renderCalibrationSummary(
+      [...prior, replayRecord(180, 8, 80000), replayRecord(180, 9, 80000)],
+      [10, 90],
+      new Set(),
+      true,
+    );
     assert.ok(
       lines.includes(
         "rule coverage: scored 0 of 9 eligible work-unit samples; no score (n/a); skipped 9 insufficient history, 0 missing completion time",
@@ -817,7 +823,7 @@ describe("plans check: forecasts, calibration, and CLI usage", () => {
     });
 
     try {
-      const result = runPlansCheck(planPath, "--strict");
+      const result = runPlansCheck(planPath, "--strict", "--verbose");
       assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.match(
         result.stdout,

@@ -557,9 +557,20 @@ describe("skill hardening contracts: shared surfaces (1/3)", () => {
       /cleanup first[\s\S]*intended state[\s\S]*original reproduction/u,
     );
     assert.doesNotMatch(debugDocumentation, /D3 -->\|"BLOCKING GATE"\| D4/u);
-    assert.match(debugDocumentation, /D1\[[^\n]+ --> BrowserCheck/u);
-    assert.match(debugDocumentation, /BrowserCheck -->\|No\| D15/u);
-    assert.match(debugDocumentation, /Browser --> D15/u);
+    // A visual bug is observed first, and both branches read the primary file before forming hypotheses.
+    assert.match(
+      debugDocumentation,
+      /D1\{[^\n]*UI bug\?"\} -->\|Yes\| Browser\["Observe the symptom/u,
+    );
+    assert.match(debugDocumentation, /D1 -->\|No\| ReadPrimary\b/u);
+    assert.match(
+      debugDocumentation,
+      /Browser --> ReadPrimary\[[^\n]+\n\s+ReadPrimary --> Hypotheses\[[^\n]+\n\s+Hypotheses --> D15\[/u,
+    );
+    assert.doesNotMatch(
+      debugDocumentation,
+      /\b(?:D1|Browser) -->(?:\|[^|\n]*\|)? (?:Hypotheses|D15|D2)\b/u,
+    );
     assert.match(debugDocumentation, /D15 --> D2/u);
     assert.match(debugDocumentation, /browser-use\.md[^\n]+manual fallback/u);
     assert.match(debugDocumentation, /Learning loop if triggered/u);

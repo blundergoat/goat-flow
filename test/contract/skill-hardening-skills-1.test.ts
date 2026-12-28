@@ -111,6 +111,12 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
         /a fix implemented from this skill's approved D3 plan is verified at D4/u,
         skillPath,
       );
+      // A symptom-only report must not stall on answers the project can supply.
+      assert.match(
+        intake,
+        /A symptom is enough to start\.[^\n]*already tried with its outcome\.[^\n]*keep investigating/u,
+        skillPath,
+      );
       assert.match(
         intake,
         /Valid explicit depth wins within governing policy/u,
@@ -155,11 +161,14 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
         .split(/\r?\n/u)
         .filter((line) => line.includes("Footgun retrieval:"));
 
-      assert.equal(retrievalLines.length, 2, skillPath);
-      assert.match(retrievalLines[0] ?? "", /hit.*miss/u, skillPath);
+      // One definition: a second copy in the output template could drift from it.
+      assert.equal(retrievalLines.length, 1, skillPath);
+      assert.match(
+        retrievalLines[0] ?? "",
+        /hit.*miss.*index-stale/u,
+        skillPath,
+      );
       assert.doesNotMatch(retrievalLines[0] ?? "", /\bskip\b/u, skillPath);
-      assert.match(retrievalLines[1] ?? "", /hit.*miss/u, skillPath);
-      assert.doesNotMatch(retrievalLines[1] ?? "", /\bskip\b/u, skillPath);
     });
   });
 
@@ -307,7 +316,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       }
       assert.match(
         skillGuidance,
-        /Omit D3, D4, UI, and diagnostic-mutation fields when they are not applicable\./u,
+        /Omit D3, D4, and UI sections when they are not applicable\./u,
         skillPath,
       );
       assert.match(
@@ -334,17 +343,17 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       );
       assert.match(
         constraints,
-        /Diagnose mode MUST write hypotheses AFTER initial read of the primary file/u,
+        /In Diagnose mode, write hypotheses after the initial read of the primary file/u,
         skillPath,
       );
       assert.match(
         constraints,
-        /Diagnose mode MUST include at least 2 hypothesis categories/u,
+        /In Diagnose mode, include at least 2 hypothesis categories/u,
         skillPath,
       );
       assert.match(
         constraints,
-        /Diagnose mode MUST run D1\.5 reduction before D2 or evidence a minimal, not-applicable, or unsafe disposition/u,
+        /In Diagnose mode, run D1\.5 reduction before D2 or evidence a minimal, not-applicable, or unsafe disposition/u,
         skillPath,
       );
       assert.doesNotMatch(
@@ -354,7 +363,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       );
       assert.doesNotMatch(
         constraints,
-        /^- MUST (?:write hypotheses|include at least 2 hypothesis categories|run D1\.5 reduction)/mu,
+        /^- (?:Write hypotheses|Include at least 2 hypothesis categories|Run D1\.5 reduction)/mu,
         skillPath,
       );
     });
@@ -371,7 +380,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       // UNRESOLVED includes untested and inconclusive hypotheses, so assessed totals cannot determine executed-check counts.
       assert.match(
         skillGuidance,
-        /Hypotheses assessed:\*\* count \(CONFIRMED \+ ADJUSTED \+ ELIMINATED \+ UNRESOLVED\)/u,
+        /Hypotheses assessed:\*\* count, split as CONFIRMED \/ ADJUSTED \/ ELIMINATED \/ UNRESOLVED/u,
         skillPath,
       );
       assert.match(skillGuidance, /Checks executed:\*\* count/u, skillPath);
@@ -380,20 +389,10 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
         /Hypotheses tested:\*\* count/u,
         skillPath,
       );
-      assert.match(
-        skillGuidance,
-        /CONFIRMED: \[n\] \/ ADJUSTED: \[n\] \/ ELIMINATED: \[n\] \/ UNRESOLVED: \[n\]/u,
-        skillPath,
-      );
-      // The definition demands a named human-owned check, so the template cannot reduce it to a bare count.
+      // A human-owned check needs its name and owner, not only a count.
       assert.match(
         skillGuidance,
         /HUMAN-PENDING: each human-owned check with its owner or role/u,
-        skillPath,
-      );
-      assert.match(
-        skillGuidance,
-        /HUMAN-PENDING=\[n\]: \[check - owner\]/u,
         skillPath,
       );
     });

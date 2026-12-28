@@ -122,7 +122,7 @@ If the fix came from an approved `/goat-debug` D3 plan, verification resumes at 
 | Bare task directory path | Read-only orientation; no writes |
 | Task directory path plus `start current milestone` | Implementation may start after normal gates |
 | `resume` plus a task directory path | Confirm current milestone unless the plan clearly records one; implementation may then start after normal gates |
-| `update current milestone` plus a task directory path | Update the named milestone file only |
+| `update current milestone` plus a task directory path | Update the named milestone file, plus the plan's progress log when it keeps one and the change is meaningful; no code changes. Ask for that file only to skip the log |
 | `implement current milestone` plus a task directory path | Code implementation may proceed after reading gates |
 
 ---
@@ -144,15 +144,16 @@ flowchart TD
     S0["Step 0\nGather context\nFootgun check\nUI bug detection"] --> D1
 
     subgraph Diagnose["Diagnose Mode"]
-        D1["D1: Investigate\nHypotheses (2+ categories)\nRank, then trace code paths"] --> BrowserCheck{UI bug?}
-        BrowserCheck -->|Yes| Browser["Browser evidence\nversion-matched browser-use playbook\nOBSERVED data"]
-        BrowserCheck -->|No| D15
-        Browser --> D15["D1.5: Minimise\nMethod fits the failure shape\nPreserve the load-bearing condition"]
+        D1{"D1: Investigate\nUI bug?"} -->|Yes| Browser["Observe the symptom\nversion-matched browser-use playbook"]
+        D1 -->|No| ReadPrimary
+        Browser --> ReadPrimary["Read the primary file\nRecord scope and baseline"]
+        ReadPrimary --> Hypotheses["Form hypotheses (2+ categories)\nRank, then trace code paths"]
+        Hypotheses --> D15["D1.5: Minimise\nMethod fits the failure shape\nPreserve the load-bearing condition"]
         D15 --> D2["D2: Diagnosis\nConfidence: HIGH/MEDIUM/LOW"]
     end
 
     D2 -->|"BLOCKING GATE"| Decision{Human decision}
-    Decision -->|"Fix it"| D3["D3: Fix Plan\nplanning only"]
+    Decision -->|"Propose a fix"| D3["D3: Fix Plan\nplanning only"]
     Decision -->|"Go deeper"| D1
     Decision -->|"Just report"| Close
     D3 -->|"BLOCKING GATE"| Implement["Approved implementation"]
@@ -161,7 +162,13 @@ flowchart TD
     D4 -->|"Proof satisfied"| Close["Closing\nLearning loop if triggered"]
 ```
 
-No fixes until human reviews diagnosis, and approval to write D3 authorizes planning only - implementation needs its own approval. Symptom reproduction is not root-cause proof: HIGH requires a traced mechanism plus a distinguishing counterfactual or intervention, or deterministic proof that entails the symptom; MEDIUM means the mechanism is traced but distinguishing proof is unavailable or unsafe, and LOW rests on a load-bearing inferred link. For UI bugs, Step 0 detects browser-visible symptoms and loads `.goat-flow/skill-docs/playbooks/browser-use.md` on-demand. D1 uses browser evidence (screenshots, DOM state) to confirm or eliminate hypotheses after initial code reading. D4 reruns the browser reproduction post-fix as proof. Browser evidence is OBSERVED data; interpretations remain INFERRED until mapped to `file + semantic anchor`. When `browser-use` is unavailable, [the browser-use playbook](../workflow/skills/playbooks/browser-use.md) owns the manual fallback using OS screenshot tools and browser DevTools. Learning-loop updates are conditional: write them when verification catches a failure, the agent corrects course, or the user requests one.
+You can start with only a symptom, such as `/goat-debug Checkout totals are sometimes a cent short`. The skill looks for the code and a way to reproduce it. It asks only for what the project cannot show, alongside its first findings, and keeps working while it waits for your answer.
+
+No fixes until human reviews diagnosis, and approval to write D3 authorizes planning only - implementation needs its own approval. Symptom reproduction is not root-cause proof: HIGH requires a traced mechanism plus a distinguishing counterfactual or intervention, or deterministic proof that entails the symptom; MEDIUM means the mechanism is traced but distinguishing proof is unavailable or unsafe, and LOW rests on a load-bearing inferred link.
+
+For UI bugs, D1 observes the symptom in a browser before forming hypotheses, and D4 repeats that check after the fix. Browser output is OBSERVED; interpretations remain INFERRED until mapped to `file + semantic anchor`. Without `browser-use`, the [browser playbook](../workflow/skills/playbooks/browser-use.md) tries an installed Playwright, then headless Chrome. The manual fallback, asking you for a screenshot, comes last.
+
+Learning-loop updates are conditional: write them when verification catches a failure, the agent corrects course, or the user requests one.
 
 For a fix implemented from an approved D3 plan, verification resumes at D4 even in a later session. D4 completes approved cleanup first, confirms the intended state and reruns the original reproduction plus adjacent checks. It marks unavailable proof UNVERIFIED and human-owned checks HUMAN-PENDING with an owner. Otherwise, a request to verify a fix that is already applied goes to `/goat-qa` for Fix Replay. The handoff includes the change, the original failing steps and the expected result.
 
@@ -183,7 +190,7 @@ flowchart TD
     I3 -->|"BLOCKING GATE"| Close["Go deeper / Switch to diagnose / Close"]
 ```
 
-For an explicit goal and scope continue without waiting at I1; pause only for ambiguity or before exceeding the declared read limit. For onboarding ("I'm new to this project"), use investigate mode for codebase orientation through progressive depth reading.
+The report explains how the files connect and what was left unread. It compares current with expected behaviour only when there is an expectation to compare against. For an explicit goal and scope continue without waiting at I1; pause only for ambiguity or before exceeding the declared read limit. For onboarding ("I'm new to this project"), use investigate mode for codebase orientation through progressive depth reading.
 
 ---
 
@@ -209,21 +216,21 @@ flowchart TD
     P4 -->|"BLOCKING GATE"| Close["Complete"]
 ```
 
-**Modes:** Path-Only Intake, Read-Only Analysis and reconciliation without an edit request never write. Named-File Update changes only the named plan file, including reconcile-and-fix requests with implementation prohibited. Actual no-file or reporting-only constraints forbid plan edits; contradictory write/no-write requests require clarification. Small File-Write creates one or two compact milestone files, adding `ISSUE.md` only for a requested GitHub brief, multiple milestones, or shared requirements and budget. Standard File-Write creates a one-screen `ISSUE.md` overview plus executable milestones. High-risk work adds only the assumptions, rollback, compatibility, security, or layered proof its named risks require.
+**Modes:** Path-Only Intake, Read-Only Analysis and reconciliation without an edit request never write. Named-File Update changes the named plan file, including reconcile-and-fix requests with implementation prohibited. When the plan keeps a progress log, a meaningful change also adds an entry there unless you limit the edit to one file. Actual no-file or reporting-only constraints forbid plan edits; contradictory write/no-write requests require clarification. Small File-Write creates one or two compact milestone files, adding `ISSUE.md` only for a requested GitHub brief, multiple milestones, or shared requirements and budget. Standard File-Write creates a one-screen `ISSUE.md` overview plus executable milestones. High-risk work adds only the assumptions, rollback, compatibility, security, or layered proof its named risks require.
 
 **Planning lenses:** Prove It Works, Make It Real, Make It Solid, and Make It Shine are optional planning lenses, not required phases. A spike exists only for a named uncertainty. Lenses merge or disappear when they do not reduce uncertainty, deliver independent value, or create a real decision gate.
 
-**Artifacts and proof:** Small plans target one screen. When a plan has two milestones, start each title with its file’s milestone ID. Set `Depends on` to `none` for the first and to the first milestone’s ID for the second. Standard overviews put outcome, budget, must-deliver scope, exclusions, risk, proof, and next action first. Milestones keep tasks executable for a fresh agent, organise proof as claim → evidence, give each command one home, and omit empty sections. Task minutes in `ISSUE.md` are the likely figures from milestone forecasts, never inputs used to size those milestones; each task also gets a bullet on what it gives the user and a before-and-after row.
+**Artifacts and proof:** Small plans target one screen. When a plan has two milestones, start each title with its file’s milestone ID. Set `Depends on` to `none` for the first and to the first milestone’s ID for the second. Standard overviews put outcome, budget, must-deliver scope, exclusions, risk, proof, and next action first. Aim for three to six tasks in the overview, with more when outcomes are distinct. Milestones keep tasks executable for a fresh agent, organise proof as claim → evidence, give each command one home, and omit empty sections. Task minutes in `ISSUE.md` are the likely figures from milestone forecasts, never inputs used to size those milestones; each task also gets a bullet on what it gives the user and a before-and-after row.
 
 **Bug-fix plans:** A writable bug-fix plan saves one redacted report per bug in the plan's `investigation-notes/` folder, lists it in that folder's index, and links it from each milestone that fixes the bug. Findings qualify when they say what was checked and what it showed, or which evidence is still missing. With only a symptom, the first task is reproduction and the report waits for findings. Reviews, GitHub drafts and edits limited to one named milestone never create a report, and an older plan without the notes folder gets one only when you ask.
 
 **Agent-time forecasts:** Count positive Task, Proof, Mid-proof and admin entries as work units, excluding `[HUMAN]` and `[FIXED]`. Add fixed proof minutes once to each rounded forecast bound and include them in the proof allocation. Separate independently verifiable changes and foreground proof executions, including repeats; reusing completed evidence adds no run. For a new or scope-revised forecast, copy `advised rates:` from `plans check`. It uses up to 40 recent measured project milestones and gives a `0.5-2.5-6 min/unit` fallback when usable history is insufficient. A fast case needs measured feasibility evidence or an explicit provisional label, bounded investigation, stop condition and reforecast checkpoint. When scope changes, reforecast before resuming implementation and reconcile the overview.
 
-**Execution and recovery:** Authorized build/change requests may return to ordinary ACT without another implementation-approval pause. Every milestone still stops on invalidated assumptions, kill criteria, changed scope, or conflicting evidence. Fresh proof records actual effort before the blocking human gate. Reconciliation without requested edits remains read-only, and plan state remains local workflow context. Naming a creation destination or editing another plan leaves a valid active marker unchanged; explicitly selecting a fresh active plan permits the switch.
+**Execution and recovery:** Authorized build/change requests may return to ordinary ACT without another implementation-approval pause. Planning alone ends with the saved paths and the next authorized action or blocker. Every milestone still stops on invalidated assumptions, Stop / rescope conditions, changed scope, or conflicting evidence. When active work is blocked, the agent stops its timer, records why and stops without asking. Waiting for your answer to a question only stops the timer. Your request to resume is the approval to continue, after the agent rechecks the blocker, scope, permissions and capacity. Amendments, reopening, completion, abandonment, replacement and deferral still need your approval. Fresh proof records actual effort before the blocking human gate. When a decision to change nothing is acceptable, the plan must be able to close on it without crediting skipped work. Reconciliation without requested edits remains read-only, and plan state remains local workflow context. Naming a creation destination or editing another plan leaves a valid active marker unchanged; explicitly selecting a fresh active plan permits the switch.
 
 **Milestone review:** Capture the starting state and owned changes before editing. After scoped clarity and required checks, run both review passes at the selected risk depth. Make only authorized repairs, refresh affected proof and revisit changed conclusions before human handoff. Standalone review remains report-only; progress names the next permitted action and current proof.
 
-**Completion:** Final closure requires current evidence and human approval. `/goat-plan` never infers approval, silently weakens requirements, auto-runs `/goat-critique`, or writes self-deletion instructions.
+**Completion:** Final closure requires current evidence and human approval. The final comparison totals the work you are accepting and lists abandoned, deferred and replaced work separately. Learnings are recorded only after a failed check, a change of course or your request. `/goat-plan` never infers approval, silently weakens requirements, auto-runs `/goat-critique`, or writes self-deletion instructions.
 
 ---
 

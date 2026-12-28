@@ -18,9 +18,11 @@ interface MarkdownMaskState {
   previousRenderedLineWasBlank: boolean;
 }
 
-/** Replace visible source characters while retaining offsets and line endings. */
+/** Blank text to spaces while keeping line endings and offsets; an emoji takes two offsets, so it becomes two spaces. */
 function maskCharacters(content: string): string {
-  return content.replace(/[^\r\n]/gu, " ");
+  return content.replace(/[^\r\n]/gu, (character) =>
+    " ".repeat(character.length),
+  );
 }
 
 /** Remove the carriage return from one CRLF-derived source line. */

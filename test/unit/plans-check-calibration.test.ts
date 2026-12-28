@@ -15,6 +15,7 @@ import { parseMilestoneMarkdown } from "../../src/cli/plans-export.js";
 import {
   runPlansCheck,
   writeCheckPlan,
+  canonicalMilestoneBody,
   eligibleSampleBody,
   eligibleWorkUnitSampleBody,
   receiptStamp,
@@ -225,7 +226,9 @@ describe("plans check: historical forecast diagnostics", () => {
         "plan total: 15.02/20 = 0.75x over 2 measured; 600.00 recorded min in 1 unmeasured milestone",
     },
     {
+      // By default these empty lines are left out, so only `--verbose` shows them.
       name: "reports unavailable diagnostics when no milestone is scoreable",
+      flags: ["--verbose"],
       files: {
         "M01-pending.md": eligibleSampleBody(
           300,
@@ -289,7 +292,11 @@ describe("plans check: historical forecast diagnostics", () => {
       const root = mkdtempSync(join(tmpdir(), "goat-flow-band-diagnostics-"));
       const plan = writeCheckPlan(root, testCase.files);
       try {
-        const result = runPlansCheck(plan, "--strict");
+        const result = runPlansCheck(
+          plan,
+          "--strict",
+          ...(testCase.flags ?? []),
+        );
         assert.equal(result.status, 0, result.stdout + result.stderr);
         assert.ok(result.stdout.includes(testCase.coverage), result.stdout);
         assert.equal(
@@ -299,6 +306,87 @@ describe("plans check: historical forecast diagnostics", () => {
           testCase.total,
           result.stdout,
         );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+describe("plans check: verbose detail", () => {
+  const emptySummaries = [
+    "calibration:",
+    "band coverage:",
+    "plan total:",
+    "work-unit calibration:",
+    "forecast rule:",
+    "rule coverage:",
+  ];
+  const sampleRows = [
+    "calibration sample:",
+    "work-unit sample:",
+    "rule sample:",
+    "rule skip:",
+  ];
+  const cases = [
+    {
+      name: "leaves the empty statistics out of an unstarted plan",
+      files: {
+        "M01-next.md": canonicalMilestoneBody({ title: "M01: Next" }),
+      },
+      verboseOnly: emptySummaries,
+      kept: /^plan: \d+ min estimated/mu,
+    },
+    {
+      name: "leaves them out when only abandoned work recorded time",
+      files: {
+        "M01-dropped.md": eligibleSampleBody(300, "M01", "abandoned"),
+      },
+      verboseOnly: emptySummaries,
+      kept: /^M01-dropped\.md: .*5m recorded .*abandoned - excluded from the plan total/mu,
+    },
+    {
+      name: "keeps every summary of finished work and hides its sample rows",
+      files: Object.fromEntries(
+        ["M01", "M02", "M03"].map((id) => [
+          `${id}-done.md`,
+          eligibleWorkUnitSampleBody(300, id),
+        ]),
+      ),
+      verboseOnly: ["calibration sample:", "work-unit sample:", "rule skip:"],
+      kept: /^work-unit calibration: 3 eligible measured samples/mu,
+    },
+  ];
+
+  // Both modes read the same temporary plan, so apart from the named rows the author must see identical reports.
+  for (const testCase of cases) {
+    it(testCase.name, () => {
+      const root = mkdtempSync(join(tmpdir(), "goat-flow-verbose-"));
+      try {
+        const plan = writeCheckPlan(root, testCase.files);
+        const standard = runPlansCheck(plan);
+        const verbose = runPlansCheck(plan, "--verbose");
+        assert.equal(standard.status, verbose.status);
+        const verboseLines = verbose.stdout.split("\n");
+        /** Match a report line against the labels only `--verbose` prints; returns true for such a line. */
+        const isDetail = (line: string) =>
+          testCase.verboseOnly.some((label) => line.startsWith(label));
+        for (const label of testCase.verboseOnly) {
+          assert.ok(
+            verboseLines.some((line) => line.startsWith(label)),
+            `${label} missing from --verbose\n${verbose.stdout}`,
+          );
+        }
+        assert.deepEqual(
+          standard.stdout.split("\n"),
+          verboseLines.filter((line) => !isDetail(line)),
+        );
+        assert.ok(
+          !sampleRows.some((label) => standard.stdout.includes(`\n${label}`)),
+          standard.stdout,
+        );
+        assert.match(standard.stdout, testCase.kept);
+        assert.match(standard.stdout, /^advised rates: /mu);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }

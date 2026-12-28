@@ -1,0 +1,252 @@
+/**
+ * Check where `plans time` puts a milestone's Timing Receipt and what it leaves alone.
+ *
+ * A first receipt goes at the end of the file, so the objective stays at the top. A later update changes only the receipt's own lines, so an
+ * owner's notes survive. A write that would leave the receipt hidden or unreadable is refused before the milestone changes.
+ */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { parseMilestoneMarkdown } from "../../src/cli/plans-export.js";
+import { applyPlanTimeTransition } from "../../src/cli/plans-time.js";
+import {
+  canonicalMilestoneBody,
+  receiptStamp,
+  runPlansCheck,
+} from "./plans-check.helpers.js";
+
+const TRAILING_NOTE =
+  "Owner note: the 09:40 gap was a fire drill 🔥, not work.\n";
+const EMOJI_COMMENT =
+  "<!-- 💡💡💡 Ask Priya before changing the import order. -->\n";
+
+/**
+ * Give a test one saved milestone to time.
+ * Filesystem side effects: writes a temporary plan folder and deletes it when the test ends, even after a failure.
+ *
+ * @param body - milestone Markdown exactly as the owner saved it
+ * @param check - assertions to run against the written milestone and its plan folder
+ */
+function withMilestone(
+  body: string,
+  check: (milestonePath: string, planPath: string) => void,
+): void {
+  const root = mkdtempSync(join(tmpdir(), "goat-flow-receipt-placement-"));
+  const planPath = join(root, ".goat-flow", "plans", "placement");
+  const milestonePath = join(planPath, "M01-placement.md");
+  mkdirSync(planPath, { recursive: true });
+  writeFileSync(milestonePath, body, "utf-8");
+  try {
+    check(milestonePath, planPath);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** Build a strict-valid milestone whose work is done, so a finalized receipt can pass the plan check. */
+function finishedMilestone(): string {
+  return canonicalMilestoneBody({
+    title: "M01: Placement",
+    status: "in-progress",
+    isTaskChecked: true,
+    proofHeading: "Proof",
+    proofLines: [
+      "- [x] C1: The placement is proven. [automated] (est: 1 min proof)",
+    ],
+  });
+}
+
+/** Render a paused receipt with one closed minute, as an earlier Start and Stop would have saved it. */
+function pausedReceipt(): string {
+  return [
+    "## Timing Receipt",
+    "",
+    "**Budget comparison:** 1m recorded / 2m estimated",
+    "**Receipt state:** paused",
+    "",
+    "| Segment | Category | Start UTC / epoch | End UTC / epoch | Seconds | State |",
+    "|---|---|---|---|---:|---|",
+    `| M01-S01 | product | ${receiptStamp(100)} | ${receiptStamp(160)} | 60 | closed |`,
+    "",
+  ].join("\n");
+}
+
+/** Start and pause one minute of product work on the selected milestone. */
+function recordOneMinute(milestonePath: string, startedAt: number): void {
+  applyPlanTimeTransition(
+    milestonePath,
+    { action: "start", category: "product" },
+    startedAt,
+  );
+  applyPlanTimeTransition(milestonePath, { action: "stop" }, startedAt + 60);
+}
+
+describe("plans time: first receipt", () => {
+  // Owners' editors end files differently, and none of those endings may be trimmed to make room for the receipt.
+  for (const [name, ending] of [
+    ["one final newline", "\n"],
+    ["no final newline", ""],
+    ["blank lines and trailing spaces", "  \n\n\n"],
+    [
+      "a closed code fence",
+      "\n\n```text\n## Timing Receipt\nan example, not a receipt\n```\n",
+    ],
+  ] as const) {
+    it(`goes after every section when the file ends with ${name}`, () => {
+      const body = `${finishedMilestone().trimEnd()}${ending}`;
+      withMilestone(body, (milestonePath) => {
+        recordOneMinute(milestonePath, 200);
+        const saved = readFileSync(milestonePath, "utf-8");
+        assert.equal(saved.slice(0, body.length), body);
+        assert.match(
+          saved.slice(body.length),
+          /^\n{0,2}## Timing Receipt\n\n[\s\S]*\| closed \|\n$/u,
+        );
+        assert.equal(
+          parseMilestoneMarkdown(saved, "M01-placement.md").timingReceipt
+            ?.segments.length,
+          1,
+        );
+      });
+    });
+  }
+
+  // Text after an unclosed fence or comment is hidden, so a receipt added there would vanish from every later check.
+  for (const [name, opener] of [
+    ["code fence", "\n```text\nunfinished example\n"],
+    ["HTML comment", "\n<!-- unfinished note\n"],
+  ] as const) {
+    it(`is refused inside an unclosed ${name} without changing the file`, () => {
+      const body = finishedMilestone() + opener;
+      withMilestone(body, (milestonePath) => {
+        assert.throws(
+          () =>
+            applyPlanTimeTransition(
+              milestonePath,
+              { action: "start", category: "product" },
+              200,
+            ),
+          /unclosed code fence or HTML comment/u,
+        );
+        assert.equal(readFileSync(milestonePath, "utf-8"), body);
+      });
+    });
+  }
+});
+
+describe("plans time: existing receipt", () => {
+  const milestone = finishedMilestone();
+  const header = milestone.slice(0, milestone.indexOf("## Scope"));
+  const sections = milestone.slice(header.length);
+
+  // Older milestones carry the receipt above the first section; an update must leave it and its neighbours in place.
+  for (const [name, note, rest] of [
+    ["before the next heading", TRAILING_NOTE, `\n${sections}`],
+    ["at the end of the file", TRAILING_NOTE, ""],
+    ["with no final newline", TRAILING_NOTE.trimEnd(), ""],
+  ] as const) {
+    it(`stays in place and keeps a note ${name}`, () => {
+      const lead = rest === "" ? `${header}${sections}\n` : header;
+      const body = `${lead}${pausedReceipt()}\n${note}${rest}`;
+      withMilestone(body, (milestonePath) => {
+        recordOneMinute(milestonePath, 200);
+        const saved = readFileSync(milestonePath, "utf-8");
+        assert.equal(saved.slice(0, lead.length), lead);
+        assert.ok(saved.endsWith(`| closed |\n\n${note}${rest}`), saved);
+        assert.match(saved, /\*\*Budget comparison:\*\* 2m recorded/u);
+        assert.equal(saved.match(/^\| M01-S0\d \|/gmu)?.length, 2);
+      });
+    });
+  }
+
+  // The note opens with the same words as a receipt field, which must not make it look like the CLI's own line.
+  it("keeps a note the owner wrote between the state and the table", () => {
+    const note =
+      "Receipt state: paused by hand during the fire drill.\nRecorded seconds: 60 total so far, one more span expected.\n";
+    const body = `${header}${sections}\n${pausedReceipt().replace("\n| Segment", `\n${note}\n| Segment`)}`;
+    withMilestone(body, (milestonePath) => {
+      recordOneMinute(milestonePath, 200);
+      const saved = readFileSync(milestonePath, "utf-8");
+      assert.ok(
+        saved.includes(`**Receipt state:** paused\n\n${note}\n| Segment`),
+        saved,
+      );
+    });
+  });
+
+  // Example: a Windows editor saved the milestone, so every old receipt line ends with a carriage return.
+  it("replaces each old line once in a file with Windows line endings", () => {
+    const body = `${header}${sections}\n${pausedReceipt()}\n${TRAILING_NOTE}`;
+    withMilestone(body.replaceAll("\n", "\r\n"), (milestonePath) => {
+      recordOneMinute(milestonePath, 200);
+      const saved = readFileSync(milestonePath, "utf-8");
+      assert.equal(saved.match(/^\*\*Budget comparison:\*\*/gmu)?.length, 1);
+      assert.equal(saved.match(/^\*\*Receipt state:\*\*/gmu)?.length, 1);
+      assert.ok(saved.endsWith(TRAILING_NOTE.replace("\n", "\r\n")), saved);
+    });
+  });
+
+  // The parser skips a row with no closing pipe, so rewriting the table would silently lose the time it records.
+  it("refuses a row with no closing pipe without changing the file", () => {
+    const body = `${header}${sections}\n${pausedReceipt()}| M01-S02 | proof | ${receiptStamp(170)} | ${receiptStamp(180)} | 10 | closed\n`;
+    withMilestone(body, (milestonePath) => {
+      assert.throws(
+        () =>
+          applyPlanTimeTransition(
+            milestonePath,
+            { action: "start", category: "product" },
+            200,
+          ),
+        /Timing Receipt is invalid: .*closing pipe/u,
+      );
+      assert.equal(readFileSync(milestonePath, "utf-8"), body);
+    });
+  });
+
+  /** Emoji take two offsets each, which once shifted the heading the CLI wrote to. The finished file must also satisfy the strict check.
+   * Filesystem side effects: adds an owner's note to the temporary milestone between two timing runs. */
+  it("keeps an emoji comment and a trailing note through start, pause and finalize", () => {
+    const body = `${EMOJI_COMMENT}${finishedMilestone()}`;
+    withMilestone(body, (milestonePath, planPath) => {
+      recordOneMinute(milestonePath, 100);
+      writeFileSync(
+        milestonePath,
+        `${readFileSync(milestonePath, "utf-8")}\n${TRAILING_NOTE}`,
+      );
+      applyPlanTimeTransition(
+        milestonePath,
+        { action: "start", category: "proof" },
+        200,
+      );
+      applyPlanTimeTransition(
+        milestonePath,
+        { action: "stop", finalize: true },
+        260,
+      );
+      const saved = readFileSync(milestonePath, "utf-8");
+      assert.ok(saved.startsWith(EMOJI_COMMENT), saved);
+      assert.ok(saved.endsWith(`| closed |\n\n${TRAILING_NOTE}`), saved);
+      assert.equal(saved.match(/^## Timing Receipt$/gmu)?.length, 1);
+      assert.equal(saved.match(/^\*\*Actual:\*\*/gmu)?.length, 1);
+      const record = parseMilestoneMarkdown(saved, "M01-placement.md");
+      assert.equal(record.timingReceipt?.summary?.totalSeconds, 120);
+      assert.equal(record.effort?.actual?.state, "measured");
+
+      const result = runPlansCheck(planPath, "--strict");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(
+        result.stdout,
+        /2m recorded \/ 2m estimated .*actual: measured ~2 min/u,
+      );
+    });
+  });
+});

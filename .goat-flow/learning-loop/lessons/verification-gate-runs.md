@@ -167,7 +167,7 @@ If TAP output could be truncated, capture the first run to a fresh disposable pa
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** After any context summary, re-read the active plan's stop and rescope conditions before the first edit. A summary's instruction to continue without asking covers how to resume; it does not lift a condition the plan made blocking. `workflow/skills/goat-plan/SKILL.md` (search: `MUST stop dependent work on invalidated assumptions, kill criteria, scope changes, or conflicting evidence`) owns the rule.
+**Prevention:** After any context summary, re-read the active plan's stop and rescope conditions before the first edit. A summary's instruction to continue without asking covers how to resume; it does not lift a condition the plan made blocking. `workflow/skills/goat-plan/SKILL.md` (search: `MUST stop dependent work on invalidated assumptions, Stop / rescope conditions, scope changes, or conflicting evidence`) owns the rule.
 
 **What happened:** A skill-trial plan said to stop and ask if a baseline run already showed the target decision, because the edit would then prove nothing. One baseline did. The session was summarised and resumed with an instruction to continue without questions, and the agent made the one-clause edit and ran its candidate trial. That run matched the baseline, so the trial showed no behaviour change. A later re-read of the plan caught it, and the edit went to the human gate as an open decision.
 

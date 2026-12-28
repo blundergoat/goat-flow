@@ -148,3 +148,16 @@ Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI p
 **Recurrence 2026-09-16:** After finalization inserted a measured Actual, I appended an incomplete Actual for untimed work. Strict validation rejected the duplicate. Keep the finalized subtotal, replace the generated field, and recheck the terminal state. Evidence: src/cli/plans-time.ts (search: writeActualField) and src/cli/plans-effort.ts (search: multiple Actual values supplied).
 
 ---
+
+## Lesson: Test milestone edits with the text owners actually save
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** OBSERVED
+**Decision changed:** Before calling a milestone rewrite or report line finished, replay it with Windows line endings, emoji, an owner's note and pasted terminal output.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Run the new code on a scratch milestone for each kind of text and compare the saved bytes. In a line pattern, use `[^\n]*` where a carriage return may precede the newline, because JavaScript's dot stops at it. Before printing a milestone field on a report line, replace the characters in `src/cli/terminal-safe-text.ts` (search: `UNSAFE_SINGLE_LINE_CHARACTER`). Redaction removes secrets and leaves terminal codes in place.
+
+**What happened:** A change made timing updates replace only the receipt's own lines, and all 56 receipt tests passed. A scratch replay with Windows line endings then left the old budget line beside the new one. Later, all 268 plan-report tests passed while a blocked milestone's reason still sent a pasted colour code and a text-direction mark to the terminal. Both were fixed before handoff.
+
+**Evidence:** `src/cli/plans-time.ts` (search: `const RECEIPT_FIELD`) and `src/cli/plans-check-summary.ts` (search: `UNSAFE_REPORT_CHARACTERS`) hold the fixes. `test/unit/plans-time-placement.test.ts` (search: `Windows line endings`) and `test/unit/plans-check.test.ts` (search: `prints a safe reason for the block`) keep both cases.

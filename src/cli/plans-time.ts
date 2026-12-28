@@ -19,6 +19,7 @@ import {
   type Stats,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { CLIError } from "./cli-error.js";
 import { writeOutput } from "./cli-output.js";
@@ -58,6 +59,8 @@ const TIMING_ERROR = {
     "Milestone must be inside a project .goat-flow/plans directory.",
   escapingPath: "Milestone path escapes its .goat-flow/plans directory.",
   multipleReceipts: "Milestone has multiple Timing Receipt sections.",
+  unreadableReceipt:
+    "The Timing Receipt would be hidden or unreadable, so nothing was saved. Check the milestone for an unclosed code fence or HTML comment.",
   missingEstimate: "Milestone needs an Effort estimate before Actual.",
   concurrentEdit: "Milestone changed during timing; retry the transition.",
   multipleOpen: "Timing Receipt has more than one open segment.",
@@ -69,8 +72,15 @@ const TIMING_ERROR = {
 const MAX_UNCONFIRMED_SPAN_SECONDS = 2 * 60 * 60;
 /** The rendered `## Timing Receipt` heading; a milestone may show only one. */
 const RECEIPT_ATX = /^ {0,3}##[ \t]+Timing Receipt(?:[ \t]+#+)?[ \t]*$/gimu;
-/** Any rendered level-two heading: it marks where the receipt section ends and where a first receipt is inserted. */
+/** Any rendered level-two heading: the next one after the receipt marks where its section ends. */
 const LEVEL_TWO_ATX = /^ {0,3}##(?:[ \t]+|$)/mu;
+
+/** Lines `plans time` writes above the receipt table, with either line ending; a note that only starts with the same words does not match. */
+const RECEIPT_FIELD =
+  /^(?:\*\*Budget comparison:\*\*[^\n]*|(?:\*\*Receipt state:\*\*|Receipt state:)\s*\S+\s*|(?:\*\*(?:Recorded seconds|Allocated minutes):\*\*|(?:Recorded seconds|Allocated minutes):)\s*\d+\s+total\s*\([^\n]*)$/iu;
+
+/** Complete rows of the receipt table, including its header and divider. */
+const RECEIPT_ROW = /^\s*\|.*\|\s*$/u;
 /** An explicit `retrospective:` marker is the owner's own figure; an untagged legacy number stays replaceable by the CLI. */
 const OWNER_RETROSPECTIVE_ACTUAL_PATTERN = /^\s*retrospective:\s*\S/iu;
 /** The same marker in the older inline position: after `|` on the estimate line, where no separate Actual line exists. */
@@ -118,7 +128,7 @@ interface PlanFileContext {
 /** Source offsets and readable body for the milestone's one rendered receipt section. */
 interface ReceiptSection {
   body: string;
-  headingStart: number;
+  bodyStart: number;
   sectionEnd: number;
 }
 
@@ -331,35 +341,92 @@ function findReceiptSection(content: string): ReceiptSection | null {
     nextHeadingOffset >= 0 ? bodyStart + nextHeadingOffset : content.length;
   return {
     body: content.slice(bodyStart, sectionEnd).trim(),
-    headingStart: heading.index,
+    bodyStart,
     sectionEnd,
   };
 }
 
-/** Replace or insert the rendered receipt before the milestone's first body section. */
+/**
+ * Update the receipt's own lines in place, or add a first receipt at the end of the milestone, and keep every other byte.
+ *
+ * The result is read back before it is returned, so a receipt that nobody could see or parse later is never saved.
+ *
+ * @throws CLIError - when a table row has no closing pipe, or the saved receipt would be hidden or unreadable
+ */
 function writeReceiptSection(
   content: string,
   receipt: PlanTimingReceipt,
   estimatedMinutes: number | undefined,
 ): string {
+  const [fields = "", table = ""] =
+    renderTimingReceiptMarkdown(receipt).split("\n\n");
   // A milestone without one readable estimate gets no budget comparison line.
   const comparison =
     estimatedMinutes === undefined
       ? ""
       : `**Budget comparison:** ${renderRecordedBudget(estimatedMinutes, receipt)}\n`;
-  const rendered = `## Timing Receipt\n\n${comparison}${renderTimingReceiptMarkdown(receipt)}\n\n`;
   const existing = findReceiptSection(content);
-  // The milestone already has a receipt, so it is replaced where it stands.
+  let nextContent: string;
+  // The milestone already has a receipt, so only its fields and table change and any note beside them stays.
   if (existing) {
-    return `${content.slice(0, existing.headingStart)}${rendered}${content.slice(existing.sectionEnd)}`;
+    const section = replaceReceiptLines(
+      content.slice(existing.bodyStart, existing.sectionEnd),
+      comparison + fields,
+      table,
+    );
+    nextContent = `${content.slice(0, existing.bodyStart)}${section}${content.slice(existing.sectionEnd)}`;
+  } else {
+    // First Start: the receipt goes after everything the owner wrote, so the objective stays at the top.
+    const gap = content.endsWith("\n") ? "\n" : "\n\n";
+    nextContent = `${content}${gap}## Timing Receipt\n\n${comparison}${fields}\n\n${table}\n`;
   }
-  const firstSection = maskNonRenderedMarkdown(content).match(LEVEL_TWO_ATX);
-  // First Start: the receipt goes above the first section, directly below the header fields the owner reads.
-  if (firstSection?.index !== undefined) {
-    return `${content.slice(0, firstSection.index)}${rendered}${content.slice(firstSection.index)}`;
+  // Example: the milestone ends inside an unclosed fence, where the new receipt would never be seen again.
+  if (!isDeepStrictEqual(readReceipt(nextContent), receipt)) {
+    throw new CLIError(TIMING_ERROR.unreadableReceipt, 2);
   }
-  // A milestone with no sections yet gets the receipt at its end.
-  return `${content.trimEnd()}\n\n${rendered}`;
+  return nextContent;
+}
+
+/** Swap the receipt's fields and table for new ones where they stand, keeping every line the owner wrote around them.
+ * @throws CLIError - when a table row has no closing pipe, because the parser skips that row and its time would be lost
+ */
+function replaceReceiptLines(
+  section: string,
+  fields: string,
+  table: string,
+): string {
+  const lines = section.split("\n");
+  // Example: a hand edit cut the end off a row, so the owner repairs it before the table is written again.
+  if (lines.some((line) => /^\s*\|/u.test(line) && !RECEIPT_ROW.test(line))) {
+    throw new CLIError(
+      "Timing Receipt is invalid: a table row has no closing pipe.",
+      2,
+    );
+  }
+  // A hand-written receipt can hold only a table, so its fields go directly above that table.
+  const hasFields = lines.some((line) => RECEIPT_FIELD.test(line));
+  const pending = {
+    fields: hasFields ? fields : "",
+    table: hasFields ? table : `${fields}\n\n${table}`,
+  };
+  const kept: string[] = [];
+  // Each old block gives way to its replacement at its first line; the owner's own lines pass through unchanged.
+  for (const line of lines) {
+    const block = RECEIPT_FIELD.test(line)
+      ? "fields"
+      : RECEIPT_ROW.test(line)
+        ? "table"
+        : null;
+    // Anything the CLI did not write is a note beside the receipt.
+    if (block === null) {
+      kept.push(line);
+      continue;
+    }
+    // Later lines of a block that is already replaced are dropped, because the new block covers them.
+    if (pending[block].length > 0) kept.push(pending[block]);
+    pending[block] = "";
+  }
+  return kept.join("\n");
 }
 
 /** Replace the one live Actual field, or insert it after the effort estimate.

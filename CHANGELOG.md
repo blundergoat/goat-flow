@@ -59,7 +59,18 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) records pages at desktop width, so menus that small screens hide stay visible. Recording now needs Playwright 1.61 or later.
 - The [agent instructions guide](workflow/skills/playbooks/agent-instruction-files.md) also covers Copilot and Antigravity, and lists the files each agent reads.
 - The [review comments guide](workflow/skills/playbooks/answering-review-comments.md) shows how to fetch comments left on specific lines.
+- `/goat-debug` can start from a symptom alone. It searches the project first and asks only for what it cannot find. [Guide](docs/skills.md#goat-debug)
+- `/goat-debug` code tours no longer load the diagnosis reference, and compare current with expected behaviour only when an expectation exists.
 - `/goat-plan` checks each promised file before handoff. A request to verify an existing file needs no edit.
+- `/goat-plan` ends planning with the saved paths and the next authorized step, or what blocks it. It no longer says it is ready to build when you only asked for a plan.
+- `/goat-plan` records why active work is blocked, pauses the timer and stops without asking. Your request to resume counts as the approval to continue. Waiting for your answer only pauses the timer.
+- `/goat-plan` can close a plan whose agreed answer is to change nothing, without ticking work that never ran.
+- `/goat-plan` drops its word targets for milestones, tasks and progress entries. Line and heading limits no longer count the generated timing table.
+- `/goat-plan` records learnings only after a failed check, a change of course or your request, not after every milestone.
+- `goat-flow plans check` starts with active milestones, what can start and what must wait, including why work is blocked. Estimates and calibration follow. [Guide](docs/cli.md#goat-flow-plans-check-plan-path---strict---verbose---max-active-n---band-quantiles-lowhigh)
+- `goat-flow plans check` lists individual calibration samples only with `--verbose`, and leaves the calibration summaries out until a milestone is complete.
+- The plan total in `goat-flow plans check` leaves out abandoned milestones, as it already did for superseded and deferred ones.
+- `goat-flow plans time start` puts a new Timing Receipt at the end of the milestone, below the objective and tasks. Existing receipts stay where they are.
 - Agents no longer checkpoint after 15 turns. Context compaction still triggers one. Existing instruction files keep the old rule until you edit them.
 - For a milestone with a forecast basis, `goat-flow plans check` prints corrected lines to paste when its range is missing, or its range or item count is wrong.
 - `goat-flow stats --check` warns, without failing, from 14 days before `audit --harness` fails a lesson or footgun file for an old review.
@@ -114,6 +125,11 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Stop blocks merge conflicts and literal config-file passwords in staged text that Git treats as binary, such as files marked `-diff`.
 - Stop blocks a merge conflict beside a heading underlined with `=======`. A new opening and closing marker now block even without a separator.
 - Stop finds literal passwords in config files whose names contain a space together with a quote, backslash or tab.
+- `goat-flow plans time` keeps notes you write in the Timing Receipt section. Starting or stopping the clock used to delete them.
+- `goat-flow plans time` handles emoji in comments and code examples. It used to insert the receipt in the middle of a line, then refuse to stop the clock.
+- `goat-flow plans time` changes nothing when an unclosed code fence or HTML comment would hide the receipt, or when a receipt row has no closing pipe.
+- `goat-flow plans check` no longer runs terminal codes pasted into an `Actual:` explanation, a `Status:` or an estimate. They could recolour or reorder the report. Errors now spell them out.
+- `goat-flow plans check` says "no matching section" when a milestone has only one plain-language summary. It used to blame an old heading that was not there.
 - `goat-flow plans check` accepts correct forecasts it used to reject by a minute, such as 25 items at 2.30 minutes each. The corrected lines it prints now match.
 - `goat-flow plans check` rejects a forecast basis or range that has no `Effort estimate:` line. It used to pass such a milestone as an older plan.
 - `goat-flow plans check` no longer asks for a forecast basis that is already in the file. It did this beside fixed proof time when the estimate was missing, or when the estimate or basis could not be read.

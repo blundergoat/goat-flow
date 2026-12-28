@@ -743,7 +743,7 @@ describe("plans check: lifecycle states and timing receipts", () => {
       assert.match(result.stdout, /^plan: 2 min estimated/mu);
       assert.match(
         result.stdout,
-        /^excluded: 4 min in 2 superseded or deferred milestones - M01-spent\.md superseded 2, M02-later\.md deferred 2$/mu,
+        /^excluded: 4 min in 2 abandoned, superseded or deferred milestones - M01-spent\.md superseded 2, M02-later\.md deferred 2$/mu,
       );
       assert.match(
         result.stdout,

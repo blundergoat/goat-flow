@@ -40,6 +40,19 @@ describe("plans export: source masking", () => {
     assert.doesNotMatch(masked, /Hidden/u);
   });
 
+  // An emoji takes two offsets. Masking it as one space moves every later heading, and a timing write then lands in the wrong place.
+  for (const [name, hidden] of [
+    ["emoji", "\u{1F4A1}\u{1F4A1}\u{1F4A1}"],
+    ["ASCII", "abc"],
+  ] as const) {
+    it(`keeps a heading's offset after a comment holding ${name} text`, () => {
+      const content = `<!-- ${hidden} -->\n## Timing Receipt`;
+      const masked = maskNonRenderedMarkdown(content);
+      assert.equal(masked.length, content.length);
+      assert.equal(masked.indexOf("##"), content.indexOf("##"));
+    });
+  }
+
   it("masks raw HTML blocks without hiding later visible structure", () => {
     const content = [
       "<pre>",
