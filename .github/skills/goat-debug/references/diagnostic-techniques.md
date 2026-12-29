@@ -1,30 +1,11 @@
 ---
 name: goat-debug-diagnostic-techniques
-description: "Progressive ranking, causal, reduction-method, mutation-safety, and report guidance for goat-debug diagnosis."
+description: "Progressive ranking, causal, reduction-method, and mutation-safety guidance for goat-debug diagnosis."
 goat-flow-reference-version: "1.22.0"
 ---
 # Diagnostic Techniques
 
-Load this reference only when the root skill routes here. The root owns mode selection, approval gates, mandatory causal confidence, and required output; this file supplies conditional techniques and report layouts, never mutation authority.
-
-## Investigate Report
-
-Read at I3; preserve its reporting gate and scope. This layout requires no diagnosis or fix history.
-
-```markdown
-## TL;DR  <!-- purpose + top signal -->
-## Scope
-- **In scope:** [files / dirs]
-- **Out of scope:** [what was deliberately skipped]
-- **Read estimate vs actual:** [N planned / M actually read]
-## Reading  <!-- one row per file read -->
-| File | Role | Connections | Evidence |
-| --- | --- | --- | --- |
-| `file + semantic anchor` | [role] | [what calls / is called by this] | OBSERVED/INFERRED |
-## Current vs Expected State
-## What I Didn't Read  <!-- skipped files + reasons -->
-## Open Questions
-```
+Load this reference only when the root skill routes here. The root owns mode selection, approval gates, mandatory causal confidence, and required output; this file supplies conditional techniques, never mutation authority.
 
 ## Hypothesis Ranking Matrix
 
@@ -34,7 +15,7 @@ Apply the root's likelihood/cost ranking before expensive tracing, reduction, or
 |---|---|---|---|
 | **HIGH** likelihood | 1st | 2nd | 3rd |
 | **MEDIUM** likelihood | 2nd | 3rd | 4th |
-| **LOW** likelihood | 3rd | 4th | Skip |
+| **LOW** likelihood | 3rd | 4th | Defer until cheap options are eliminated |
 
 ## Distinguish Symptom from Cause
 

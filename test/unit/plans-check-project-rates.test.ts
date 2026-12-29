@@ -44,7 +44,10 @@ describe("plans check: project rate advice", () => {
         stdout,
         /budget accuracy: 2 measured of 4 completed with estimates; median absolute miss 2\.51 min; 1 over budget/u,
       );
-      assert.doesNotMatch(stdout, /calibration sample: M04-invalid/u);
+      assert.match(
+        stdout,
+        /^calibration: uncalibrated - 2 of 3 eligible measured samples$/mu,
+      );
       assert.match(
         stdout,
         /M04-invalid\.md:.*actual: measured claim failed validation/u,

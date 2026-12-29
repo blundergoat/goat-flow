@@ -220,7 +220,7 @@ The same assumption erased the difference between an omitted command and an expl
 **Merged:** 2026-09-05 - moved here from `.goat-flow/learning-loop/lessons/test-snapshots.md`; this is a command output-shape contract, which this bucket owns.
 
 **Prevention:** Evaluate fallback messages from their owning result lanes, or emit them before unrelated diagnostics join the report. Pair every new
-advisory lane with existing empty-input and legacy-output contracts. Evidence anchors: `src/cli/plans-check.ts` (search: `No effort rows and no errors`),
+advisory lane with existing empty-input and legacy-output contracts. Evidence anchors: `src/cli/plans-check.ts` (search: `No estimates and no errors`),
 `test/unit/plans-check-forecast.test.ts` (search: `default mode preserves legacy plans`), and `test/unit/plans-check.test.ts` (search: `single info line`).
 
 **What happened:** The change appended plain-language warnings to `plans check` before testing whether a legacy plan had no effort report. The warnings made

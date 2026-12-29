@@ -536,16 +536,23 @@ const COMMAND_HELP_CATALOG = {
     summary: "Export, check, or time milestone plans.",
     usage: [
       "goat-flow plans export <plan-path> [flags]",
-      "goat-flow plans check <plan-path> [--strict] [--max-active <n>] [--band-quantiles <low,high>]",
+      "goat-flow plans check <plan-path> [--strict] [--verbose] [--max-active <n>] [--band-quantiles <low,high>]",
       "goat-flow plans time <start|stop|status> <milestone-file> [flags]",
     ],
     subcommands: [
       ["export", "Create a redacted portable preview or artifact."],
-      ["check", "Validate milestone structure and effort accounting."],
+      [
+        "check",
+        "Show active, ready and waiting milestones, then check structure and estimates. The plan total excludes abandoned, superseded and deferred work.",
+      ],
       ["time", "Start, stop or check the milestone clock."],
     ],
     flags: [
       ["--strict", "Apply the current-plan authoring gate on check."],
+      [
+        "--verbose",
+        "List each measured sample behind the calibration summaries on check, and show the summaries before any milestone is complete.",
+      ],
       [
         "--band-quantiles <low,high>",
         "Override plans.forecastBandQuantiles for check (default 10,90); require 0 < low < 50 < high < 100. Historical quantiles do not promise future coverage.",

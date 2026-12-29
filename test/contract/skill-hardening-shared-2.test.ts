@@ -120,7 +120,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
     );
     assert.match(
       skillsDocumentation,
-      /`update current milestone` plus a task directory path\s+\|\s+Update the named milestone file only/,
+      /`update current milestone` plus a task directory path\s+\|\s+Update the named milestone file, plus the plan's progress log when it keeps one and the change is meaningful; no code changes/,
       "update current milestone input must stay plan-file scoped",
     );
     assert.match(

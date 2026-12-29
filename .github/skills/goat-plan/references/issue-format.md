@@ -86,11 +86,9 @@ Illustrative rewrite, shape only: “Finalize the report metadata contract” be
 
 New plans contain `_PROGRESS.md`, initially only `# Plan and implementation progress`. Existing plans adopt it only on explicit request. This summary reports planning decisions and implementation outcomes for issue readers; milestones retain task state and acceptance.
 
-After meaningful planning or implementation batches and at handoff, compare plan amendments, completed tasks, observed evidence and saved entries. Prepend `## YYYY-MM-DD HH:MM +HH:MM: <short subject>` below the title, newest first even on the same day. Obtain the date, time and UTC offset from the date command; never type them from memory. Name the change in the subject. Use brief outcome notes in prose or bullets, then actual checks and gaps and the next action. Never pad or invent completion. Update during implementation, without waiting for milestone completion.
+Unless the user restricts writes, update an adopted log after meaningful planning or implementation batches and at handoff: compare plan amendments, completed tasks, observed evidence and saved entries. Prepend `## YYYY-MM-DD HH:MM +HH:MM: <short subject>` below the title, newest first even on the same day. Obtain the date, time and UTC offset from the date command; never type them from memory. Name the change in the subject. Use brief outcome notes in prose or bullets, then actual checks and gaps and the next action. Never pad or invent completion. Update during implementation, without waiting for milestone completion.
 
 After the outcome notes, place one `Agent time for this update:` line before `Checks:` when a milestone timing receipt covers the reported work; otherwise omit the line. End with `Next:`. The line measures the underlying work, including investigation, implementation, verification and administration, not just writing the summary. Use existing milestone timing receipts: count recorded, attributable, non-overlapping intervals once, including work across sessions. Exclude approval waits, paused or idle periods and unrelated work. Keep delegated and parallel-agent effort separate. Do not repeat time already reported or divide a mixed interval using estimates. Round recorded seconds once to display minutes; retain raw timing in the milestone. When a receipt covers only part of the work, give its recorded minutes and name the missing part. Never infer time from message timestamps, heading gaps or planned estimates. This adds no separate timer or ledger.
-
-Aim for 100-150 characters per bullet, excluding the list marker. This is a preference, not a limit: shorter bullets are fine, and useful or important detail may run longer. Never pad a bullet or cut facts to meet the target.
 
 Make each outcome's completion clear without requiring level tokens, owner tags or a `Milestone:` field: **planned** means specified future work; **implemented** means changes made; **verified** means named checks support the stated scope; **accepted** means recorded human acceptance of that work. Distinguish plan validation from implementation verification, and plan or scope approval from milestone acceptance. Report planning changes and completed implementation when both occurred.
 
@@ -178,7 +176,7 @@ State testable requirements without file-level detail. During authoring and clos
 
 ## Tasks
 
-Show three to six delivery phases without duplicating milestone tasks. Directly below the heading, one plain line totals the open tasks: their count, the summed likely minutes and the same About-N-hours figure as the headline; name completed tasks as excluded with their issued minutes. End task lines with ` = <likely> min`; put human actions in At a glance. Tasks remain open at authoring and close only after verified delivery.
+Aim for three to six delivery phases, with more when outcomes are distinct, and never duplicate milestone tasks. Directly below the heading, one plain line totals the open tasks: their count, the summed likely minutes and the same About-N-hours figure as the headline; name completed tasks as excluded with their issued minutes. End task lines with ` = <likely> min`; put human actions in At a glance. Tasks remain open at authoring and close only after verified delivery.
 
 ```markdown
 ## Tasks

@@ -669,14 +669,14 @@ describe("plans export: milestone parsing", () => {
     assert.ok(record.tasks.every((task) => !("estimateMinutes" in task)));
   });
 
-  // JSON-safe diagnostics show the received text without passing a pasted terminal escape sequence through to the user's terminal.
+  // JSON encoding alone leaves 8-bit terminal codes and text-direction marks raw, so each kind is pasted here.
   it("escapes terminal control characters in received estimate values", () => {
     const record = parseMilestoneMarkdown(
       [
         "# M03: Control-safe diagnostics",
         "Status: not-started",
         "Effort estimate: ~1 min agent-time (0 product / 0 proof / 1 other)",
-        "Plan/admin overhead: \u001b[31mtwo min other",
+        "Plan/admin overhead: \u001b[31m\u009b2J\u202etwo min other",
         "",
       ].join("\n"),
       "M03-control-safe.md",
@@ -687,8 +687,8 @@ describe("plans export: milestone parsing", () => {
         warning.startsWith("plan/admin overhead estimate not parseable"),
       ) ?? "";
 
-    assert.doesNotMatch(adminWarning, /\u001b/u);
-    assert.match(adminWarning, /\\u001b\[31m/u);
+    assert.doesNotMatch(adminWarning, /[\u001b\u009b\u202e]/u);
+    assert.match(adminWarning, /\\u001b\[31m\\u009b2J\\u202etwo/u);
   });
 
   // Example metadata inside a code fence must not override the Status, estimate or checklist the author actually wrote.

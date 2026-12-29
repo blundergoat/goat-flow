@@ -743,11 +743,48 @@ describe("plans check: lifecycle states and timing receipts", () => {
       assert.match(result.stdout, /^plan: 2 min estimated/mu);
       assert.match(
         result.stdout,
-        /^excluded: 4 min in 2 superseded or deferred milestones - M01-spent\.md superseded 2, M02-later\.md deferred 2$/mu,
+        /^excluded: 4 min in 2 abandoned, superseded or deferred milestones - M01-spent\.md superseded 2, M02-later\.md deferred 2$/mu,
       );
       assert.match(
         result.stdout,
         /^M01-spent\.md: ~2 min \(1 product \/ 1 proof \/ 0 other\) \| superseded - excluded from the plan total$/mu,
+      );
+    } finally {
+      rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  });
+
+  /** Older milestones can be dropped with recorded time but no estimate, or with an estimate that has no split; neither may vanish from the report.
+   * Filesystem/process side effects: writes one three-milestone plan, runs the CLI once, and removes the fixture. */
+  it("keeps recorded time and headline-only estimates of dropped work in the report", () => {
+    const temporaryRoot = mkdtempSync(
+      join(tmpdir(), "goat-flow-plan-dropped-time-"),
+    );
+    const dropped = (id: string) =>
+      withPausedTimingReceipt(
+        canonicalMilestoneBody({
+          title: `${id}: Dropped`,
+          status: "deferred",
+          statusReason: "Deferred to the next release by scope.",
+        }),
+      );
+    const planPath = writeCheckPlan(temporaryRoot, {
+      "M01-timed.md": dropped("M01").replace(/^Effort estimate:.*\n/mu, ""),
+      "M02-headline.md": dropped("M02").replace(
+        /^Effort estimate:.*$/mu,
+        "Effort estimate: ~7 min",
+      ),
+      "M03-live.md": canonicalMilestoneBody({ title: "M03: Live" }),
+    });
+    try {
+      const { stdout } = runPlansCheck(planPath);
+      assert.match(
+        stdout,
+        /^M01-timed\.md: 1m recorded \/ no estimate \| deferred - excluded from the plan total$/mu,
+      );
+      assert.match(
+        stdout,
+        /^excluded: 7 min in 1 abandoned, superseded or deferred milestone - M02-headline\.md deferred 7$/mu,
       );
     } finally {
       rmSync(temporaryRoot, { recursive: true, force: true });

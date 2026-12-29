@@ -39,7 +39,8 @@ Use when diagnosing a bug or understanding unfamiliar code. For onboarding, use 
 **New diagnosis:** Valid explicit depth wins within governing policy. Otherwise Full risk/scope triggers override Quick defaults:
 - **Quick:** isolated 1-2 files, diagnosis only, or supplied reproduction; bounded primary-path investigation and compact report.
 - **Full:** cross-component, no reproduction, CI/prod/user-visible impact, or possible fix; trace implicated component boundaries and relevant runtime/configuration context. If uncertain, choose Full.
-If vague, ask about: goal, symptom/error message, area involved, and what was already tried with its outcome; prior attempts enter D1 as evidence to trace, not as eliminated hypotheses.
+
+**Vague report:** A symptom is enough to start. First search the project for the area involved and an existing reproduction, such as a failing test, command, or log. Then ask only for what the project cannot show, including what was already tried with its outcome. Ask alongside the first findings and keep investigating; prior attempts enter D1 as evidence to trace, not as eliminated hypotheses.
 
 **Both diagnosis depths:** D1 + applicable D1.5 + D2; read primary file, test 2 hypothesis categories, attempt reproduction or state gap. Before D2, run D1.5 or state `reproduction already minimal`, `reduction not applicable`, or `unsafe to reduce` with literal input/command and reason. Quick never enters D3 or D4 directly.
 
@@ -56,13 +57,13 @@ For Diagnose mode, read `references/diagnostic-techniques.md` only for ranking-m
 
 **UI-visible bugs:** Use the browser playbook to observe the symptom before forming hypotheses. Browser output is OBSERVED. Interpretations remain INFERRED until mapped to `file + semantic anchor`.
 
-After reading the primary file (the first relevant file at the entry or failure boundary, not a file named by chance), declare a scope snapshot: symptom boundary (what is failing), affected components (files/modules/services involved), read estimate, and decision-relevant source/runtime/configuration state as the baseline. Drift is material when it touches an affected component or the reproduction; record it without persisting secrets or raw sensitive values.
+After reading the primary file (the first relevant file at the entry or failure boundary, not a file named by chance), declare a scope snapshot: symptom boundary (what is failing), affected components (files/modules/services involved), and decision-relevant source/runtime/configuration state as the baseline. Drift is material when it touches an affected component or the reproduction; record it without persisting secrets or raw sensitive values.
 
 Write 2-3 hypotheses spanning at least 2 of: Data, Logic, Timing, Environment, Configuration. If the bug involves loops, indices, or pagination, include a boundary/counting hypothesis.
 
 **Hypothesis ranking:** Before expensive tracing, reduction, or experiments, rank the hypotheses by likelihood and cost; re-rank whenever evidence changes.
 
-Test cheap-and-likely first; skip expensive-and-unlikely until cheap options are eliminated. When survivors remain, run the cheapest authorized distinguishing check, or cite deterministic proof that entails the symptom; one intervention per hypothesis is never required.
+Test likely hypotheses with cheap checks first. Defer expensive checks of unlikely hypotheses until cheap options are eliminated. When survivors remain, run the cheapest authorized distinguishing check, or cite deterministic proof that entails the symptom. One intervention per hypothesis is never required.
 
 After tracing, mark each: CONFIRMED / ADJUSTED / ELIMINATED / UNRESOLVED with `file + semantic anchor` evidence.
 
@@ -130,14 +131,14 @@ For a regression test added with the fix, follow `.goat-flow/skill-docs/skill-qu
 Every diagnose-mode report ends with this section.
 
 - **Files read:** count
-- **Hypotheses assessed:** count (CONFIRMED + ADJUSTED + ELIMINATED + UNRESOLVED); UNRESOLVED means insufficient distinguishing evidence, including untested hypotheses and tested but inconclusive hypotheses
+- **Hypotheses assessed:** count, split as CONFIRMED / ADJUSTED / ELIMINATED / UNRESOLVED; UNRESOLVED means insufficient distinguishing evidence, including untested hypotheses and tested but inconclusive hypotheses
 - **Checks executed:** count of hypothesis checks actually performed (reads, runs, or experiments), never inferred from the hypothesis total
 - **Categories covered:** which of Data/Logic/Timing/Environment/Configuration were assessed
 - **Reproduction attempted:** yes / no / partial
-- **Evidence states:** OBSERVED (literal result) / INFERRED (reasoned link) / UNVERIFIED (not executed) / HUMAN-PENDING: each human-owned check with its owner or role
+- **Evidence states:** count of OBSERVED (literal result) / INFERRED (reasoned link) / UNVERIFIED (not executed) / HUMAN-PENDING: each human-owned check with its owner or role
 - **Proof class:** `RUNTIME | CONTRACT-GREP | STATIC | NOT-REPRODUCED` (per `skill-preamble.md` Proof Classification)
-- **Diagnostic mutations:** none / approved and tracked / cleanup incomplete
-- **Footgun retrieval:** hit (cite entry) / miss
+- **Diagnostic mutations:** none / approved and tracked / cleanup incomplete; always written, including `none`
+- **Footgun retrieval:** hit (cite entry) / miss / index-stale
 - **What I Didn't Check:** files, paths, or components deliberately skipped with one-line reason each
 
 ## Investigate Mode
@@ -157,17 +158,16 @@ For each file log: role, connections, evidence tag (OBSERVED / INFERRED).
 
 ### I3 - Report
 
-Required: **What I Didn't Read** (skipped files + reasons), **Current vs Expected State**, **Evidence tags** (OBSERVED/INFERRED).
-Read `references/diagnostic-techniques.md` → Investigate Report for the layout.
+Required: **What I Didn't Read** (skipped files + reasons), **Evidence tags** (OBSERVED/INFERRED). Add **Current vs Expected State** only when the user, docs, or tests set an expectation. Use the Investigate layout under Output Format.
 
 **BLOCKING GATE:** Present report, pause. Human decides: go deeper, switch to diagnose, or close.
 
 ## Constraints
 
-- Diagnose mode MUST write hypotheses AFTER initial read of the primary file
-- Diagnose mode MUST include at least 2 hypothesis categories
-- MUST verify fix doesn't violate architecture constraints
-- Diagnose mode MUST run D1.5 reduction before D2 or evidence a minimal, not-applicable, or unsafe disposition
+- In Diagnose mode, write hypotheses after the initial read of the primary file
+- In Diagnose mode, include at least 2 hypothesis categories
+- Verify the fix doesn't violate architecture constraints
+- In Diagnose mode, run D1.5 reduction before D2 or evidence a minimal, not-applicable, or unsafe disposition
 - MUST NOT run `git bisect` in reporting-only or no-write mode, or without explicit approval, a clean worktree, validated refs and predicate, and a reset plan
 
 ## Output Format
@@ -176,7 +176,7 @@ Use the applicable block.
 
 ### Diagnose mode (through the current gate)
 
-Keep Quick output compact. Omit D3, D4, UI, and diagnostic-mutation fields when they are not applicable.
+Keep Quick output compact. Omit D3, D4, and UI sections when they are not applicable.
 
 ```markdown
 ## TL;DR       <!-- root cause + confidence -->
@@ -187,19 +187,24 @@ Keep Quick output compact. Omit D3, D4, UI, and diagnostic-mutation fields when 
 ## Fix Plan    <!-- only if human approved D3 -->
 ## Verification  <!-- after D4 -->
 ## UI Evidence  <!-- if captured -->
-## Debug Integrity
-- Files read: [N]
-- Hypotheses assessed: [N] (CONFIRMED: [n] / ADJUSTED: [n] / ELIMINATED: [n] / UNRESOLVED: [n])
-- Checks executed: [N]
-- Categories covered: [list]
-- Reproduction attempted: [yes/no/partial]
-- Evidence states: OBSERVED=[n] / INFERRED=[n] / UNVERIFIED=[n] / HUMAN-PENDING=[n]: [check - owner]
-- Proof class: [RUNTIME/CONTRACT-GREP/STATIC/NOT-REPRODUCED]
-- Diagnostic mutations: [none/approved and tracked/cleanup incomplete]
-- Footgun retrieval: [hit/miss]
-- What I Didn't Check: [files/paths skipped + reason]
+## Debug Integrity  <!-- every field listed under Debug Integrity above, one line each -->
 ```
 
 ### Investigate mode (I1–I3)
 
-Use the I3 reference layout; diagnosis-only fields do not apply.
+Diagnosis-only fields do not apply.
+
+```markdown
+## TL;DR  <!-- purpose + top signal -->
+## Scope
+- **In scope:** [files / dirs]
+- **Out of scope:** [what was deliberately skipped]
+- **Read estimate vs actual:** [N planned / M actually read]
+## Reading  <!-- one row per file read -->
+| File | Role | Connections | Evidence |
+| --- | --- | --- | --- |
+| `file + semantic anchor` | [role] | [what calls / is called by this] | OBSERVED/INFERRED |
+## Current vs Expected State  <!-- only when an expectation exists -->
+## What I Didn't Read  <!-- skipped files + reasons -->
+## Open Questions
+```
