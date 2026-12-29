@@ -3,7 +3,7 @@ goat-flow-reference-version: "1.22.0"
 ---
 # Page Capture Reference
 
-Use this when a task requires visiting a list of pages in a real browser, capturing a screenshot of each, and emitting a markdown record per page. Typical triggers: documenting new pages after a feature ships, capturing a UI baseline before a release, recording before/after evidence across multiple pages, or producing an audit-style page snapshot.
+Use this when a task requires visiting a list of pages in a real browser, capturing a screenshot of each, and emitting a markdown record per page. Typical triggers: new pages, a UI baseline before a release, before/after evidence, or an audit snapshot.
 
 For one quick look at a single page, use `browser-use.md` instead if the `browser-use` CLI is installed. Without it, use the commands under [A Few Pages Without a Script](#a-few-pages-without-a-script-tier-23). A quick look needs no record or index.
 
@@ -25,7 +25,7 @@ node -p "require.resolve('playwright')" 2>/dev/null || node -p "require.resolve(
 
 If neither package resolves, continue to Tier 3. Avoid package runners such as `npx` and `pnpm dlx` for discovery because they can fetch missing packages.
 
-For JS/TS projects, prefer this tier over the Python wrapper - project-local Playwright may carry storage-state conventions, browser version pins, or test fixtures that the generic Python path won't have. The agent writes a Node.js capture script and executes it.
+For JS/TS projects, prefer this tier over the Python wrapper: the project's Playwright may carry login state, browser version pins or fixtures. Write a Node.js capture script and run it.
 
 **Tier 3 - Python Playwright** (good: works for any coding agent that can run shell commands)
 
@@ -62,10 +62,6 @@ See "Fallback When No Playwright Path Is Available" at the bottom.
 
 **If all automated tiers fail,** state which checks were run and their output. Do not silently fall back to a less capable tool.
 
-## Intent
-
-The output is one markdown record per page with a screenshot that exists on disk, how the page load was checked, a count of console errors, and an index that shows any page that failed.
-
 ## Boundary
 
 | Job | Tool | Reference |
@@ -75,7 +71,7 @@ The output is one markdown record per page with a screenshot that exists on disk
 | Test-suite-driven evidence (assertion -> screenshot -> record on fail) | Playwright Test + custom reporter | not in goat-flow; see Playwright reporter docs |
 | Crawl/discover pages an agent hasn't seen | `browser-use` with agent loop | `browser-use.md` |
 
-If the task fits row 1 or row 4 and the `browser-use` CLI is installed, stop and load `browser-use.md` instead. If the task fits row 3, document it as a project-level test-runner concern, not a goat-flow workflow.
+For rows 1 and 4, use `browser-use.md` when the `browser-use` CLI is installed. Row 3 belongs to the project's own test runner.
 
 ## A Few Pages Without a Script (Tier 2/3)
 
@@ -138,15 +134,13 @@ Keep what you learn about driving this project's app in the project's own playbo
 - Link it from the project's instruction file, so every agent finds it.
 - If an older copy sits in `.goat-flow/learning-loop/patterns/`, move it here. The learning-loop index cannot list a how-to file.
 
-Dated incidents and recurring traps still belong in the learning loop. The project playbook usually covers:
+Dated incidents and recurring traps still belong in the learning loop, in the formats `.goat-flow/skill-docs/skill-conventions.md` gives. The project playbook usually covers:
 
 - Auth flow specifics - login URL, 2FA, storage state path
 - Framework gotchas - debug toolbars to hide, JS init waits, dropdown libraries that bypass native events, editor models that hide their value
 - Selector conventions - data attributes, class patterns, ID conventions
 - Viewport conventions if the project tests at non-default sizes
 - Pages or routes to exclude - admin, destructive, slow, flaky
-
-Before capturing, read that playbook if it exists and run the INDEX-first learning-loop search from `skill-preamble.md` for the target area.
 
 ## Capture Workflow
 
@@ -157,19 +151,18 @@ Confirm before proceeding. Ask only what's missing.
 1. **Page list** - explicit URLs, manifest path, or a diff to derive from
 2. **Auth** - required? If yes: storage state path, login flow, or none
 3. **Viewport** - default `1280x800` desktop unless stated; `390x844` for mobile checks
-4. **Output dir** - keep records and the index in `<output_dir>`, normally `.goat-flow/logs/sessions/<date>-<label>/` (gitignored, local-only). Use `<output_dir>/screenshots/` as `<screenshot_dir>`. When goat-qa names a plan, use the Screenshot Evidence path under the plan's gitignored `evidence/` folder. **NEVER write captures to the project root, `captures/`, or any tracked directory.** Page captures are session artifacts, not committed project files
-5. **Project reference** - read `.goat-flow/skill-docs/playbooks/<project>-playwright.md` if it exists, then run the INDEX-first search above
+4. **Output dir** - keep records and the index in `<output_dir>`, normally `.goat-flow/logs/sessions/<date>-<label>/` (gitignored, local-only). Use `<output_dir>/screenshots/` as `<screenshot_dir>`. When goat-qa runs the capture, use the gitignored `evidence/` folder its Screenshot Evidence rules name. **NEVER write captures to the project root, `captures/`, or any tracked directory.** Page captures are session artifacts, not committed project files
+5. **Project reference** - read `.goat-flow/skill-docs/playbooks/<project>-playwright.md` if it exists, then run the INDEX-first learning-loop search from `skill-preamble.md` for the target area
 6. **Playwright tier** - run the availability check; record which tier will be used
 
-If any answer is unclear, ask. Do not guess URLs or auth flow.
+If any answer is unclear, ask. Never guess URLs or auth flow.
 
 ### Step 1 - Pre-flight
 
-- Set viewport once. Consistency across captures matters; do not resize per page.
+- Keep the viewport, login and browser version the same for every page in one run.
 - If auth is required:
   - Storage state path -> load it before navigating (see per-tier instructions above)
   - Login flow -> run it once at the start and reuse its storage state for the rest of the run. That file holds live login cookies, so keep it in a private temporary folder outside the repository and delete it when you finish
-  - Never paste credentials, tokens, or session IDs into MD output
 
 ### Step 2 - Per-Page Loop
 
@@ -182,11 +175,11 @@ For each URL:
   - Network idle polling (fallback)
   - Fixed time delay (last resort; mark capture's load as INFERRED)
 3. **Apply project reference fixes** - hide debug toolbars, dismiss banners, wait for app-specific JS init, anything documented in the project reference
-4. **Screenshot** - capture the full page to a fresh private temporary path. Playwright MCP refuses a path outside the project, so leave the filename out and use the file it saves in `.playwright-mcp/`. When you finish, delete the files this run added there, and the folder if it is then empty. Review the pixels before saving to `<screenshot_dir>/<slug>.png` or the goat-qa plan destination. Derive a safe slug from the route shape, omitting identifiers, query values and fragments. Use numeric suffixes for collisions. After recording a load failure, try one capture. If capture or safe retention is impossible, record `screenshot: not captured (<reason>)`.
+4. **Screenshot** - capture the full page to a fresh private temporary path. Playwright MCP refuses a path outside the project, so leave the filename out and use the file it saves in `.playwright-mcp/`. When you finish, delete the files this run added there, and the folder if it is then empty. Review the pixels before saving to `<screenshot_dir>/<slug>.png` or the goat-qa destination. Derive a safe slug from the route shape, omitting identifiers, query values and fragments. For a collision, append `-2`, then `-3`; never overwrite. After recording a load failure, try one capture. If capture or safe retention is impossible, record `screenshot: not captured (<reason>)`.
 5. **Capture metadata** - sanitised URL and title, viewport, UTC ISO 8601 timestamp and console error count. Record `not captured (<tier>)` or `incomplete (<reason>)` for missing or partial counts.
 6. **Write MD record** to `<output_dir>/<slug>.md` using the output format below
 
-Timeouts and HTTP 4xx/5xx fail the page. Console errors remain counted evidence unless the project reference defines a project-defined failure predicate for a specific class or source. Record every failure and continue; successful records require a screenshot, while failed records may explicitly say `screenshot: not captured`.
+Timeouts and HTTP 4xx/5xx fail the page. Console errors remain counted evidence unless the project reference defines a project-defined failure predicate for a specific class or source. Record every failure and continue, never dropping a page silently; successful records require a screenshot, while failed records may explicitly say `screenshot: not captured`.
 
 ### Step 3 - Index
 
@@ -221,7 +214,7 @@ After the per-page loop and index step, verify before claiming the run complete:
 - Index file exists and lists every record
 - No credentials, tokens, or PII appear in any MD file (grep the output dir before closing)
 
-State the count: "Captured N/M pages successfully. Index at `<path>`." If any verification step fails, state which and stop. This is the Proof Gate from `skill-preamble.md` applied to the capture run - every claim ("captured", "succeeded") must be substantiated by a file on disk in this session, not by a tool call return value.
+State the count: "Captured N/M pages successfully. Index at `<path>`." If any verification step fails, state which and stop. Count files on disk, not what a tool call returned.
 
 ## Diff-Driven Mode
 
@@ -232,7 +225,7 @@ When the task is "capture pages affected by these changes," map diff to pages vi
 - Intersect changed source paths with manifest entries
 - Capture matching routes; report unmatched changed paths so the manifest can be updated
 
-Heuristic mode (infer routes from changed file paths without a manifest) is possible but lower confidence. Mark such captures' page selection as INFERRED until a human confirms route coverage.
+Without a manifest, you can infer routes from changed file paths. Mark that page selection INFERRED until a human confirms route coverage.
 
 ## Output Format
 
@@ -259,21 +252,35 @@ One MD file per page:
 <only present when status: failed. Include the reason (timeout, HTTP 4xx/5xx, or a project-defined console predicate) and the wait condition that did not resolve. No stack traces or full error bodies.>
 ```
 
+## Numbered Callouts for goat-qa
+
+goat-qa uses this for an approved scenario that failed, and for a passing one whose screenshot the tester asked for. Other captures stay as they are.
+
+1. After any scrolling and just before the screenshot, note `bounding_box()` for one to five visible regions. For a missing control, use the container where it belongs. In a recorded run, return the boxes from `exercise(page)`.
+2. Review the screenshot. A callout never hides private data, so an unsafe screenshot stops here.
+3. Describe the row in a private JSON file, in the format at the top of the script. Keep each note to one short sentence, and leave out site addresses, account names, file paths and times.
+4. Set `BROWSER_USE_PYTHON` to the Python that passed the Tier 3 probe. Run this from the project root with three private absolute paths:
+
+```bash
+"$BROWSER_USE_PYTHON" -E .goat-flow/skill-docs/playbooks/manual-test-screenshot.py --input "$STILL" --spec "$SPEC" --output "$CANDIDATE"
+```
+
+5. Open the whole new image and check it against the report, starting with any region listed in `covered_regions`. If a mark hides evidence, draw it again with other regions. Move it to goat-qa's destination, named with its own pixel size, and delete the private files. Keep the printed sizes in `meta.json`.
+
+If it prints `No image was written`, correct the input it names. If you cannot, keep the reviewed screenshot, put the notes in the report and say why the callouts are missing. Never open the page again, repeat the test action or install anything for this image.
+
 ## Discipline
 
-- **Output location:** follow Step 0 item 4. When a goat-qa run saves screenshots under a plan's `evidence/` folder, the session records and index link to them.
-- **Artifact routing:** build each narrative MD record and index in memory, then send it through the version-compatible redactor from `.goat-flow/skill-docs/skill-preamble.md`; only the redactor destination becomes durable. Keep raw console/network machine diagnostics in a fresh bounded temporary file only long enough to extract sanitized fields. Screenshots are binary evidence: review them for sensitive content before moving them from a temporary path; do not claim a prose redactor reviewed pixels.
+- **Output location:** follow Step 0 item 4. When a goat-qa run saves screenshots under an `evidence/` folder, the session records and index link to them.
+- **Artifact routing:** build each narrative MD record and index in memory, then send it through the version-compatible redactor from `.goat-flow/skill-docs/skill-preamble.md`; only the redactor destination becomes durable. Keep raw console/network machine diagnostics in a fresh bounded temporary file only long enough to extract sanitized fields. Review screenshots for personal data, account data and internal IDs before moving them from a temporary path; no prose redactor reviews pixels.
 - Screenshot evidence is OBSERVED. Any post-capture interpretation in the Notes section is INFERRED unless mapped to a `file + semantic anchor` or repeatable reproduction.
-- Record every failure. Never drop a page silently.
 - Read-only navigation. Do not click buttons that mutate state, submit forms, or follow destructive links unless the task explicitly requires it (e.g. capturing a confirmation page after submission).
-- Keep the viewport, login and browser version the same for every page in one run.
 
 ## Security Cautions
 
 - Never paste cookies, tokens, auth headers, session IDs, or credential-bearing URLs into MD output or screenshots' surrounding text
 - Console output may contain stack traces with secrets - record error counts and sanitised class names, never raw bodies
 - Network requests may contain auth headers - when summarising, give method, route shape, status; never headers or bodies
-- Screenshots may render sensitive content (PII, account data, internal IDs) - save to a temporary path until reviewed; only move to a shared location after review
 - For healthcare or regulated contexts, use synthetic accounts; never capture pages logged in as a real user
 
 ## Fallback When No Playwright Path Is Available
@@ -284,15 +291,7 @@ If neither Playwright nor tier 4 is available, ask for a reviewed screenshot, sa
 
 - **Playwright works in one shell but capture fails in another** - repeat the Tier 2 probe from the capture script's directory or launch the script with the exact Python path that passed the Tier 3 probe.
 - **Page seems loaded but screenshot is blank** - JS init not complete. Wait for a known late-rendered element from the project reference, or wait for a network idle window
-- **Screenshot crops the modal or content** - viewport too short. Resize to `1280x800` or larger and re-capture; document the size used
+- **Screenshot crops the modal or content** - viewport too short. If a check or the request set the size, keep it and scroll the content into view. Otherwise resize to `1280x800` or larger. Re-capture and document the size used
 - **Auth state not persisting between pages** - storage state file path wrong, or login session has IP/UA binding. Recapture storage state at run start
 - **Console errors on every page** - likely third-party (analytics, tracking). Filter by source URL before deciding the page failed; document filter in the project reference
-- **Same slug for two URLs** - append `-2`, `-3` deterministically. Do not silently overwrite
 - **Diff-driven mode captures wrong pages** - manifest is stale. Surface the unmatched changed paths and ask the user to update the manifest before relying on the run
-
-## Related References
-
-- `.goat-flow/skill-docs/playbooks/browser-use.md` - single-observation probe; load this instead when the task is mid-skill spot-check
-- `.goat-flow/skill-docs/skill-preamble.md` - Proof Gate, OBSERVED/INFERRED tagging, evidence discipline that all goat-flow output inherits
-- `.goat-flow/skill-docs/skill-conventions.md` - footgun and lesson entry shapes for project-level traps that recur with evidence
-- `.goat-flow/skill-docs/playbooks/<project>-playwright.md` - the project's own notes on login, selectors and framework quirks, if the project has them.
