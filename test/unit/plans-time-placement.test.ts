@@ -209,6 +209,11 @@ describe("plans time: existing receipt", () => {
       `\n| ${damagedCells.replace("proof", "prrof")} |\n`,
       /Timing Receipt is invalid: .*segment 2 is not parseable/u,
     ],
+    [
+      "the owner's own id and a mistyped category and start time below a blank line",
+      `\n| ${damagedCells.replace("M01-S02", "import-2").replace("proof", "prrof").replace("T", " ")} |\n`,
+      /Timing Receipt is invalid: .*segment 2 is not parseable/u,
+    ],
   ] as const) {
     it(`refuses a row with ${name} without changing the file`, () => {
       const body = `${header}${sections}\n${pausedReceipt()}${row}`;
@@ -349,6 +354,47 @@ describe("plans time: existing receipt", () => {
         const saved = readFileSync(milestonePath, "utf-8");
         assert.equal(saved.match(/Receipt state:/gu)?.length, 1, saved);
         assert.doesNotMatch(saved, /active$/mu);
+      });
+    });
+  }
+
+  // Losing the comment deletes the owner's note, and losing only its opening mark shows a note they had hidden.
+  for (const [name, field, comment] of [
+    ["the receipt state", /^\*\*Receipt state:.*$/mu, "<!-- Ask Priya. -->"],
+    [
+      "the receipt state over several lines",
+      /^\*\*Receipt state:.*$/mu,
+      "<!--\nAsk Priya.\n-->",
+    ],
+    ["an Actual line", /^Actual:.*$/mu, "<!--\nAsk Priya.\n-->"],
+    [
+      "an Actual on the estimate line",
+      /^Effort estimate:.*$/mu,
+      "| Actual: _ <!-- Ask Priya. -->",
+    ],
+  ] as const) {
+    it(`keeps a comment beside ${name} hidden and in place`, () => {
+      const actual = name === "an Actual line" ? "Actual: _\n" : "";
+      const body = `${header}${actual}${sections}\n${pausedReceipt()}`.replace(
+        field,
+        `$& ${comment}`,
+      );
+      withMilestone(body, (milestonePath) => {
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "start", category: "proof" },
+          200,
+        );
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "stop", finalize: true },
+          260,
+        );
+        const saved = readFileSync(milestonePath, "utf-8");
+        assert.equal(saved.match(/Ask Priya\./gu)?.length, 1, saved);
+        assert.doesNotMatch(maskNonRenderedMarkdown(saved), /Priya|-->/u);
+        const record = parseMilestoneMarkdown(saved, "M01-placement.md");
+        assert.equal(record.effort?.actual?.state, "measured", saved);
       });
     });
   }

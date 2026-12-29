@@ -84,6 +84,8 @@ const OWNER_INLINE_RETROSPECTIVE_PATTERN =
 
 /** Any Actual in that older inline position. */
 const INLINE_ACTUAL_PATTERN = /\|\s*\*{0,2}Actual:/iu;
+/** Each HTML comment on one line; a comment that closes on a later line matches from its opener. */
+const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/gu;
 
 export {
   allocateTimingMinutes,
@@ -411,6 +413,8 @@ function replaceReceiptLines(
     // Later lines of a block that is already replaced are dropped, because the new block covers them.
     if (pending[block].length > 0) kept.push(pending[block]);
     pending[block] = "";
+    // A comment beside a field is the owner's, so it moves to its own line below the new fields.
+    if (kind === "field") kept.push(...(line.match(HTML_COMMENT) ?? []));
   }
   return kept.join("\n");
 }
@@ -428,9 +432,9 @@ function writeActualField(content: string, actualLine: string): string {
     throw new CLIError("Milestone contains multiple Actual fields.", 2);
   }
   const existing = matches[0];
-  // The milestone already shows an Actual line, so it is replaced where it stands.
+  // The milestone already shows an Actual line, so its visible text is replaced where it stands and a comment after it stays.
   if (existing?.index !== undefined) {
-    return `${content.slice(0, existing.index)}${actualLine}${content.slice(existing.index + existing[0].length)}`;
+    return `${content.slice(0, existing.index)}${actualLine}${content.slice(existing.index + existing[0].trimEnd().length)}`;
   }
   const effort = masked.match(
     /^(?:\*\*Effort estimate:\*\*|Effort estimate:).*$/imu,
@@ -443,7 +447,7 @@ function writeActualField(content: string, actualLine: string): string {
   // Older milestones keep Actual after `|` on the estimate line; a second Actual below it would fail the plan check.
   const inlineActual = effort[0].search(INLINE_ACTUAL_PATTERN);
   if (inlineActual >= 0) {
-    return `${content.slice(0, effort.index + inlineActual)}| ${actualLine}${content.slice(insertion)}`;
+    return `${content.slice(0, effort.index + inlineActual)}| ${actualLine}${content.slice(effort.index + effort[0].trimEnd().length)}`;
   }
   return `${content.slice(0, insertion)}\n${actualLine}${content.slice(insertion)}`;
 }

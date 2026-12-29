@@ -77,9 +77,12 @@ const ALLOCATED_MINUTES_PATTERN =
 const RECEIPT_ROW = /^\s*\|.*\|\s*$/u;
 /** The timing table's header, even when a hand edit removed its first pipe. */
 const TIMING_TABLE_HEADER = /^\s*\|?\s*Segment\s*\|\s*Category\b/iu;
-/** A timing row on its own, known by its start time or by the CLI's id and category, so one mistyped cell cannot hide it. */
+/**
+ * A timing row on its own, known by any one of three signs, so a few mistyped cells cannot hide it:
+ * the CLI's id and category, a start time in the third cell, or any cell that pairs a date with its epoch.
+ */
 const TIMING_ROW =
-  /^\s*\|?\s*(?:M\d*-S\d+\s*\|\s*(?:product|proof|other)\s*\||[^|]+\|[^|]*\|\s*\d{4}-\d{2}-\d{2}T)/iu;
+  /^\s*\|?\s*(?:M\d*-S\d+\s*\|\s*(?:product|proof|other)\s*\||[^|]+\|[^|]*\|\s*\d{4}-\d{2}-\d{2}T|.*\|\s*\d{4}-\d{2}-\d{2}[^|]*\/\s*\d+\s*\|)/iu;
 /** A line that starts like a table row, or ends like one after enough pipes for six cells. */
 const ROW_EDGE = /^\s*\||(?:\|[^|]*){5}\|\s*$/u;
 /** The dashes under a table's header, which Markdown needs before it shows a table. */

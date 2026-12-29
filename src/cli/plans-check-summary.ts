@@ -37,13 +37,7 @@ import {
 } from "./plans-check-structure.js";
 import { DEFAULT_FORECAST_BAND_QUANTILES } from "./config/config-vocabulary.js";
 import type { ForecastBandQuantiles } from "./config/types.js";
-import { UNSAFE_SINGLE_LINE_CHARACTER } from "./terminal-safe-text.js";
-
-/** Characters in a milestone's text that could recolour, split or reorder the report line it is printed on. */
-const UNSAFE_REPORT_CHARACTERS = new RegExp(
-  UNSAFE_SINGLE_LINE_CHARACTER.source,
-  "gu",
-);
+import { blankUnsafeCharacters } from "./terminal-safe-text.js";
 
 /** Plan-level effort-mix target percentages from goat-plan's estimation guidance. */
 const MIX_TARGET: PlanEffortSplit = { product: 70, proof: 20, other: 10 };
@@ -90,7 +84,7 @@ function renderSplit(split: PlanEffortSplit): string {
  * @returns the text with each unsafe character as a space; empty when nothing readable remains
  */
 function renderExplanation(explanation: string): string {
-  return explanation.replace(UNSAFE_REPORT_CHARACTERS, " ").trim();
+  return blankUnsafeCharacters(explanation).trim();
 }
 
 /** Keep the owner's explanation next to the comparison, including missed work or idle spans. */

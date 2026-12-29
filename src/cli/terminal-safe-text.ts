@@ -12,7 +12,7 @@ export const UNSAFE_SINGLE_LINE_CHARACTER =
 
 const UNSAFE_CHARACTERS = new RegExp(UNSAFE_SINGLE_LINE_CHARACTER.source, "gu");
 
-/** Replace each unsafe character with a space, for lines the reader copies back into a file, where a spelled-out code would be pasted too. */
+/** Replace each unsafe character with a space, for report lines and for lines the reader copies back into a file, where a spelled-out code would be noise. */
 export function blankUnsafeCharacters(text: string): string {
   return text.replace(UNSAFE_CHARACTERS, " ");
 }
