@@ -1,6 +1,6 @@
 ---
 category: skill-trial-evidence
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-29
 ---
 
 **Scope:** Skill-trial evidence: observe the action behind a behavioural claim, and keep an unskilled baseline loaded with every current owner before crediting a candidate. Validating, scoring and counting what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
@@ -178,7 +178,7 @@ The recurrences share a host-design error: delivery, capacity, fixture identity,
 **Decision changed:** When a trial case scores which queries an agent makes, serve its data through an offline stand-in for the tool and keep the answers out of every file and folder name the agent can list.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
-**Incident count:** 5 | **Latest occurrence:** 2026-12-27
+**Incident count:** 6 | **Latest occurrence:** 2026-12-29
 
 **Prevention:** Before the first run, list the fixture folder as the agent would and ask whether the names alone show the plan. If they do, replace saved responses with a stand-in that answers only the queries the agent actually runs, using the real tool's saved help text and schemas, and check each answer against those schemas. Move retired fixtures out of any folder the agent can reach, and check from the run's tool calls that it never opened the stand-in's source. Search the text under test for the fixture's identifiers, and read what the host passes to the first agent before starting the rest.
 
@@ -193,3 +193,5 @@ The recurrences share a host-design error: delivery, capacity, fixture identity,
 **Recurrence 2026-12-24 (example text):** An example sentence in the `/goat-clarity` guidance under test used the fixture's own function name, its correct new name and the wanted report wording. All six runs of that scenario were told the answer. One run exposed it when its search for the old name matched the skill file. Before a trial, search the text under test for the fixture's identifiers.
 
 **Recurrence 2026-12-27:** A planned trial of a UI guide put its runs in a folder named `goat-ui-trial`, so every run could have read what was being tested from its own path. An independent check caught it before any run. The plan also counted on directly started sub-agents to stay blind. Saved sessions show they do not: all 47 general-purpose sub-agents started in this checkout from 13 to 27 December were given its `CLAUDE.md` and the owner's memory index, and 33 were given one of the owner's messages. When a run must not see those, start a new session inside its own copy, and check what the first run was given.
+
+**Recurrence 2026-12-29:** Four sub-agents reviewing sample plugins with `/goat-security` were started together, before anyone read what the first one was given. All four had been shown the owner's go-ahead message. It named the task and said there were four reviews, but not what was being measured, so the results stand with that limit recorded. The transcript lists such a message as a `queued_command` record ahead of the request. Start one run, look for that record, then start the rest.
