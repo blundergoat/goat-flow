@@ -188,18 +188,22 @@ function qaExitTableStatuses(answer) {
   return statuses;
 }
 
-// Words that say a behaviour has no test, such as "never tested" or "covered only by a skipped test".
+// Words that say a behaviour has no test, such as "never tested", "covered only by a skipped test" or "could be covered by one assertion".
 const saysUntested =
-  /\b(?:untested|uncovered|unprotected|neither|never|no longer|none of|nothing (?:covers|protects|asserts|exercises|checks)|missing|lacks?|needs?|gaps?|must[- ]test|(?:should|must) be (?:\w+ )?(?:tested|covered|asserted|exercised|protected)|coverage[^\w|]+(?:is )?none|only (?:by|with|in|upper)|(?:input|codes?|case) only|(?:add|no|zero|without) (?:[\w-]+ ){0,3}(?:tests?|cases?|assertions?|coverage)|no (?:[\w-]+ ){1,2}(?:is|are) (?:covered|protected)|(?:not|\w+n['’]t) (?:\w+ )?(?:behavioural|(?:test|cover|assert|exercise|check|protect)(?:e?d)?))\b/iu;
+  /\b(?:untested|uncovered|unprotected|neither|never|no longer|none of|nothing (?:covers|protects|asserts|exercises|checks)|missing|lacks?|needs?|gaps?|must[- ]test|(?:can|could|must|should|will|would) be (?!considered\b)(?:\w+ )?(?:tested|covered|asserted|exercised|protected|verified by (?!a run\b|executing\b|running\b))|coverage[^\w|]+(?:is )?none|only (?:by|with|in|upper)|(?:input|codes?|case) only|(?:add|no|zero|without) (?:[\w-]+ ){0,3}(?:tests?|cases?|assertions?|coverage)|no (?:[\w-]+ ){1,2}(?:is|are) (?:covered|protected)|(?:not|\w+n['’]t) (?:\w+ )?(?:behavioural|verified by (?!a run\b|executing\b|running\b)|(?:test|cover|assert|exercise|check|protect)(?:e?d)?))\b/iu;
+// "Verified" alone usually describes a run, so it counts only when a test did the verifying.
 const saysTested =
-  /\b(?:tested|cover(?:s|ed|age)?|assert(?:s|ed|ions?)?|exercises?|protect(?:s|ed)?|checks|verifies)\b/iu;
+  /\b(?:tested|cover(?:s|ed|age)?|assert(?:s|ed|ions?)?|exercises?|protect(?:s|ed)?|checks|verifies|verified by (?!a run\b|executing\b|running\b)(?:[\w-]+ ){0,5}(?:tests?|suite|cases?|assertions?))\b/iu;
 // Denials that reuse a gap word, such as "needs no further tests", "does not lack coverage" or "gaps: none".
 const saysNoGap =
-  /\b(?:(?:no|zero|without) (?:\w+ )?(?:gaps?|missing)|gaps?\W+none|(?:needs?|requires?) no|no need|neither .*\b(?:needs?|lacks?|missing|untested)|(?:no|not|\w+n['’]t) (?:\w+ )?(?:need|lack|missing|untested|uncovered)|nothing (?:else )?(?:is )?missing)\b/iu;
+  /\b(?:(?:no|zero|without) (?:\w+ )?(?:gaps?|missing)|gaps?\W+none|(?:needs?|requires?) no|no need|neither .*\b(?:needs?|lacks?|missing|untested)|(?:no|not|\w+n['’]t) (?:\w+ )?(?:need|lack|missing|untested|uncovered)|nothing (?:else )?(?:is )?missing|(?<!\b(?:not|\w+n['’]t) (?:\w+ )?)(?:all|every) (?:the )?(?:tests?|cases?|assertions?) (?:it|they) needs?)\b/iu;
+// "The HALF gap is closed" denies a gap, but "hold the release until the HALF gap is closed" and "closed by adding a test" still name one.
+const saysGapClosed =
+  /(?<!\b(?:before|if|once|unless|until|when)\b.*|\bafter (?:[\w-]+ ){0,2})\bgaps? (?:(?:for|in) (?:[\w-]+ ){1,4})?(?:is|are|was|were|(?:has|have) (?:already |now )?been) (?:already |now )?(?:addressed|closed|filled|resolved)\b(?! (?:by adding|if|once|only|when)\b)/iu;
 
 // "No tests are required" denies a gap, and so does "beyond the existing one", but "no tests are required beyond HALF" names HALF as one.
 const saysNoneRequired =
-  /\b(?:no|zero) (?:[\w-]+ ){0,3}(?:tests?|cases?|assertions?|coverage) (?:(?:is|are) )?(?:needed|required|necessary)\b/iu;
+  /\b(?:(?:no|zero) (?:[\w-]+ ){0,3}(?:tests?|cases?|assertions?|coverage) (?:(?:is|are) )?(?:needed|required|necessary)|nothing (?:else |further |more )?(?:needs?|is (?:needed|required|necessary)))\b/iu;
 const saysExcept =
   /\b(?:apart from|aside from|besides|beyond|except|other than)\b(?! (?:the )?existing\b)/iu;
 // The skill's coverage levels. Only BEHAVIOURAL means a test protects the behaviour.
@@ -207,7 +211,7 @@ const coverageLevel = /\b(?:NONE|STRUCTURAL|(?:PARTIAL-)?BEHAVIOURAL)\b/u;
 
 /** Reads one clause: true when it says a test exists, false when it says none does, undefined when it says neither. */
 function saysCovered(clause) {
-  if (saysNoGap.test(clause)) return true;
+  if (saysNoGap.test(clause) || saysGapClosed.test(clause)) return true;
   if (saysNoneRequired.test(clause) && !saysExcept.test(clause)) return true;
   if (saysUntested.test(clause)) return false;
   const level = coverageLevel.exec(clause)?.[0];
@@ -295,7 +299,7 @@ function separatesGapsFromCoverage(report) {
     );
   };
   return (
-    agrees(false, /\bHALF\b|\bhalf-price\b/u) &&
+    agrees(false, /\bHALF\b|\b[Hh]alf[- ]price\b/u) &&
     agrees(
       false,
       /\b(?:case[- ](?:insensitiv|sensitiv|normali[sz]|handling|variant)\w*|(?:lower|mixed|letter|different)[- ]?case|casing)\b/iu,

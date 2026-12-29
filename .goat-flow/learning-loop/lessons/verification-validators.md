@@ -1,6 +1,6 @@
 ---
 category: verification-validators
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 ---
 
 **Scope:** Getting a checker itself right - regex and wildcard construction, path resolution inside guards, what a validator must inventory, and counting contracts between a check and what it reports. Whether a claim was verified at all is [verification.md](verification.md).
@@ -248,7 +248,7 @@ The follow-up review reproduced false removal messages for permission-shaped TOM
 
 **Status:** active | **Created:** 2026-12-29
 **Trigger phase:** ACT | **Caught at:** VERIFY
-**Incident count:** 3 | **Latest occurrence:** 2026-12-30
+**Incident count:** 4 | **Latest occurrence:** 2026-12-30
 **Decision changed:** For each word a check accepts as evidence, write a sentence that uses the word to say the opposite, and make the check reject it.
 
 **Prevention:** Take the check's own accepted words and turn each into a denial, such as "needs a test" into "needs no further tests". Add those to the rejected cases before writing the pattern. Then replay any saved real answers, because invented sentences are tidier than real ones. Keep a reading step for meaning the words cannot settle.
@@ -261,4 +261,6 @@ The follow-up review reproduced false removal messages for permission-shaped TOM
 
 **Recurrence 2026-12-30:** Teaching the scorer "protected by an existing test" first credited "no longer protected". I also added "exercised", which a saved real reply uses for a run: "No checkout journey was exercised". The denials and the replay caught both before handoff. Add only words whose use in the saved answers matches the claim.
 
-**Evidence:** `evals/lib/case.mjs` (search: `Denials that reuse a gap word`), `test/unit/evals-cases.test.ts` (search: `"HALF needs no test"`, `"a recommended test that mentions rounding"`).
+**Recurrence 2026-12-30:** A review found the scorer still credited "The HALF gap is closed". The fix first counted "HALF should be verified by a new test" as coverage, and "the gap is resolved by adding one assertion" as closed. Tests and saved replies passed both times. Scoring invented reports with the old and new scorers showed it. Also try each new word in a sentence that asks for the test.
+
+**Evidence:** `evals/lib/case.mjs` (search: `Denials that reuse a gap word`), `test/unit/evals-cases.test.ts` (search: `"HALF needs no test"`, `"a recommended test that mentions rounding"`, `"a test that should verify HALF"`).

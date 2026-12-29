@@ -771,6 +771,12 @@ describe("manual-test screenshot callouts", () => {
         `{ "title": "${secret}"`,
         "The spec is not a readable JSON file",
       ],
+      // Python gives up on JSON nested this deeply, and on a number this long, with errors of their own.
+      [
+        "nested too deeply",
+        "[".repeat(200_000),
+        "The spec is not a readable JSON file",
+      ],
       ["not an object", [secret], "The spec is not a JSON object"],
       [
         "no scenario",
@@ -828,6 +834,14 @@ describe("manual-test screenshot callouts", () => {
       [
         "box with true",
         withFirst({ box: { ...box(1, 2, 3, 4), x: true } }),
+        noBox,
+      ],
+      [
+        "box with a huge number",
+        JSON.stringify(failure).replace(
+          /"x":[\d.]+/u,
+          `"x":1${"0".repeat(400)}`,
+        ),
         noBox,
       ],
       ["empty box", withFirst({ box: box(10, 10, 0, 20) }), outside],

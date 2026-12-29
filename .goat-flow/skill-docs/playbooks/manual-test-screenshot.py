@@ -383,11 +383,12 @@ def read_box(region, number, viewport):
     box = region.get("box")
     names = ("x", "y", "width", "height")
     sides = [box.get(name) for name in names] if isinstance(box, dict) else []
-    # In Python True counts as a number, and JSON input can hold NaN.
+    # In Python True counts as a number. JSON input can also hold NaN, or a
+    # number too long for later arithmetic. No window is a million pixels.
     usable = [
         side
         for side in sides
-        if type(side) in (int, float) and math.isfinite(side)
+        if type(side) in (int, float) and abs(side) < 1_000_000
     ]
     if len(usable) != 4:
         stop(f"Region {number} needs a box with x, y, width and height")
@@ -450,7 +451,8 @@ def read_spec(path):
     """
     try:
         spec = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, RecursionError, ValueError):
+        # Python raises RecursionError for JSON nested thousands deep.
         stop("The spec is not a readable JSON file")
     if not isinstance(spec, dict):
         stop("The spec is not a JSON object")
