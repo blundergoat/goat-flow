@@ -598,7 +598,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       const skillGuidance = readProjectFile(skillPath);
       assert.match(
         skillGuidance,
-        /the Candidate Disproval Pass, then present gap analysis, [^.\n]*Refuted Candidates, and Verification Integrity/u,
+        /Headless runs get the full Phase 2 report/u,
         skillPath,
       );
       assert.match(
@@ -622,6 +622,14 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
           referencePath,
         );
         assert.match(outputTemplates, /Evidence limit:/, referencePath);
+        // Learning entries and findings cite text that survives edits, so killed claims do too (ADR-024).
+        assert.equal(
+          outputTemplates.match(
+            /^\| Claim \| Why Excluded \| File \| Semantic Anchor \|/gmu,
+          )?.length,
+          GOAT_QA_FINAL_OUTPUT_VARIANT_COUNT,
+          referencePath,
+        );
       },
     );
   });

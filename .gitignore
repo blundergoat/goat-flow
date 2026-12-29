@@ -58,6 +58,9 @@ coverage
 # nyc test coverage
 .nyc_output
 
+# Compiled Python, which would otherwise sit beside the shipped scripts in workflow/
+__pycache__/
+
 # Compiled binary addons (https://nodejs.org/api/addons.html)
 build/Release
 

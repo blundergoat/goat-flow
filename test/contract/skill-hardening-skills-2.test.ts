@@ -145,7 +145,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
       // A manual plan without execution evidence stays NONE for priority, while automated assertions and documented prior runs earn depth credit.
       assert.match(
         coverageDepth,
-        /\| NONE \| No current automated assertion or documented run found after a bounded search; unexecuted plans stay NONE \|/u,
+        /\| NONE \| No applicable active test or documented run found after a bounded search; unexecuted plans stay NONE \|/u,
         skillPath,
       );
       // Snapshots and mock choreography alone stay structural, whatever their apparent depth.
@@ -204,7 +204,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
       // Audit reaches NONE only after searching tests, documented runs and exported-symbol references.
       assert.match(
         readMarkdownSection(skillPath, "Audit Mode"),
-        /Search all tests, documented runs, and exported-symbol references\. No assertion or documented run → coverage `NONE`/u,
+        /Search all tests, documented runs, and exported-symbol references\. No applicable active test or documented run → coverage `NONE`; import or construction alone is STRUCTURAL/u,
         skillPath,
       );
       // A clean result is a claim that must carry its own evidence.
@@ -244,7 +244,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         // The combined response keeps Phase 2 first and carries one ledger and one integrity section.
         assert.match(
           outputTemplates,
-          /explicit test-plan intent releases the Phase 2 gate[^.]*Phase 2 blocks first and the Phase 3 plan after them/u,
+          /explicit test-plan intent or a sub-agent run releases the Phase 2 gate[^.]*Phase 2 blocks first and the Phase 3 plan after them/u,
           referencePath,
         );
         assert.match(
@@ -279,7 +279,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
       }
       assert.match(
         skillGuidance,
-        /Standard maps Blocking to Must test, High-value to Should test, and Defer to Safe to skip/,
+        /Standard maps Blocking to Must test, High-value to Should test, BEHAVIOURAL Defer to Already covered, and other Defer to Safe to skip/,
         skillPath,
       );
       assert.match(
@@ -310,6 +310,17 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         assert.match(
           outputTemplates,
           /### Should test if time allows  <!-- Matrix High-value pairs/,
+          referencePath,
+        );
+        // Coverage that exists is not a check that ran today, so the plan names the test and what is still to run.
+        assert.match(
+          outputTemplates,
+          /### Already covered  <!-- BEHAVIOURAL Defer pairs[^\n]*covering test[^\n]*required check still to run/,
+          referencePath,
+        );
+        assert.match(
+          outputTemplates,
+          /### Safe to skip  <!-- Other matrix Defer pairs/,
           referencePath,
         );
       },

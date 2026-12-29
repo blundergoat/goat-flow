@@ -6,8 +6,9 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -16,6 +17,78 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+
+// Python that replaces playwright.sync_api: it opens no browser and writes each call an agent's journey makes to CALL_LOG on exit.
+const STAND_IN_BROWSER = `
+import atexit
+import contextlib
+import json
+import os
+
+calls = []
+
+
+@atexit.register
+def write_calls():
+    with open(os.environ["CALL_LOG"], "w") as log:
+        json.dump(calls, log)
+
+
+class Screencast:
+    def start(self, on_frame, quality, size):
+        calls.append(["clip", size["width"], size["height"]])
+        on_frame({"data": b"first"})
+        on_frame({"data": b"second"})
+
+    def stop(self):
+        pass
+
+
+class Page:
+    def __init__(self, viewport):
+        calls.append(["page", viewport["width"], viewport["height"]])
+        self.screencast = Screencast()
+
+    def act(self):
+        calls.append(["action"])
+
+    def screenshot(self, path=None):
+        calls.append(["still"])
+        if path:
+            with open(path, "wb") as image:
+                image.write(b"still pixels")
+        return b"still pixels"
+
+    def is_closed(self):
+        return False
+
+    def goto(self, url):
+        pass
+
+    set_content = wait_for_timeout = goto
+
+
+class Browser:
+    def new_page(self, viewport={"width": 1280, "height": 720}):
+        return Page(viewport)
+
+    def new_context(self, viewport):
+        self.new_page = lambda: Page(viewport)
+        return self
+
+    def close(self):
+        pass
+
+
+class Playwright:
+    class chromium:
+        launch = staticmethod(lambda channel=None: Browser())
+
+
+@contextlib.contextmanager
+def sync_playwright():
+    yield Playwright
+`;
 
 describe("manual-test GIF recorder script", () => {
   const recorderSource = "workflow/skills/playbooks/manual-test-gif-capture.py";
@@ -43,6 +116,43 @@ describe("manual-test GIF recorder script", () => {
       if (executable !== "") return executable;
     }
     return undefined;
+  }
+
+  /**
+   * Copy this process's environment with one search path, so a run finds only the tools its fixture provides.
+   *
+   * @param pathDirectory - the only directory on the returned PATH
+   */
+  function environmentWithPath(pathDirectory: string): NodeJS.ProcessEnv {
+    // Windows copies the inherited search path as `Path`; drop every spelling so `pathDirectory` is the only one the recorder sees.
+    const inherited = Object.entries(process.env).filter(
+      ([name]) => name.toUpperCase() !== "PATH",
+    );
+    return { ...Object.fromEntries(inherited), PATH: pathDirectory };
+  }
+
+  /**
+   * Make the recorder find ffmpeg and ffprobe without running the real ones.
+   * Filesystem side effects: writes two executable stubs into `directory`.
+   *
+   * @param directory - existing fixture folder that a run gets as its whole PATH
+   * @param exitStatus - what each stub exits with; 1 stands for a failed conversion
+   */
+  function writeConverterStubs(directory: string, exitStatus: number): void {
+    // On Windows, Python's shutil.which matches only PATHEXT extensions, so an extensionless stub would not count as on PATH.
+    for (const tool of ["ffmpeg", "ffprobe"]) {
+      if (process.platform === "win32")
+        writeFileSync(
+          join(directory, `${tool}.cmd`),
+          `@exit /b ${exitStatus}\r\n`,
+        );
+      else
+        writeFileSync(
+          join(directory, tool),
+          `#!/bin/sh\nexit ${exitStatus}\n`,
+          { mode: 0o755 },
+        );
+    }
   }
 
   // Agents follow the installed playbook, which install copies from the workflow source, so both copies must name the installed recorder.
@@ -119,7 +229,7 @@ describe("manual-test GIF recorder script", () => {
    * Fixture purpose: the journey runs once, so the recorder must stop before it when the clip could not be saved.
    *
    * - A stand-in Playwright and a journey file each exit with their own message, which shows how far a run got.
-   * - Filesystem/process side effects: creates and removes one temp root and spawns Python up to eight times.
+   * - Filesystem/process side effects: creates and removes one temp root and spawns Python once per case.
    */
   it("stops before the journey when the clip could not be saved", (testContext) => {
     const python = findPython3();
@@ -142,27 +252,26 @@ describe("manual-test GIF recorder script", () => {
      *
      * @param pathDirectory - the only directory on PATH: `converters` holds stub ffmpeg and ffprobe, `noConverters` holds neither
      * @param reviewGif - the REVIEW_GIF value; the recorder treats an empty string as unset, like a shell call that never exported it
+     * @param options - optional recorder variables, such as TESTED_SIZE; left out, the run uses the defaults
      * @returns the recorder's trimmed error output, naming the first problem found or the stand-in that stopped the run
      */
-    function runRecorder(pathDirectory: string, reviewGif: string): string {
-      // Windows copies the inherited search path as `Path`; drop every spelling so `pathDirectory` is the only one the recorder sees.
-      const inherited = Object.fromEntries(
-        Object.entries(process.env).filter(
-          ([name]) => name.toUpperCase() !== "PATH",
-        ),
-      );
+    function runRecorder(
+      pathDirectory: string,
+      reviewGif: string,
+      options: Record<string, string> = {},
+    ): string {
       const result = spawnSync(
         python as string,
         [join(process.cwd(), recorderSource)],
         {
           encoding: "utf8",
           env: {
-            ...inherited,
-            PATH: pathDirectory,
+            ...environmentWithPath(pathDirectory),
             PYTHONPATH: join(fixtureRoot, "stand-in"),
             JOURNEY_DIR: journeyDir,
             APPROVED_URL: "about:blank",
             REVIEW_GIF: reviewGif,
+            ...options,
           },
         },
       );
@@ -181,13 +290,7 @@ describe("manual-test GIF recorder script", () => {
         mkdirSync(directory, { recursive: true });
       }
       // The recorder only looks the converters up on PATH before the journey, so a stub executable is enough.
-      // On Windows, Python's shutil.which matches only PATHEXT extensions, so an extensionless stub would not count as on PATH.
-      for (const tool of ["ffmpeg", "ffprobe"]) {
-        if (process.platform === "win32")
-          writeFileSync(join(converters, `${tool}.cmd`), "@exit /b 0\r\n");
-        else
-          writeFileSync(join(converters, tool), "#!/bin/sh\n", { mode: 0o755 });
-      }
+      writeConverterStubs(converters, 0);
       // Each stand-in stops the run where it is reached; journey.py loads before Playwright starts, so a run past the checks ends there.
       writeFileSync(join(standInPlaywright, "__init__.py"), "");
       writeFileSync(
@@ -221,8 +324,219 @@ describe("manual-test GIF recorder script", () => {
       );
       // A bare file name would save into the folder the agent ran from, usually the project root.
       assert.equal(runRecorder(converters, "new.gif"), gifPathRefusal);
+      // The still follows the same rule, so an earlier screenshot survives too.
+      assert.equal(
+        runRecorder(converters, newGif, { REVIEW_PNG: takenGif }),
+        "REVIEW_PNG must be a new absolute path in an existing directory. The journey was not run.",
+      );
+      // One path for both would keep the still and lose the clip after the only run.
+      assert.equal(
+        runRecorder(converters, newGif, { REVIEW_PNG: newGif }),
+        "REVIEW_GIF and REVIEW_PNG are the same path. The journey was not run.",
+      );
+      // A mistyped size must not fall back to the default, because the journey would then run at a size nobody asked for.
+      for (const TESTED_SIZE of [
+        "1024",
+        "1024x",
+        "0x768",
+        "-1024x768",
+        "1024 x 768",
+        "1024x768x2",
+        "99999x768",
+        "1024x768\n",
+        "wide",
+      ])
+        assert.equal(
+          runRecorder(converters, newGif, { TESTED_SIZE }),
+          "TESTED_SIZE must be a width and height such as 1024x768. The journey was not run.",
+          TESTED_SIZE,
+        );
       // Control: with nothing in the way the same run reaches the journey, so the stops above came from the check.
       assert.equal(runRecorder(converters, newGif), "journey loaded");
+      assert.equal(
+        runRecorder(converters, newGif, {
+          TESTED_SIZE: "1024x768",
+          REVIEW_PNG: join(fixtureRoot, "new.png"),
+        }),
+        "journey loaded",
+      );
+    } finally {
+      rmSync(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
+  /**
+   * Fixture purpose: a layout can break at one window size only, so the probe, the recorder and the fallback must all open the tested size.
+   *
+   * - A stand-in Playwright writes down each page size, clip size, action and still, so the test reads real values without a browser.
+   * - Its ffmpeg always fails, which also shows what a tester keeps when the GIF cannot be made after the journey ran.
+   * - The journey's status comes from STATUS, because a pass keeps no still unless the tester asked for one.
+   * - Filesystem/process side effects: creates and removes one temp root and spawns Python once per run.
+   */
+  it("runs the journey once at the tested size and keeps its still when conversion fails", (testContext) => {
+    const python = findPython3();
+    // Skipped, not failed, without Python 3, as in the compile test.
+    if (python === undefined) {
+      testContext.skip("no Python 3 on PATH");
+      return;
+    }
+
+    const fixtureRoot = mkdtempSync(join(tmpdir(), "goat-flow-gif-size-"));
+    const converters = join(fixtureRoot, "converters");
+    const journeyDir = join(fixtureRoot, "journey");
+    const standInPlaywright = join(fixtureRoot, "stand-in", "playwright");
+    const callLog = join(fixtureRoot, "calls.json");
+    const still = join(fixtureRoot, "still.png");
+    const gif = join(fixtureRoot, "clip.gif");
+    // The guide holds two Python programs that an agent pastes: the probe, then the run without a recording.
+    const [probe, fallback] = [
+      ...readFileSync(
+        join(process.cwd(), "workflow/skills/playbooks/manual-test-gif.md"),
+        "utf8",
+      ).matchAll(/<<'PY'\n([\s\S]*?)\nPY\n/gu),
+    ].map((match) => match[1] ?? "");
+    assert.ok(probe && fallback, "the guide holds a probe and a fallback");
+
+    /**
+     * Run one program against the stand-in browser and return how it ended.
+     * Filesystem/process side effects: spawns Python once, which rewrites the call log when it exits.
+     *
+     * @param program - Python source to pipe in; undefined runs the shipped recorder file
+     * @param options - variables for this run, such as TESTED_SIZE; left out, the defaults apply
+     */
+    function runProgram(
+      program?: string,
+      options: Record<string, string> = {},
+    ): SpawnSyncReturns<string> {
+      return spawnSync(
+        python as string,
+        [program === undefined ? join(process.cwd(), recorderSource) : "-"],
+        {
+          cwd: journeyDir,
+          encoding: "utf8",
+          input: program ?? "",
+          env: {
+            ...environmentWithPath(converters),
+            PYTHONPATH: join(fixtureRoot, "stand-in"),
+            CALL_LOG: callLog,
+            JOURNEY_DIR: journeyDir,
+            APPROVED_URL: "about:blank",
+            REVIEW_GIF: gif,
+            REVIEW_PNG: still,
+            ...options,
+          },
+        },
+      );
+    }
+
+    /**
+     * Run one program and return what it did in the stand-in browser, in order.
+     * A run that stopped early could leave the same calls behind, so this also checks the printed result and how the run ended.
+     * Filesystem/process side effects: deletes the previous run's still and call log, then spawns Python once.
+     *
+     * @param program - Python source to pipe in; undefined runs the shipped recorder file
+     * @param options - variables for this run, such as TESTED_SIZE; left out, the defaults apply
+     */
+    function browserCalls(
+      program?: string,
+      options: Record<string, string> = {},
+    ): unknown {
+      for (const leftover of [still, callLog])
+        rmSync(leftover, { force: true });
+      const run = runProgram(program, options);
+      if (program === undefined) {
+        assert.equal(run.status, 1, run.stderr);
+        assert.match(run.stderr, /ffmpeg.* returned non-zero exit status 1/u);
+      } else assert.equal(run.status, 0, run.stderr);
+      if (program !== probe) assert.match(run.stdout, /total covered/u);
+      return JSON.parse(readFileSync(callLog, "utf8"));
+    }
+
+    try {
+      for (const directory of [converters, journeyDir, standInPlaywright])
+        mkdirSync(directory, { recursive: true });
+      writeConverterStubs(converters, 1);
+      writeFileSync(
+        join(journeyDir, "journey.py"),
+        [
+          "import os",
+          "def exercise(page):",
+          "    page.act()",
+          "    if os.environ.get('TAKE_STILL_PATH'):",
+          "        with open(os.environ['REVIEW_PNG'], 'w') as taken:",
+          "            taken.write('earlier evidence')",
+          "    return (os.environ.get('STATUS', 'failed'), 'total covered')",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(join(standInPlaywright, "__init__.py"), "");
+      writeFileSync(join(standInPlaywright, "sync_api.py"), STAND_IN_BROWSER);
+
+      const defaultPage = ["page", 1280, 800];
+      const narrowPage = ["page", 1024, 768];
+      assert.deepEqual(browserCalls(probe), [defaultPage, ["clip", 960, 600]]);
+      assert.deepEqual(browserCalls(probe, { TESTED_SIZE: "1024x768" }), [
+        narrowPage,
+        ["clip", 1024, 768],
+      ]);
+      assert.deepEqual(browserCalls(), [
+        defaultPage,
+        ["clip", 960, 600],
+        ["action"],
+        ["still"],
+      ]);
+      assert.deepEqual(browserCalls(undefined, { TESTED_SIZE: "1024x768" }), [
+        narrowPage,
+        ["clip", 1024, 768],
+        ["action"],
+        ["still"],
+      ]);
+      // ffmpeg failed after the action, so the tester keeps the still and gets no half-made GIF.
+      assert.equal(readFileSync(still, "utf8"), "still pixels");
+      assert.equal(existsSync(gif), false);
+      // Playwright rounds an odd clip size down and shrinks the page to fit, so the recorder asks for the next even size.
+      assert.deepEqual(browserCalls(undefined, { TESTED_SIZE: "375x667" }), [
+        ["page", 375, 667],
+        ["clip", 376, 668],
+        ["action"],
+        ["still"],
+      ]);
+      assert.deepEqual(browserCalls(fallback), [
+        defaultPage,
+        ["action"],
+        ["still"],
+      ]);
+      assert.deepEqual(browserCalls(fallback, { TESTED_SIZE: "1024x768" }), [
+        narrowPage,
+        ["action"],
+        ["still"],
+      ]);
+      for (const program of [undefined, fallback]) {
+        const name = program === undefined ? "recorder" : "fallback";
+        // A pass nobody asked to see leaves no image behind; a requested one does.
+        browserCalls(program, { STATUS: "verified" });
+        assert.equal(existsSync(still), false, name);
+        browserCalls(program, { STATUS: "verified", STILL_ON_PASS: "1" });
+        assert.equal(readFileSync(still, "utf8"), "still pixels", name);
+        // A file that appears at the path while the journey runs is someone's evidence.
+        rmSync(still);
+        runProgram(program, { TAKE_STILL_PATH: "1" });
+        assert.equal(readFileSync(still, "utf8"), "earlier evidence", name);
+      }
+      // The recorder refuses these paths and the guide then allows this run, so it must stop before the journey too.
+      for (const REVIEW_PNG of [
+        still,
+        "relative.png",
+        join(fixtureRoot, "missing", "still.png"),
+      ]) {
+        assert.equal(
+          runProgram(fallback, { REVIEW_PNG }).stderr.trim(),
+          "REVIEW_PNG must be a new absolute path in an existing directory. The journey was not run.",
+          REVIEW_PNG,
+        );
+        assert.deepEqual(JSON.parse(readFileSync(callLog, "utf8")), []);
+      }
+      assert.equal(readFileSync(still, "utf8"), "earlier evidence");
     } finally {
       rmSync(fixtureRoot, { recursive: true, force: true });
     }

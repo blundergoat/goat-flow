@@ -61,6 +61,16 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [review comments guide](workflow/skills/playbooks/answering-review-comments.md) shows how to fetch comments left on specific lines.
 - `/goat-debug` can start from a symptom alone. It searches the project first and asks only for what it cannot find. [Guide](docs/skills.md#goat-debug)
 - `/goat-debug` code tours no longer load the diagnosis reference, and compare current with expected behaviour only when an expectation exists.
+- `/goat-qa` no longer ends every testing plan by offering a flow diagram. Ask for one when you want it.
+- `/goat-qa` testing plans list "Already covered" apart from "Safe to skip", naming the covering test and any required check still to run. [Guide](docs/skills.md#goat-qa)
+- `/goat-qa` gives skipped tests no coverage credit, and tests that only import or construct something no credit for behaviour.
+- `/goat-qa` no longer waits for a yes on changes above 20 files or 3,000 lines, or on audits above 20 files. It covers the most important part, calls the result partial and names what it left out.
+- `/goat-qa` pauses a review with a short reply: the main risk, the most useful check, what ran and what stays unverified. Ask for the full evidence when you want it.
+- `/goat-qa` manual test results open with Failed, Incomplete or Passed, and separate what to fix before shipping from what can wait. You can approve test scenarios from the chat reply. [Guide](docs/skills.md#goat-qa)
+- `/goat-qa` screenshots and GIFs keep the window size the check used, so a layout that breaks at one size shows in the evidence. Without a tested size, screenshots use a desktop size of at least 1280×800.
+- `/goat-qa` remembers captures you ask for when approving, such as `S2 with a GIF`. Files sit beside the results in `evidence/r1/`, `evidence/r2/` and so on. [Guide](docs/skills.md#goat-qa)
+- `/goat-qa` numbers the evidence on screenshots of failed scenarios and of passing ones you ask for. A footer gives the result, what was expected and what was seen. Without Python Playwright, the notes go in the report. [Guide](docs/skills.md#goat-qa)
+- The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) can save a still from the same run as the clip, so the test never runs twice for evidence. A passing check saves one only if you ask.
 - `/goat-plan` checks each promised file before handoff. A request to verify an existing file needs no edit.
 - `/goat-plan` ends planning with the saved paths and the next authorized step, or what blocks it. It no longer says it is ready to build when you only asked for a plan.
 - `/goat-plan` records why active work is blocked, pauses the timer and stops without asking. Your request to resume counts as the approval to continue. Waiting for your answer only pauses the timer.

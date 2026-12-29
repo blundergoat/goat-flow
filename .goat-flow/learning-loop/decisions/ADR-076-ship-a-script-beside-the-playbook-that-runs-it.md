@@ -2,6 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-08
+**Updated:** 2026-12-29
 
 ## Decision
 
@@ -29,11 +30,11 @@ Every other shipped skill and playbook file was Markdown. Hook scripts already s
 
 ## Consequences
 
-Agents record with one command, and every project runs the same copy. Tests check that the script compiles, that it stops before the journey when the clip could not be saved, and that both copies of the playbook run the installed path (`test/unit/manual-test-gif-recorder.test.ts`, search: `compiles the shipped recorder as Python 3`).
+Agents record with one command, and every project runs the same copy. Tests check that the script compiles, that it stops before the journey when the clip could not be saved, that the probe, recorder and fallback open the tested size, and that both copies of the playbook run the installed path (`test/unit/manual-test-gif-recorder.test.ts`, search: `compiles the shipped recorder as Python 3`).
 
 An existing project needs install rerun before the playbook's command works there.
 
-The recorder's viewport, frame rate and final hold are fixed in the script. An agent shapes a clip through the journey it supplies. The recorder loads `journey.py` by path and nothing else from the journey directory.
+The recorder's frame rate and final hold are fixed in the script. The page and clip open at fixed default sizes unless the agent sets `TESTED_SIZE`, which applies to both (`workflow/skills/playbooks/manual-test-gif-capture.py`, search: `def read_sizes`). This changed on 2026-12-29: a recording at the default width reported a covered total as readable, because the failure appeared only at 1024 × 768. `REVIEW_PNG` saves a still from the same page, so the journey never runs twice for evidence. An agent shapes everything else through the journey it supplies. The recorder loads `journey.py` by path and nothing else from the journey directory.
 
 The drift audit compares the mapped script with its source (`src/cli/audit/artifact-templates.ts`, search: `manual-test-gif-capture.py`). The stale-file sweep lists Markdown only (`src/cli/audit/check-artifact-integrity.ts`, search: `listTemplateMarkdown`), so it reports neither an unmapped script in the source folder nor a leftover one in a project. In this repository the registration contract covers the first gap: it lists every file in the source folder and fails on one with no manifest or mirror row (`test/contract/playbook-registration.test.ts`, search: `registers each source file under its installed name`). The sweep stays Markdown-only because a project's own playbook is exempt through an ownership marker in its frontmatter (`src/cli/audit/check-artifact-integrity.ts`, search: `isUserOwnedConsumerPlaybook`), and a script a project keeps beside one cannot carry that marker. A script renamed or removed later is retired through the retired-path registry (`src/cli/retired-paths.ts`, search: `RETIRED_PATHS`).
 

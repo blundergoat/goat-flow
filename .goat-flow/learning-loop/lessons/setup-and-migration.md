@@ -151,7 +151,7 @@ last_reviewed: 2026-12-13
 ## Lesson: mv/rename overwrites destination file without checking if it exists
 
 **Status:** active | **Created:** 2026-03-21
-**Incident count:** 2 | **Latest occurrence:** 2026-10-20
+**Incident count:** 3 | **Latest occurrence:** 2026-12-29
 
 **Prevention:** Before any `mv`, `cp`, or Write that targets an existing path, run `ls` on the destination first and stop to ask if it exists; `mv -n` refuses to clobber. This is already a Never-tier rule in the instruction files, which forbid overwriting without checking the destination. Evidence anchor: `CLAUDE.md` (search: `Check the destination before overwrite`).
 
@@ -160,6 +160,8 @@ last_reviewed: 2026-12-13
 **Root cause:** A rename was treated as a move of one file rather than a write to a path that might already hold something.
 
 **Recurrence 2026-10-20:** Preparing a patch in a scratch tree exported from HEAD, the agent wrote a supposedly new integration test over an existing tracked suite. The Write result said "updated" rather than "created", so the original was restored before any patch was built. A scratch copy of HEAD holds every tracked file, so check the destination there as well. Evidence: `test/integration/hook-policy-node.test.ts` (search: `honors the saved ${policyIdentifier} opt-out`).
+
+**Recurrence 2026-12-29:** The GIF recorder refused a screenshot path that was already taken, but the guide's own run without a recording saved to the same path unchecked. A real run replaced the earlier file with a new PNG and exited 0. Review caught it before release. When a guide offers a second way to do a step, give both ways the same file check and test both. Evidence: `workflow/skills/playbooks/manual-test-gif.md` (search: `os.path.lexists(still)`), `test/unit/manual-test-gif-recorder.test.ts` (search: `earlier evidence`).
 
 ---
 

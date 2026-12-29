@@ -433,7 +433,7 @@ Testing gap analyser. Compares code changes against testing coverage to find und
 
 When you ask only to run named checks, QA reports the requested and required checks without inventing a change or assessing coverage.
 
-When the change alters a page, QA tests must-test journeys first, then should-test journeys in the browser. It records each result and lists every safe-to-skip journey as untested with its reason. For a claimed fix, it replays the fix's recorded failure and then runs the regression checks that own the behaviour. A fix from an approved debug plan stays with `/goat-debug` for D4. If the tested checkout differs from the requested revision, including local edits, QA reports the local result separately and leaves the requested revision unverified unless it can show equivalence for those checks. QA saves full-viewport screenshots when a claim needs visible proof or you request one. It marks defects that are hard to spot and highlights the evidence on requested screenshots of passing rows. Screenshots for a named plan go in its `evidence/` folder. QA keeps non-secret synthetic data readable and protects personal data and secrets. Its manual-testing rules come from real local-testing failures, where setup or driver faults looked like product defects.
+When the change alters a page, QA tests must-test journeys first, then should-test journeys in the browser. It records each result and lists every already-covered or safe-to-skip journey as untested with its reason. For a claimed fix, it replays the fix's recorded failure and then runs the regression checks that own the behaviour. A fix from an approved debug plan stays with `/goat-debug` for D4. If the tested checkout differs from the requested revision, including local edits, QA reports the local result separately and leaves the requested revision unverified unless it can show equivalence for those checks. QA saves full-viewport screenshots, at the window size it tested, when a claim needs visible proof or you request one. It marks defects that are hard to spot and highlights the evidence on requested screenshots of passing rows. Screenshots for a named plan go in its `evidence/` folder. QA keeps non-secret synthetic data readable and protects personal data and secrets. Its manual-testing rules come from real local-testing failures, where setup or driver faults looked like product defects.
 
 | Mode | Trigger | What it does |
 |------|---------|-------------|
@@ -441,6 +441,8 @@ When the change alters a page, QA tests must-test journeys first, then should-te
 | **Audit** | test audit, coverage | Audit existing test coverage for a codebase area; runs checks only when asked |
 | **Fix Replay** | verify my fix | Replay the fix's recorded failure, then run its regression checks; no recorded reproduction means unverified |
 | **Regression Guard** | after bug fix | Define invariants and assess coverage for a specific fix |
+
+The testing plan keeps two kinds of skipped work apart. **Already covered** names the test that protects a behaviour and any required check still to run, so it does not mean the test ran today. **Safe to skip** is low-risk work with weaker coverage. An import or a skipped test earns no credit as coverage of behaviour.
 
 **Standard mode** follows the diagram below. Named checks alone skip Phases 1-3.
 
@@ -452,7 +454,7 @@ flowchart TD
         P1["Phase 1: Change Risk Map\nRead actual diff, not just file names\nClassify: CRITICAL / HIGH / MEDIUM / LOW\nTrace blast radius for CRITICAL/HIGH"]
         P1 -->|"CHECKPOINT"| P2["Phase 2: Gap Analysis\nCompare risk vs coverage\nUndertested risks + Misaligned effort"]
         P2 --> Run["Run existing checks\nFocused tests + required checks\nSkipped on analysis-only requests"]
-        Run -->|"BLOCKING GATE unless test-plan intent is explicit"| P3["Phase 3: Targeted Testing Plan\nMust test / Should test / Safe to skip\nTime estimates for manual items"]
+        Run -->|"BLOCKING GATE unless test-plan intent is explicit or a sub-agent runs it"| P3["Phase 3: Targeted Testing Plan\nMust test / Should test\nAlready covered / Safe to skip\nTime estimates for manual items"]
     end
 
     P3 -->|"CHECKPOINT"| Close["Closing"]
@@ -464,15 +466,23 @@ When you ask for manual test scenarios or manual testing of a change, QA uses tw
 
 Below the table, QA lists setup in bullets of 15 words or fewer, including the label. It covers the build, browser state, account, starting page, test data and what to record where needed. Each scenario QA can run has numbered steps with an action and expected result. Separate lists show what a person must test and why QA skipped other checks.
 
-Until you approve rows, QA runs only existing automated checks. It opens no page and changes no data. Reply with `all`, `musts`, row IDs such as `S1 S3`, or `all but S2`. QA then tests only the approved rows.
+The chat reply lists each row QA can run with its action, minutes and any data it changes, so you can approve from chat. Until you approve rows, QA runs only existing automated checks. It opens no page and changes no data. Reply with `all`, `musts`, row IDs such as `S1 S3`, or `all but S2`. QA then tests only the approved rows.
 
 You can paste `SCENARIOS_TESTED.md` into an issue comment. It records the result, who ran the tests, the browser and mode, and what you approved. Each row has one outcome (Pass, Fail, Blocked, Not run or Partial). Failures show expected and observed values. A narrower check earns at most Partial. Each untested item gives the access needed, the action to take and the result to verify.
 
-QA captures passing rows only on request. Each screenshot in the results has a full sanitized page URL and a description of what it shows. The chat reply lists the files for you to attach.
+The chat reply opens with **Failed**, **Incomplete** or **Passed**. It separates what to fix before shipping from what can wait and what is still open. It calls a failure new or pre-existing only when a comparable earlier result shows it. The verdict covers the rows you approved. It never approves a release.
+
+QA takes one screenshot of each failure it sees in a browser. Ask for more when you approve: `S2 with a GIF` tests and records only S2, and `S2, screenshot even if it passes` keeps a screenshot either way. QA saves the request with the approved row, so a later session still follows it. Screenshots and clips use the window size QA tested, and QA never repeats an action to get one.
+
+Each of these screenshots explains itself. QA outlines and numbers what matters, then adds a footer with the result, what it expected, what it saw and a note for each number. QA checks the screenshot for private data first and keeps an unsafe one out of the report. Drawing the notes needs Python with Playwright. Without it, QA keeps the plain screenshot, puts the notes in the report and says why.
+
+Each screenshot or clip in the results has a full sanitized page URL and a description of what it shows. The chat reply links the files for you to attach. Without a named plan, they sit beside the results in `evidence/r1/`, then `evidence/r2/` for the next round. If a capture fails, the result still stands and the report says what is missing.
 
 Later rounds write `SCENARIOS_TESTED_r2.md`, then `SCENARIOS_TESTED_r3.md`, preserving earlier results. The plan and results go in the plan folder when you name one, otherwise under `.goat-flow/scratchpad/`. See `workflow/skills/goat-qa/references/scenario-files.md` for both layouts.
 
-Standard presents Phase 2 and pauses by default. An explicit "what should I test" or "test plan" intent auto-releases the gate as a checkpoint and continues through Phase 3. Audit mode always waits after its A4 gap report.
+Above 20 changed files or 3,000 changed lines, QA works on the most important part without waiting for a yes. The report says how many files it read and left out, names what it left out and calls the result partial. You can name the part to cover instead. Audits do the same above 20 files.
+
+Standard pauses after Phase 2 with a reply of 250 words or fewer, not counting command results. It gives the main risk, the most useful check, what ran and what stays unverified. You can then ask for the full evidence or a testing plan. A headless run returns the full report and still stops there. An explicit "what should I test" or "test plan" intent auto-releases the gate as a checkpoint and continues through Phase 3. So does a run by a sub-agent. Audit mode always waits after its A4 gap report.
 
 Before recommending an addition or a change to an existing test, goat-qa reads `.goat-flow/skill-docs/playbooks/test-selection.md`. Its value gate records a plausible regression and impact, current overlap and why other coverage is insufficient, and the stable contract; it then chooses the cheapest trustworthy level and assigns a disposition from the playbook's creation, existing-test, added-test, or removed-test sets, or its relocated state for a proven move. The result remains report-only: ordinary implementation re-reads current code and coverage before any approved mutation.
 

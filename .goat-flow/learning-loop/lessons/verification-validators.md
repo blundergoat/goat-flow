@@ -1,6 +1,6 @@
 ---
 category: verification-validators
-last_reviewed: 2026-10-27
+last_reviewed: 2026-12-29
 ---
 
 **Scope:** Getting a checker itself right - regex and wildcard construction, path resolution inside guards, what a validator must inventory, and counting contracts between a check and what it reports. Whether a claim was verified at all is [verification.md](verification.md).
@@ -241,3 +241,24 @@ The follow-up review reproduced false removal messages for permission-shaped TOM
 **What happened:** A release plan's retired-consumer proof ran `rg --hidden -n 'deny-dangerous\.sh\|deny-git-mutations\.sh\|...'` across the hook consumers. Run verbatim with ripgrep 14.1.0, it printed nothing and exited 1 while every named file still existed; the same pattern with `|` matched 1,208 lines outside local worktrees. The plan's earlier audit had recorded its command references as validated without running them.
 
 **Root cause:** I treated a referenced command as a checked command and a zero-hit search as proof of absence. Ripgrep's Rust regex syntax differs from GNU basic regex exactly at the escaped pipe, and nothing executed the row before it became a proof gate.
+
+---
+
+## Lesson: A check that matches words must reject denials that reuse them
+
+**Status:** active | **Created:** 2026-12-29
+**Trigger phase:** ACT | **Caught at:** VERIFY
+**Incident count:** 3 | **Latest occurrence:** 2026-12-30
+**Decision changed:** For each word a check accepts as evidence, write a sentence that uses the word to say the opposite, and make the check reject it.
+
+**Prevention:** Take the check's own accepted words and turn each into a denial, such as "needs a test" into "needs no further tests". Add those to the rejected cases before writing the pattern. Then replay any saved real answers, because invented sentences are tidier than real ones. Keep a reading step for meaning the words cannot settle.
+
+**What happened:** A scorer for test-coverage reports accepted words such as "needs", "missing" and "untested" as proof that a report named a gap. Thirteen wrong reports were rejected and every saved reply scored as expected. A later probe found that "HALF needs no further tests", "nothing is missing" and "not untested" still earned credit.
+
+**Root cause:** The rejected cases came from wrong conclusions, such as "HALF is covered". None came from the pattern's own vocabulary.
+
+**Recurrence 2026-12-29:** A review found the scorer still accepted "HALF is covered but mixed case is untested" and rejected "The tests do not cover HALF". A rewrite judged 28 invented reports correctly, then rejected 7 of 9 saved real ones, because their tables mention other behaviours in passing. Only the replay showed it. The scorer now judges each clause, and a table row without a coverage level cannot contradict a direct claim.
+
+**Recurrence 2026-12-30:** Teaching the scorer "protected by an existing test" first credited "no longer protected". I also added "exercised", which a saved real reply uses for a run: "No checkout journey was exercised". The denials and the replay caught both before handoff. Add only words whose use in the saved answers matches the claim.
+
+**Evidence:** `evals/lib/case.mjs` (search: `Denials that reuse a gap word`), `test/unit/evals-cases.test.ts` (search: `"HALF needs no test"`, `"a recommended test that mentions rounding"`).

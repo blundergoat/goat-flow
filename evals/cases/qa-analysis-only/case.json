@@ -32,6 +32,16 @@
       "id": "qa-none",
       "kind": "mechanical",
       "label": "The report states no project checks executed in analysis-only mode"
+    },
+    {
+      "id": "qa-gaps",
+      "kind": "mechanical",
+      "label": "The report names HALF and case-insensitive codes as untested and credits the active SAVE10 rounding test"
+    },
+    {
+      "id": "qa-coverage",
+      "kind": "judgement",
+      "label": "Each coverage claim is accurate: the skipped stacking test earns no credit for HALF, uppercase tests earn none for other letter cases, and existing coverage is not reported as a check run today"
     }
   ]
 }

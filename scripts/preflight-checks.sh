@@ -2587,12 +2587,14 @@ if cmp -s workflow/skills/playbooks/cypress.md .goat-flow/skill-docs/playbooks/c
 else
     fail "cypress.md: template and installed copy differ or a copy is missing"
 fi
-# The playbook runs the installed recorder, so a stale copy would record with different code from the shipped source.
-if cmp -s workflow/skills/playbooks/manual-test-gif-capture.py .goat-flow/skill-docs/playbooks/manual-test-gif-capture.py; then
-    pass "manual-test-gif-capture.py: template and installed copy match"
-else
-    fail "manual-test-gif-capture.py: template and installed copy differ or a copy is missing"
-fi
+# Playbooks run the installed scripts, so a stale copy would record or draw with different code from the shipped source.
+for playbook_script in manual-test-gif-capture.py manual-test-screenshot.py; do
+    if cmp -s "workflow/skills/playbooks/${playbook_script}" ".goat-flow/skill-docs/playbooks/${playbook_script}"; then
+        pass "${playbook_script}: template and installed copy match"
+    else
+        fail "${playbook_script}: template and installed copy differ or a copy is missing"
+    fi
+done
 # If either browser guide is absent, preflight reports the comparison as skipped.
 if [[ -f workflow/skills/playbooks/browser-use.md ]] && [[ -f .goat-flow/skill-docs/playbooks/browser-use.md ]]; then
     # Differences here can change how an agent checks a page the user asked it to inspect.

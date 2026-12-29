@@ -41,7 +41,8 @@
     "docs/harness-quality.md",
     "docs/assets/dashboard-preview.png",
     "workflow",
-    "!workflow/hooks/deny-dangerous/corpus.json"
+    "!workflow/hooks/deny-dangerous/corpus.json",
+    "!workflow/**/__pycache__"
   ],
   "engines": {
     "node": ">=20.12.0"

@@ -1037,7 +1037,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       );
       assert.match(
         auditMode,
-        /Search all tests, documented runs, and exported-symbol references\. No assertion or documented run → coverage `NONE`; note unexecuted plans separately/u,
+        /No applicable active test or documented run → coverage `NONE`; import or construction alone is STRUCTURAL; skipped tests earn no credit; note unexecuted plans separately/u,
         skillPath,
       );
       assert.match(

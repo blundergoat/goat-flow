@@ -1,6 +1,6 @@
 ---
 category: skills
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-29
 ---
 
 ## Footgun: Skill parity edits can miss `.github/skills/` and fail repo-level drift checks
@@ -78,3 +78,17 @@ last_reviewed: 2026-12-28
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
+
+## Footgun: A test that imports a shipped Python script leaves a compiled copy for npm to package
+
+**Status:** resolved | **Created:** 2026-12-29 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Turn bytecode writing off before a test imports a script from `workflow/`.
+**Trigger phase:** ACT
+
+**Prevention:** Set `sys.dont_write_bytecode = True` before the import, or run the script as a program, which writes no compiled copy. After the suite, check that `git status` shows no `__pycache__` folder under `workflow/`.
+
+**What happened:** A new test imported the screenshot script from its source folder. Python wrote `__pycache__/manual-test-screenshot.cpython-312.pyc` beside it. The package ships the whole `workflow` folder and Git did not ignore the file, so a release from that checkout could have included it. A folder comparison caught it; every test had passed. With the setting in place the suite leaves no folder, and `npm pack --dry-run` lists only the script.
+
+**Resolution:** npm and Git now leave out every `__pycache__` folder under `workflow/`. With a compiled file in place, `npm pack --dry-run` lists only the two scripts.
+
+**Evidence:** `test/unit/manual-test-screenshot.test.ts` (search: `sys.dont_write_bytecode = True`); `package.json` (search: `"!workflow/**/__pycache__"`).

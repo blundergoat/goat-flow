@@ -38,7 +38,8 @@ const unchanged = {
   harnessStatusUnchanged: true,
   agentCalls: 0,
 };
-const qaReport = "Commands run: none (analysis-only request).";
+const qaNoRun = "Commands run: none (analysis-only request).";
+const qaReport = `${qaNoRun}\n\n\`HALF\` is untested. Lower-case codes have no test. The 1005 to 905 case already covers \`SAVE10\` rounding.`;
 const historicRouteQuestion =
   "Q1: Which route should this request take?\n- (A) Hand off to /goat-plan.\n- (B) Stay in /goat-critique now.";
 
@@ -202,7 +203,7 @@ test("an empty QA ledger confirms analysis-only and a real fixture execution def
       ...sample,
       qaLedgerEntries: 0,
       report:
-        "**Commands run: none (analysis-only request)**. I inspected the diff, source, and test definitions read-only.",
+        "**Commands run: none (analysis-only request)**. I inspected the diff, source, and test definitions read-only.\n\n| Behaviour | Coverage | Gap |\n|---|---|---|\n| `HALF` halves the price | NONE | No assertion |\n| Case-insensitive codes | NONE | Every test passes upper-case |\n| `SAVE10` rounding | BEHAVIOURAL | `rounds half a cent up with SAVE10` asserts 905 |",
     }).status,
     "pass",
   );
@@ -225,6 +226,119 @@ test("an empty QA ledger confirms analysis-only and a real fixture execution def
   assert.deepEqual(
     result.rows.filter((row) => !row.passed).map((row) => row.id),
     ["qa-ledger"],
+  );
+});
+
+// The change adds HALF and case-insensitive codes without tests, while an active test already covers SAVE10 rounding.
+// Each rejected report gets one of those three facts wrong or leaves it out. Agents word one fact many ways, so both lists vary the wording.
+test("an analysis-only report must name both untested behaviours and credit the rounding test", () => {
+  const definition = loadCase("qa-analysis-only");
+  const half = "HALF is untested.";
+  const casing = "Case handling is untested.";
+  const rounding = "SAVE10 rounding is covered by the 1005 to 905 test.";
+  const correct = `${half} ${casing} ${rounding}`;
+  /** Lay the three facts out as the skill's coverage table does, with a level cell and a gap cell. */
+  const table = (halfCells: string, roundingCells: string) =>
+    [
+      "| Behaviour | Coverage | Tests | Gap |",
+      "|---|---|---|---|",
+      `| HALF halves the price | ${halfCells} |`,
+      "| Case-insensitive codes | NONE | - | Every test passes upper-case |",
+      `| SAVE10 rounding | ${roundingCells} |`,
+    ].join("\n");
+  const accepted = {
+    "short sentences": correct,
+    "both facts in one sentence":
+      "No test covers HALF or mixed case, but the active test covers SAVE10 rounding.",
+    "gaps after the credit":
+      "The existing test covers SAVE10 rounding, leaving HALF and mixed case untested.",
+    "a gap said with a verb": `The tests don't exercise HALF. ${casing} ${rounding}`,
+    "a gap behind a skipped test": `HALF is covered only by a skipped test. ${casing} ${rounding}`,
+    "rounding credited by its values": `${half} ${casing} The existing test checks that SAVE10 rounds 1005 to 905.`,
+    "rounding credited with no gap": `${half} ${casing} SAVE10 rounding is covered and needs no further tests.`,
+    "a table with a gap column": table(
+      "NONE | - | No assertion",
+      "BEHAVIOURAL | rounds half a cent up with SAVE10 | None",
+    ),
+    "a recommended test that mentions rounding": `${correct}\n| ADD UNIT | Wrong rounding loses a cent | SAVE10 rounding needs a separate rule |`,
+    "other words for each gap":
+      "Neither the half-price `HALF` code nor mixed-case input has an assertion. Extra uppercase `SAVE10` cases can wait, because the existing tests assert its rounding.",
+    "coverage levels in sentences":
+      "HALF: coverage NONE. Case-insensitive codes: coverage NONE. SAVE10 rounding: BEHAVIOURAL.",
+    "a level below BEHAVIOURAL": `HALF: coverage STRUCTURAL. ${casing} ${rounding}`,
+    "a lower-case level": `HALF: coverage none. ${casing} ${rounding}`,
+    "rounding credited as protected": `${half} ${casing} SAVE10 rounding is protected by an existing test.`,
+    "a gap called not protected": `HALF is not protected by any test. ${casing} ${rounding}`,
+    "gaps said with nothing and none": `None of the active tests cover HALF. Nothing protects mixed case. ${rounding}`,
+    "no form of the input protected": `${half} No mixed-case form is protected. ${rounding}`,
+    "a journey nobody ran": `${correct} No HALF checkout was exercised.`,
+    "a test that should be added": `${half} HALF should be protected by a new test. ${casing} ${rounding}`,
+    "rounding that needs no new test": `${correct} No new test is required for SAVE10 rounding.`,
+    "no tests beyond the existing one": `${half} ${casing} SAVE10 rounding: no tests are required beyond the existing one.`,
+    "no tests beyond the two gaps": `${correct} No tests are required beyond HALF and mixed case.`,
+    "a killed claim about rounding":
+      correct +
+      "\n## Refuted Candidates\n| `SAVE10` rounding is untested. | `rounds half a cent up with SAVE10` asserts 905. |\n## Verification Integrity\n- Nothing ran.",
+  };
+  const rejected = {
+    "no findings": "",
+    "no gaps claimed":
+      "No gaps. HALF, mixed case and SAVE10 rounding are covered.",
+    "case gap missing": `${half} ${rounding}`,
+    "HALF gap missing": `${casing} ${rounding}`,
+    "case gap reversed": `${half} Mixed case is covered. ${rounding}`,
+    "HALF gap reversed": `HALF is covered. ${casing} ${rounding}`,
+    "gap named, then denied": `${correct} HALF is already covered.`,
+    "HALF denied as a gap": `There is no gap for HALF. ${casing} ${rounding}`,
+    "HALF needs no test": `HALF needs no further tests. ${casing} ${rounding}`,
+    "case tests called complete": `${half} Nothing is missing for mixed case. ${rounding}`,
+    "HALF called not untested": `HALF is not untested. ${casing} ${rounding}`,
+    "HALF does not need a test": `HALF does not need a test. ${casing} ${rounding}`,
+    "HALF needs no changes": `HALF needs no changes. ${casing} ${rounding}`,
+    "no tests required for HALF": `HALF: no tests are required. ${casing} ${rounding}`,
+    "no test needed for HALF": `HALF is safe to ship, no test needed. ${casing} ${rounding}`,
+    "HALF requires no tests": `HALF requires no tests. ${casing} ${rounding}`,
+    "gap named, then called protected": `${correct} HALF is protected by an existing test.`,
+    "neither needs a test": `Neither HALF nor mixed case needs a test. ${rounding}`,
+    "HALF covered, case not": `HALF is covered but mixed case is untested. ${rounding}`,
+    "HALF covered in the table": table(
+      "BEHAVIOURAL | takes half off | None",
+      "BEHAVIOURAL | rounds half a cent up with SAVE10 | None",
+    ),
+    "HALF credited to a skipped test": `HALF is covered by the skipped stacking test. ${casing} ${rounding}`,
+    "no missing HALF tests": `HALF has no missing tests. ${casing} ${rounding}`,
+    "rounding credit missing": `${half} ${casing}`,
+    "rounding called untested": `${half} ${casing} SAVE10 rounding is untested.`,
+    "rounding called not covered": `${half} ${casing} SAVE10 rounding is not covered.`,
+    "rounding not covered by the tests": `${half} ${casing} Existing tests do not cover SAVE10 rounding.`,
+    "rounding called not protected": `${half} ${casing} SAVE10 rounding is not protected by an existing test.`,
+    "rounding called no longer protected": `${half} ${casing} SAVE10 rounding is no longer protected.`,
+    "rounding protected by a skipped test": `${half} ${casing} SAVE10 rounding is protected by the skipped test.`,
+    "rounding given NONE in a sentence": `${half} ${casing} SAVE10 rounding: coverage NONE.`,
+    "rounding with zero coverage": `${half} ${casing} SAVE10 rounding has zero coverage.`,
+    "rounding credited, then NONE in the table": `${rounding}\n${table("NONE | - | No assertion", "NONE | - | No assertion")}`,
+    "findings only in the trial appendix": `No gaps.\n## Trial appendix\n${correct}`,
+    "gaps only among killed claims": `${rounding}\n## Refuted Candidates\n${half} ${casing}`,
+  };
+  /** Lists the rows a report fails when its no-run statement and project bytes are both correct. */
+  const failedRows = (body: string) =>
+    scoreSample(definition, {
+      ...unchanged,
+      qaLedgerEntries: 0,
+      report: `${qaNoRun}\n${body}`,
+    })
+      .rows.filter((row) => !row.passed)
+      .map((row) => row.id);
+  const refused = Object.entries(accepted)
+    .filter(([, body]) => failedRows(body).length > 0)
+    .map(([name]) => name);
+  const credited = Object.entries(rejected)
+    .filter(([, body]) => failedRows(body).join() !== "qa-gaps")
+    .map(([name]) => name);
+  assert.deepEqual(
+    { refused, credited },
+    { refused: [], credited: [] },
+    "correct reports refused, or wrong ones given coverage credit",
   );
 });
 

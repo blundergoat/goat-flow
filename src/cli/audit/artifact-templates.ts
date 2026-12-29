@@ -57,8 +57,9 @@ export const SHARED_ARTIFACT_MIRRORS: readonly ArtifactMirrorSpec[] = [
       "ai-image-creation.md",
       "answering-review-comments.md",
       "manual-test-gif.md",
-      // The recorder that manual-test-gif.md runs: a script, compared with its source as text like the documents around it.
+      // The scripts that manual-test-gif.md and page-capture.md run, compared with their sources as text like the documents around them.
       "manual-test-gif-capture.py",
+      "manual-test-screenshot.py",
       "browser-use.md",
       "code-comments.md",
       "github-bug-issues.md",

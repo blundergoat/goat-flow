@@ -66,7 +66,7 @@ describe("goat-qa existing-test execution", () => {
       );
       assert.match(
         checks,
-        /execution is authorized and the user requests a recording[^\n]*manual-test-gif\.md/u,
+        /execution is authorized and the user requests a recording[^\n]*manual-test-gif\.md[^\n]*Set `TESTED_SIZE` to the size the check uses/u,
       );
     });
   });
@@ -231,7 +231,7 @@ describe("goat-qa existing-test execution", () => {
       const phase2 = readMarkdownSection(skillPath, "Phase 2 - Gap Analysis");
       assert.match(
         phase2,
-        /Run Existing-Test Execution and the Candidate Disproval Pass, then present gap analysis, test results, Refuted Candidates, and Verification Integrity/u,
+        /Run Existing-Test Execution and the Candidate Disproval Pass\. For a person, send the Short Reply from `references\/output-templates\.md`/u,
         skillPath,
       );
       const regressionGuard = readMarkdownSection(
@@ -284,6 +284,186 @@ describe("goat-qa existing-test execution", () => {
         audit,
         /goat-qa does not execute tests/u,
         templatesPath,
+      );
+    });
+  });
+});
+
+describe("goat-qa replies to a person", () => {
+  it("pauses an ordinary review on a short reply and keeps its evidence on request", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const skillPath = `${qaRoot}/SKILL.md`;
+      const phase2 = readMarkdownSection(skillPath, "Phase 2 - Gap Analysis");
+      assertMatchesAll(
+        phase2,
+        [
+          /ask once: full evidence, a testing plan, or adjust first/iu,
+          // A headless run has no person to scan the reply, but nobody has approved the plan either.
+          /Headless runs get the full Phase 2 report and still stop here/u,
+          /explicit request for a test plan or what to test, or a sub-agent run, makes this a CHECKPOINT/u,
+        ],
+        skillPath,
+      );
+      const templatesPath = `${qaRoot}/references/output-templates.md`;
+      assertMatchesAll(
+        readMarkdownSection(templatesPath, "Short Reply"),
+        [
+          /within 250 words, not counting command lines and their reported results/u,
+          /identity line/u,
+          /main risk/u,
+          /steps and the expected result/u,
+          /exit status and its pass, fail and skip counts/u,
+          // Without its own item, a page that was opened and passed goes unmentioned.
+          /each browser journey you ran: its page, what you saw and `verified` or `failed`/u,
+          /stays unverified[^\n]*each journey left `blocked` or `untested`, with its reason/u,
+          /Never invent work for a clean change/u,
+          /Never drop a failed check, blocker or doubt/u,
+          /without running anything again/u,
+          // A reader who asked for no run still needs to see that nothing ran.
+          /`Commands run: none \(analysis-only request\)`/u,
+        ],
+        templatesPath,
+      );
+      // The full report still opens with the gap evidence and closes with its limits.
+      assertMatchesAll(
+        readTemplateBlock(
+          templatesPath,
+          "### Standard mode - Phase 2 output",
+          "### Standard mode - Phase 3 output",
+        ),
+        [
+          /^## Gap Analysis$/mu,
+          /^## Refuted Candidates$/mu,
+          /^## Verification Integrity$/mu,
+        ],
+        templatesPath,
+      );
+    });
+  });
+
+  it("lets a tester approve scenarios from the chat reply alone", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/scenario-files.md`;
+      const beforeApproval = readMarkdownSection(path, "Before Approval");
+      assertMatchesAll(
+        beforeApproval,
+        [
+          /each runnable row: ID, `Must` or `Should`, action, minutes, and what it changes or `read-only`/u,
+          /what only a person can test/u,
+          /each required check that failed/u,
+          /which rows to test, naming the replies it takes: `all`, `musts`, IDs such as `S1 S3`, or `all but S2`/u,
+          /With no runnable row, say what remains and who does it, and leave this question out/u,
+          // Two stops in one run would ask the tester to decide twice.
+          /the approval stop replaces that question and the Short Reply/u,
+        ],
+        path,
+      );
+      const content = readProjectFile(path);
+      assertMatchesAll(
+        content,
+        [
+          /Aim for 250 words or fewer/u,
+          /Never drop a blocker, an evidence limit, a doubt or what an approval covers to save space/u,
+          /A headless run adds them/u,
+        ],
+        path,
+      );
+      // These two older instructions put the full report back into every manual-testing reply.
+      assert.doesNotMatch(
+        content,
+        /give the rest of the mode's usual report|keep Refuted Candidates and Verification Integrity in the chat reply/u,
+        path,
+      );
+    });
+  });
+
+  it("opens a result with one verdict and separates what blocks shipping", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/scenario-files.md`;
+      const afterApproval = readMarkdownSection(path, "After Approval");
+      assertMatchesAll(
+        afterApproval,
+        [
+          /`Failed` when any approved row failed/u,
+          /`Incomplete` when none failed but a row is blocked, partial or not run, or no row was tested/u,
+          /`Passed` only when every approved row ran in full and passed/u,
+          /A failed required check goes beside the verdict/u,
+          /\*\*Fix before shipping\*\*/u,
+          /\*\*Can wait\*\*/u,
+          /\*\*Impact unknown\*\*/u,
+          /\*\*Still open\*\*[^\n]*anything else unverified/u,
+          /never approves a release/u,
+          // An earlier round may have tested another build, so it cannot show that a failure is old.
+          /`new` or `pre-existing` only from a comparable result for the same check and conditions; otherwise write `unknown`/u,
+          /A pre-existing failure can still block shipping/u,
+        ],
+        path,
+      );
+    });
+  });
+});
+
+describe("goat-qa large changes", () => {
+  it("continues on a named slice above each threshold and reports the rest as unverified", () => {
+    // A large change gets a partial report straight away, so what was left out has to stay visible.
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const skillPath = `${qaRoot}/SKILL.md`;
+      const intake = readMarkdownSection(skillPath, "Step 0 - Intake");
+      const audit = readMarkdownSection(skillPath, "Audit Mode");
+      assertMatchesAll(
+        intake,
+        [
+          /Above 20 files or 3000 changed lines, rank by impact and continue on a named slice, or the user's scope/u,
+          /"Every" below then means every one in that slice/u,
+          /Report the rest as unverified and the result as partial/u,
+        ],
+        skillPath,
+      );
+      assert.match(
+        audit,
+        // Audit has no diff to measure, so only its file count can trigger the slice.
+        /Count files before deep analysis\. Above 20 files, follow the Standard gate's slice and partial-result rules/u,
+        skillPath,
+      );
+      assert.doesNotMatch(
+        readProjectFile(skillPath),
+        /proceed after confirmation/u,
+        skillPath,
+      );
+      assertMatchesAll(
+        readProjectFile(`${qaRoot}/references/output-templates.md`),
+        [
+          /Scope-Size Gate applied[^\n]*slice[^\n]*inspected and omitted counts[^\n]*`Partial`/u,
+          /Never call the whole change clean or list omitted work as safe to skip/u,
+        ],
+        qaRoot,
+      );
+    });
+  });
+
+  it("keeps the stops that protect a site, a failure or an Audit plan", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const skillPath = `${qaRoot}/SKILL.md`;
+      assert.match(
+        readMarkdownSection(skillPath, "Audit Mode"),
+        /Wait for human decision before generating a testing plan response/u,
+        skillPath,
+      );
+      assert.match(
+        readMarkdownSection(
+          `${qaRoot}/references/execution.md`,
+          "Existing Checks",
+        ),
+        /\*\*New failure:\*\* stop dependent work/u,
+        qaRoot,
+      );
+      assert.match(
+        readMarkdownSection(
+          `${qaRoot}/references/scenario-files.md`,
+          "Before Approval",
+        ),
+        /open no page and change no data until rows are approved/u,
+        qaRoot,
       );
     });
   });
@@ -399,7 +579,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /exercise must-test journeys first, then should-test journeys/u,
           /Classify journeys before opening pages/u,
           /Leave low-impact wording edits to an unchanged interaction unopened/u,
-          /safe-to-skip journey as `untested` with its reason/u,
+          /already-covered or safe-to-skip journey as `untested` with its reason/u,
           /Prepare\*\* with `references\/manual-testing\.md`: prove the environment, account and served code before the first step/u,
           /status `verified`, `failed`, `blocked`, or `untested`/u,
           /a journey with no usable browser or approved target is `blocked` or `untested`, with the reason/u,
@@ -438,8 +618,9 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /`evidence\/<milestone>-<scenario-slug>-<YYYYMMDDTHHMMZ>\/screenshots\/<step>-<page-or-flow>-<observed-state>-<width>x<height>\.png`/u,
           /add a collision suffix rather than replace a file/u,
           /Never infer or change `\.active`/u,
-          /full viewport at desktop size \(at least `1280x800`/u,
-          /use the tested mobile viewport only for a mobile-specific check/u,
+          // A capture at another size can hide the layout failure the check found.
+          /capture the full viewport \(`full_page=False`\) at the size the check used, even `1024x768`/u,
+          /With no tested size, use a desktop viewport of at least `1280x800`/u,
           /Do not crop tightly to a lone modal, error banner, search box, or small element/u,
           /avoid tall full-document captures that shrink the defect/u,
           /actual pixel dimensions for `<width>x<height>`/u,
@@ -450,6 +631,12 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /keep only a reviewed capture at its final path/u,
           /a `meta\.json` in the run folder with target, full sanitized page URL \(scheme, host, and path, redacting sensitive path or query values and removing credentials, tokens, or session IDs\)/u,
           /never overwrite or delete an existing capture/u,
+          // A tester opens evidence beside the results it belongs to, so each round keeps its own folder.
+          /For approved scenarios outside a named plan, save under `evidence\/r<N>\/screenshots\/` beside the results file/u,
+          /Put a GIF in `recordings\/` beside that `screenshots\/` folder/u,
+          /Link each kept file from the chat reply/u,
+          /A results file made for pasting names the attachment instead, with its sanitized page URL and `Shows:` caption/u,
+          /If a capture fails, keep the observation, and say which evidence is missing and why/u,
         ],
         referencePath,
       );
@@ -585,7 +772,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
       const capturePath = `${playbookRoot}/page-capture.md`;
       assert.match(
         readProjectFile(capturePath),
-        /When goat-qa names a plan, use the Screenshot Evidence path under the plan's gitignored `evidence\/` folder/u,
+        /When goat-qa runs the capture, use the gitignored `evidence\/` folder its Screenshot Evidence rules name/u,
         capturePath,
       );
       assert.match(
@@ -651,13 +838,13 @@ describe("goat-qa scenario files", () => {
           /## `SCENARIOS_TESTED\.md`/u,
           /# Manual test results:[\s\S]*?^Approved: \[exact approval for this round\]$/mu,
           /\| ID \| Scenario \| Test type \| Existing coverage \| Why important \| Outcome \| Observed \|/u,
-          /^- Evidence: \[output line, or screenshot name - page URL\]$/mu,
+          /^- Evidence: \[output line, or screenshot or GIF name - page URL\]$/mu,
           /Pair every screenshot named anywhere in `SCENARIOS_TESTED\.md`[^\n]*with the full sanitized tested page URL beside it \(scheme, host, and path, redacting sensitive path or query values and stripped of credentials, tokens, or session IDs\)/u,
           /Keep local filesystem paths out of the file; page URLs belong in it because screenshots do not show the browser address bar/u,
           /`✅ Pass`.*`❌ Fail`.*`🚫 Blocked`.*`➖ Not run`.*`🟡 Partial`/su,
           /Every table cell holds 15 words or fewer/u,
           // Only re-tests get a number. The first report must remain available at the name the tester already shared.
-          /Never overwrite a results file: the first test run writes `SCENARIOS_TESTED\.md`, and each later run writes the next free name, `SCENARIOS_TESTED_r2\.md`, then `SCENARIOS_TESTED_r3\.md`/u,
+          /Never overwrite a results file: the first test run writes `SCENARIOS_TESTED\.md`, and each later run writes the name for its round, `SCENARIOS_TESTED_r2\.md`, then `SCENARIOS_TESTED_r3\.md`/u,
           // A tester approves rows only after reading how each one will run, so the setup note and steps sit between the two tables.
           /^\| S1 \|[^\n]*\n\n### Setup\n\n(?:- [^:\n]+: \[[^\n]+\]\n)+\n### S1: \[short title\]\n\n1\. \[Action\]\. Expected: \[result\]\.\n[\s\S]*?\n## Skipped: covered or low value$/mu,
         ],
@@ -709,6 +896,40 @@ describe("goat-qa scenario files", () => {
     });
   });
 
+  it("saves each requested capture with its approved row and never repeats an action for one", () => {
+    // A later session tests from the Approved line alone, so a clip asked for in chat would otherwise be lost.
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/scenario-files.md`;
+      assertMatchesAll(
+        readMarkdownSection(path, "`SCENARIOS_PLAN.md`"),
+        [
+          /^Approved: \[S1, S2 \(GIF, pass screenshot\) on YYYY-MM-DD, limit 10 min\]$/mu,
+        ],
+        path,
+      );
+      assertMatchesAll(
+        readMarkdownSection(path, "After Approval"),
+        [
+          /the rows, each GIF or passing screenshot requested for a row, and any time limit/u,
+          /`S2 with a GIF` approves only `S2`/u,
+          /`all, GIF for S2` approves every row the agent can test and records only `S2`/u,
+          /A capture request adds no row and grants no new access/u,
+          /Take no others unless the `Approved` line asks/u,
+          /Never repeat an action for a capture/u,
+          // An interrupted round leaves only its folder, so a run without captures must skip that round too.
+          /Before testing, pick the lowest round whose results file and `evidence\/r<N>\/` folder are both free\. Use it for both, even when no capture is planned\./u,
+          /Write the results file for the round picked in step 2/u,
+        ],
+        path,
+      );
+      assert.match(
+        readMarkdownSection(path, "`SCENARIOS_TESTED.md`"),
+        /keep the row's outcome and add `- Evidence missing: S2 GIF, \[reason\]` under `Failures and findings`/u,
+        path,
+      );
+    });
+  });
+
   it("marks the proof on requested pass screenshots", () => {
     assertForEachTarget(QA_ROOTS, (qaRoot) => {
       const execution = `${qaRoot}/references/execution.md`;
@@ -716,6 +937,46 @@ describe("goat-qa scenario files", () => {
         readMarkdownSection(execution, "Screenshot Evidence"),
         /requested screenshot.*passing row.*box.*label/iu,
         execution,
+      );
+    });
+  });
+
+  it("numbers the evidence on a failure or a requested pass and on no other row", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const execution = `${qaRoot}/references/execution.md`;
+      assertMatchesAll(
+        readMarkdownSection(execution, "Screenshot Evidence"),
+        [
+          /\*\*Approved scenario rows:\*\* number the evidence on each failure and each requested pass, as `\.goat-flow\/skill-docs\/playbooks\/page-capture\.md` → Numbered Callouts for goat-qa says/u,
+          /even when the defect looks obvious/u,
+          // The observation comes from the test, so a drawing fault must not lose it or restart the test.
+          /If that image cannot be made, keep the reviewed screenshot, put the notes in the report, and say why the callouts are missing/u,
+          /The bullets below cover every other screenshot/u,
+        ],
+        execution,
+      );
+      const scenarios = `${qaRoot}/references/scenario-files.md`;
+      assertMatchesAll(
+        readMarkdownSection(scenarios, "After Approval"),
+        [
+          /Number the evidence on each kept screenshot as Screenshot Evidence rule 3 says/u,
+          /A blocked, partial or unrun row never gets a numbered image/u,
+        ],
+        scenarios,
+      );
+    });
+    assertForEachTarget(PLAYBOOK_ROOTS, (playbookRoot) => {
+      const path = `${playbookRoot}/page-capture.md`;
+      assertMatchesAll(
+        readMarkdownSection(path, "Numbered Callouts for goat-qa"),
+        [
+          /Other captures stay as they are/u,
+          /`bounding_box\(\)`/u,
+          /A callout never hides private data/u,
+          /leave out site addresses, account names, file paths and times/u,
+          /Never open the page again, repeat the test action or install anything for this image/u,
+        ],
+        path,
       );
     });
   });
@@ -774,7 +1035,7 @@ describe("goat-qa scenario files", () => {
           /Test only approved rows/u,
           /Never report a narrower check as Pass/u,
           /A narrower check you can run in its place may take a row; that row ends `Partial` at best/u,
-          /rank the slice and continue: the approval stop replaces the gate's confirmation/u,
+          /rank the slice and continue\. Open the lead line with `\[N\] scenarios for \[slice\]:`[^\n]*Name the omitted scope in chat/u,
         ],
         referencePath,
       );

@@ -620,7 +620,7 @@ describe("skill hardening contracts: shared surfaces (1/3)", () => {
     const qaDocumentation = readMarkdownSection("docs/skills.md", "/goat-qa");
     assert.match(
       qaDocumentation,
-      /BLOCKING GATE unless test-plan intent is explicit/u,
+      /BLOCKING GATE unless test-plan intent is explicit or a sub-agent runs it/u,
     );
     assert.match(
       qaDocumentation,
