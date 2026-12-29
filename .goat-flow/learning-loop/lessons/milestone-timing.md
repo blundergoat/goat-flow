@@ -1,6 +1,6 @@
 ---
 category: milestone-timing
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-29
 ---
 
 **Scope:** Milestone timing receipts - prospective measurement, category changes, activation and finalization. Plan state and release accounting are in [milestone-accounting.md](milestone-accounting.md); estimates are in [milestone-estimates.md](milestone-estimates.md).
@@ -156,12 +156,14 @@ Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI p
 **Decision changed:** Before calling a milestone rewrite or report line finished, replay it with Windows line endings, emoji, pasted terminal output, and an owner's note, table, checklist item and copied example beside the generated text.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-12-28
+**Incident count:** 3 | **Latest occurrence:** 2026-12-29
 
-**Prevention:** Run the new code on a scratch milestone for each kind of text and compare the saved bytes. In a line pattern, use `[^\n]*` where a carriage return may precede the newline, because JavaScript's dot stops at it. Before printing a milestone field on a report line, replace the characters in `src/cli/terminal-safe-text.ts` (search: `UNSAFE_SINGLE_LINE_CHARACTER`). Redaction removes secrets and leaves terminal codes in place. Let the code that reads a section and the code that rewrites it share one rule for which lines are generated. When a section moves, check what now falls inside it.
+**Prevention:** Run the new code on a scratch milestone for each kind of text and compare the saved bytes. In a line pattern, use `[^\n]*` where a carriage return may precede the newline, because JavaScript's dot stops at it. Before printing a milestone field on a report line, replace the characters in `src/cli/terminal-safe-text.ts` (search: `UNSAFE_SINGLE_LINE_CHARACTER`). Redaction removes secrets and leaves terminal codes in place. Let the code that reads a section and the code that rewrites it share one rule for which lines are generated. When a section moves, check what now falls inside it. When a rule decides which lines to skip, mix good rows, damaged rows and notes in random order and confirm that every accepted receipt counts every row.
 
 **What happened:** A change made timing updates replace only the receipt's own lines, and all 56 receipt tests passed. A scratch replay with Windows line endings then left the old budget line beside the new one. Later, all 268 plan-report tests passed while a blocked milestone's reason still sent a pasted colour code and a text-direction mark to the terminal. Both were fixed before handoff.
 
 **Evidence:** `src/cli/plans-time-receipt.ts` (search: `function classifyReceiptLines`) and `src/cli/plans-check-summary.ts` (search: `UNSAFE_REPORT_CHARACTERS`) hold the fixes. `test/unit/plans-time-placement.test.ts` (search: `Windows line endings`) and `test/unit/plans-check.test.ts` (search: `prints a safe reason for the block`) keep both cases.
 
 **Recurrence 2026-12-28:** Moving a new receipt to the end of the file put everything the owner added later inside its section. A small table there blocked the clock, and an open checklist item let a finished milestone pass the strict check. The reader and the rewriter also used separate patterns, so a commented copy of the table header made the next save hide the real table. My own tests covered only plain notes; three separate reviews of the pull request found the rest. The first repair then recognised a stray row only by the CLI's own id, so a row the owner had named lost its time with no warning. `test/unit/plans-time-placement.test.ts` (search: `keeps ${name} and a visible timing table`) and the test after it cover these cases.
+
+**Recurrence 2026-12-29:** The shared rule still skipped real time. It took any line with a pipe for the start of an owner's table, so a sentence such as `Waiting on Ann | Bob` hid the timing row below it. A row with a mistyped category after a blank line vanished the same way: a replay with six recorded minutes saved one as measured. Review bots found both on the pull request after every test had passed. In 40,000 random receipts the old rule accepted 3,628 with time missing and the repaired rule accepted none. `src/cli/plans-time-receipt.ts` (search: `function readTableOwner`) holds the repair, and `test/unit/plans-time-placement.test.ts` (search: `a mistyped category below a blank line`) covers it.

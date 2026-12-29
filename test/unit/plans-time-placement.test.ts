@@ -197,14 +197,20 @@ describe("plans time: existing receipt", () => {
     });
   });
 
-  // The parser cannot read a row that lost a pipe, so rewriting the table would silently lose the time it records.
+  // The parser cannot read a damaged row, so rewriting the table would silently lose the time it records.
   const damagedCells = `M01-S02 | proof | ${receiptStamp(170)} | ${receiptStamp(180)} | 10 | closed`;
-  for (const [name, row] of [
-    ["closing pipe", `| ${damagedCells}\n`],
-    ["opening pipe", `${damagedCells} |\n`],
-    ["opening pipe below a blank line", `\n${damagedCells} |\n`],
+  const lostPipe = /Timing Receipt is invalid: .*opening or closing pipe/u;
+  for (const [name, row, reason] of [
+    ["no closing pipe", `| ${damagedCells}\n`, lostPipe],
+    ["no opening pipe", `${damagedCells} |\n`, lostPipe],
+    ["no opening pipe below a blank line", `\n${damagedCells} |\n`, lostPipe],
+    [
+      "a mistyped category below a blank line",
+      `\n| ${damagedCells.replace("proof", "prrof")} |\n`,
+      /Timing Receipt is invalid: .*segment 2 is not parseable/u,
+    ],
   ] as const) {
-    it(`refuses a row with no ${name} without changing the file`, () => {
+    it(`refuses a row with ${name} without changing the file`, () => {
       const body = `${header}${sections}\n${pausedReceipt()}${row}`;
       withMilestone(body, (milestonePath) => {
         assert.throws(
@@ -214,7 +220,7 @@ describe("plans time: existing receipt", () => {
               { action: "start", category: "product" },
               200,
             ),
-          /Timing Receipt is invalid: .*opening or closing pipe/u,
+          reason,
         );
         assert.equal(readFileSync(milestonePath, "utf-8"), body);
       });
@@ -276,6 +282,16 @@ describe("plans time: existing receipt", () => {
       2,
     ],
     [
+      "a sentence that ends in a pipe right under the table",
+      "Waiting on Ann | Bob |\n",
+      2,
+    ],
+    [
+      "a sentence with a pipe right above a row",
+      `\nWaiting on Ann | Bob to confirm.\n| M01-S02 | proof | ${receiptStamp(170)} | ${receiptStamp(230)} | 60 | closed |\n`,
+      3,
+    ],
+    [
       "a row with the owner's own id below a blank line",
       `\n| import-2 | proof | ${receiptStamp(170)} | ${receiptStamp(230)} | 60 | closed |\n`,
       3,
@@ -286,7 +302,9 @@ describe("plans time: existing receipt", () => {
       withMilestone(body, (milestonePath) => {
         recordOneMinute(milestonePath, 300);
         const saved = readFileSync(milestonePath, "utf-8");
-        assert.ok(saved.includes(tail.trim()), saved);
+        // Saving moves a stray row up into the table, so each line is looked for on its own.
+        for (const line of tail.trim().split("\n"))
+          assert.ok(saved.includes(line), saved);
         assert.ok(
           saved.includes(`**Budget comparison:** ${minutes}m recorded`),
           saved,

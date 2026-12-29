@@ -77,14 +77,38 @@ const ALLOCATED_MINUTES_PATTERN =
 const RECEIPT_ROW = /^\s*\|.*\|\s*$/u;
 /** The timing table's header, even when a hand edit removed its first pipe. */
 const TIMING_TABLE_HEADER = /^\s*\|?\s*Segment\s*\|\s*Category\b/iu;
-/** A timing row on its own, known by the CLI's id or, when the owner chose another id, by its start time. */
+/** A timing row on its own, known by its start time or by the CLI's id and category, so one mistyped cell cannot hide it. */
 const TIMING_ROW =
-  /^\s*\|?\s*(?:M\d*-S\d+\s*\|\s*(?:product|proof|other)\s*\||[^|]+\|\s*(?:product|proof|other)\s*\|\s*\d{4}-\d{2}-\d{2}T)/iu;
-/** A line that starts or ends like a table row. */
-const ROW_EDGE = /^\s*\||\|\s*$/u;
+  /^\s*\|?\s*(?:M\d*-S\d+\s*\|\s*(?:product|proof|other)\s*\||[^|]+\|[^|]*\|\s*\d{4}-\d{2}-\d{2}T)/iu;
+/** A line that starts like a table row, or ends like one after enough pipes for six cells. */
+const ROW_EDGE = /^\s*\||(?:\|[^|]*){5}\|\s*$/u;
+/** The dashes under a table's header, which Markdown needs before it shows a table. */
+const TABLE_DIVIDER = /^\s*\|?(?:\s*:?-+:?\s*\|)+(?:\s*:?-+:?)?\s*$/u;
 
 /** Who wrote one line of a receipt section: a CLI field or table row, a table row that lost a pipe, or null for the owner's own text. */
 export type ReceiptLineKind = "field" | "row" | "damaged" | null;
+
+/** Whose table a line sits in: the clock's, one the owner added, or null outside any table. */
+type ReceiptTable = "timing" | "owner" | null;
+
+/**
+ * Decide whose table a line belongs to, given the line below it and the table the line above it was in.
+ *
+ * A table's first line decides for the whole table, so an owner's table may mention a segment in a later row.
+ */
+function readTableOwner(
+  line: string,
+  nextLine: string,
+  current: ReceiptTable,
+): ReceiptTable {
+  // A line without any pipe ends the current table.
+  if (!line.includes("|")) return null;
+  if (TIMING_TABLE_HEADER.test(line)) return "timing";
+  if (current !== null) return current;
+  if (TIMING_ROW.test(line)) return "timing";
+  // A sentence with a pipe is no table, so it must not hide a timing row right below it.
+  return TABLE_DIVIDER.test(nextLine) ? "owner" : null;
+}
 
 /**
  * Label each line of a Timing Receipt section, so reading and saving agree on which lines are the clock's and which are the owner's.
@@ -96,22 +120,16 @@ export type ReceiptLineKind = "field" | "row" | "damaged" | null;
  */
 export function classifyReceiptLines(section: string): ReceiptLineKind[] {
   const visible = maskNonRenderedMarkdown(section);
-  let table: "timing" | "owner" | null = null;
-  const kinds = visible.split("\n").map((line): ReceiptLineKind => {
-    // A line without any pipe ends the current table.
-    if (!line.includes("|")) {
-      table = null;
-      return null;
-    }
-    // Only a table's first line decides whose it is, so an owner's table may mention a segment in a later row.
-    const isHeader = TIMING_TABLE_HEADER.test(line);
-    const isTimingRow = TIMING_ROW.test(line);
-    if (isHeader) table = "timing";
-    else table ??= isTimingRow ? "timing" : "owner";
-    if (table === "owner") return null;
+  let table: ReceiptTable = null;
+  const kinds = visible.split("\n").map((line, index, all): ReceiptLineKind => {
+    table = readTableOwner(line, all[index + 1] ?? "", table);
+    if (table !== "timing") return null;
     if (RECEIPT_ROW.test(line)) return "row";
     // Example: "Waiting on Ann | Bob" typed straight under the table is a note, not a row that lost a pipe.
-    return isHeader || isTimingRow || ROW_EDGE.test(line) ? "damaged" : null;
+    const isDamaged = [TIMING_TABLE_HEADER, TIMING_ROW, ROW_EDGE].some(
+      (pattern) => pattern.test(line),
+    );
+    return isDamaged ? "damaged" : null;
   });
   // A field can wrap its value onto the next line, so every line of the match belongs to it.
   for (const pattern of [
