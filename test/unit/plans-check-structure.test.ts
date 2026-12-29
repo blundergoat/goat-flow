@@ -149,12 +149,13 @@ describe("plans check: parallel lanes", () => {
       assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.equal(result.stderr, "");
       const lines = result.stdout.split("\n");
-      assert.deepEqual(lines.slice(4, 8), [
+      assert.deepEqual(lines.slice(0, 4), [
         "active: M18 (in-progress) | lane: go",
         "active: M19 (in-progress) | lane: php",
         "plan: 2 active milestones (cap 2)",
         "waiting: M20 | needs M18 (in-progress), M19 (in-progress); cap 2 full: M18 (in-progress), M19 (in-progress)",
       ]);
+      assert.match(lines[4] ?? "", /^M17-shared-baseline\.md: /u);
       assert.match(lines[8] ?? "", /^plan: 12 min estimated/u);
     }
     const legacy = runPlansCheck(
@@ -168,7 +169,8 @@ describe("plans check: parallel lanes", () => {
       legacy.stdout.split("\n").filter((line) => line.startsWith("error:")),
       ["error: plan: multiple active milestones: M18, M19"],
     );
-    assert.doesNotMatch(legacy.stdout, /^active:|\(cap /mu);
+    assert.match(legacy.stdout, /^active: M18 \(in-progress\)$/mu);
+    assert.doesNotMatch(legacy.stdout, /lane|\(cap /u);
   });
 
   /** Writes lane fixtures proving a second lane never satisfies a prerequisite that is still in progress. */
@@ -541,6 +543,33 @@ describe("plans check: structure, identity, and dependencies", () => {
     }
   });
 
+  // The author wrote one summary and no trace of the other, so blaming an old heading would send them looking for text that is not there.
+  // Filesystem side effects: writes a temporary plan folder and removes it when the test ends.
+  it("names a missing summary as absent when no legacy heading exists", () => {
+    const temporaryRoot = mkdtempSync(
+      join(tmpdir(), "goat-flow-plan-absent-language-"),
+    );
+    const planPath = writeCheckFixture(
+      temporaryRoot,
+      canonicalMilestoneBody().replace(
+        "## Scope",
+        `## What problem are we solving\n\n${VALID_PROBLEM_STATEMENT}\n\n## Scope`,
+      ),
+    );
+
+    try {
+      const result = runPlansCheck(planPath, "--strict");
+      assert.equal(result.status, 1, result.stdout);
+      assert.match(
+        result.stdout,
+        /current plain-language benefit section is missing; expected "## Who benefits and how"; received "no matching section"/u,
+      );
+      assert.doesNotMatch(result.stdout, /legacy heading only/u);
+    } finally {
+      rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  });
+
   it("strict mode rejects mixed current and legacy plain-language pairs", () => {
     const temporaryRoot = mkdtempSync(
       join(tmpdir(), "goat-flow-plan-mixed-language-"),
@@ -556,7 +585,7 @@ describe("plans check: structure, identity, and dependencies", () => {
       assert.equal(result.status, 1, result.stdout);
       assert.match(
         result.stdout,
-        /current plain-language benefit section is missing/u,
+        /current plain-language benefit section is missing;.+received "legacy heading only"/u,
       );
       assert.match(
         result.stdout,

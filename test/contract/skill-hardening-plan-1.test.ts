@@ -37,30 +37,11 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
         /Before starting or resuming milestone work, read `references\/milestone-examples\.md` → Timing receipts/u,
         skillPath,
       );
+      // The counting, fixed-minute and range rules live in the reference, so the skill must send authors there first.
       assert.match(
         breakdown,
-        /`Forecast range:` is required with a basis/u,
-        skillPath,
-      );
-      assert.match(
-        breakdown,
-        /legacy points and range-only estimates remain valid/u,
-        skillPath,
-      );
-      assert.match(
-        breakdown,
-        /Forecast basis.*agent work units/u,
-        `${skillPath}: forecast inputs are not countable`,
-      );
-      assert.match(
-        breakdown,
-        /exclude .*\[FIXED\].*add fixed minutes once/iu,
-        `${skillPath}: fixed proof adds minutes outside the ordinary unit count`,
-      );
-      assert.match(
-        breakdown,
-        /historical `source:` quantiles/u,
-        `${skillPath}: the copied rates must identify their historical pair`,
+        /Before drafting or revising forecasts, read `references\/milestone-examples\.md` → Effort Estimates/u,
+        `${skillPath}: authors can write a forecast without reading its rules`,
       );
       assert.match(
         breakdown,
@@ -84,7 +65,7 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
       );
       assert.match(
         betweenMilestones,
-        /Calibration eligibility starts at `complete`/u,
+        /Calibration eligibility starts at `complete` with reconciled measured time/u,
         skillPath,
       );
     });
@@ -115,6 +96,18 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
           /\[HUMAN\].*excluded.*agent work units/isu,
           `${referencePath}: human-only work is not excluded from agent forecasts`,
         );
+        // The skill only points here, so an author who loses one of these rules cannot find it anywhere else.
+        for (const forecastRule of [
+          /`\[FIXED\]` are excluded from agent work units/u,
+          /add the fixed minutes once to each rounded bound/u,
+          /source: <project receipt count and quantiles/u,
+          /A basis requires its derived range\/headline in both modes/u,
+          /Legacy points and range-only estimates remain valid/u,
+          /Paste the forecast lines `plans check` prints/u,
+          /Writable modes apply corrections and rerun; read-only modes only propose them/u,
+        ]) {
+          assert.match(effortEstimates, forecastRule, referencePath);
+        }
         assert.doesNotMatch(
           effortEstimates,
           /goat-flow plans time start/u,
@@ -160,7 +153,7 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
       );
       assert.match(
         skillGuidance,
-        /existing task, assumption, or kill criterion/,
+        /existing task, assumption, or Stop \/ rescope condition/,
         skillPath,
       );
     });
@@ -444,12 +437,21 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
     );
     assert.match(
       betweenMilestones,
-      /After approval for a non-final milestone, capture learnings, complete it/u,
+      /After approval for a non-final milestone, complete it/u,
+    );
+    assert.match(
+      betweenMilestones,
+      /Capture learnings only after verification failure, course correction or explicit request/u,
     );
     assert.match(planComplete, /no sibling active work/u);
     assert.match(
       planComplete,
       /State forecast against recorded totals per `issue-format\.md` → Forecast presentation/u,
+    );
+    // Folding dropped work into the totals would make the closing comparison describe work nobody delivered.
+    assert.match(
+      planComplete,
+      /across participating milestones, including this pending final one.*Show abandoned, deferred and superseded estimates and recorded time separately/u,
     );
     assert.doesNotMatch(betweenMilestones, /no later milestone activates/u);
 
@@ -471,7 +473,7 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
     assert.match(cli, /plans\.maxActiveMilestones/u);
     assert.match(
       cli,
-      /At cap one, output and the legacy `multiple active milestones` error remain unchanged/u,
+      /At cap one, `active:` rows omit the lane and cap, and strict checks report `multiple active milestones`/u,
     );
     assert.match(cli, /lane names grant no writer ownership/u);
     assert.match(
@@ -680,7 +682,7 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
       const skillGuidance = readProjectFile(skillPath);
       assert.match(
         skillGuidance,
-        /After approval for a non-final milestone, capture learnings, complete it, re-read\/update the selected eligible milestone/u,
+        /After approval for a non-final milestone, complete it, re-read\/update the selected eligible milestone/u,
         skillPath,
       );
       assert.match(

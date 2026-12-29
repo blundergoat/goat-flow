@@ -5,6 +5,8 @@
  * module owns that portable format without reading project files or event logs.
  */
 import { CLIError } from "./cli-error.js";
+import { BUDGET_COMPARISON_LINE } from "./plans-budget.js";
+import { maskNonRenderedMarkdown } from "./rendered-markdown.js";
 import type { PlanEffortSplit } from "./plans-effort.js";
 
 /** Category attached to every closed or open timing span. */
@@ -65,18 +67,94 @@ const TIMING_CATEGORIES: readonly PlanTimeCategory[] = [
   "other",
 ];
 const RECEIPT_STATE_PATTERN =
-  /^(?:\*\*Receipt state:\*\*|Receipt state:)\s*(\S+)\s*$/imu;
+  /^ {0,3}(?:\*\*Receipt state:\*\*|Receipt state:)\s*(\S+)[ \t\r]*$/gimu;
 const RECORDED_SECONDS_PATTERN =
-  /^(?:\*\*Recorded seconds:\*\*|Recorded seconds:)\s*(\d+)\s+total\s*\((\d+)\s+product\s*\/\s*(\d+)\s+proof\s*\/\s*(\d+)\s+other\)\s*$/imu;
+  /^ {0,3}(?:\*\*Recorded seconds:\*\*|Recorded seconds:)\s*(\d+)\s+total\s*\((\d+)\s+product\s*\/\s*(\d+)\s+proof\s*\/\s*(\d+)\s+other\)[ \t\r]*$/gimu;
 const ALLOCATED_MINUTES_PATTERN =
-  /^(?:\*\*Allocated minutes:\*\*|Allocated minutes:)\s*(\d+)\s+total\s*\((\d+)\s+product\s*\/\s*(\d+)\s+proof\s*\/\s*(\d+)\s+other\)\s*$/imu;
+  /^ {0,3}(?:\*\*Allocated minutes:\*\*|Allocated minutes:)\s*(\d+)\s+total\s*\((\d+)\s+product\s*\/\s*(\d+)\s+proof\s*\/\s*(\d+)\s+other\)[ \t\r]*$/gimu;
+
+/** Complete rows of the timing table, including its header and divider. */
+const RECEIPT_ROW = /^\s*\|.*\|\s*$/u;
+/** The timing table's header, even when a hand edit removed its first pipe. */
+const TIMING_TABLE_HEADER = /^\s*\|?\s*Segment\s*\|\s*Category\b/iu;
+/**
+ * A timing row on its own, known by any one of three signs, so a few mistyped cells cannot hide it:
+ * the CLI's id and category, a start time in the third cell, or any cell that pairs a date with its epoch.
+ */
+const TIMING_ROW =
+  /^\s*\|?\s*(?:M\d*-S\d+\s*\|\s*(?:product|proof|other)\s*\||[^|]+\|[^|]*\|\s*\d{4}-\d{2}-\d{2}T|.*\|\s*\d{4}-\d{2}-\d{2}[^|]*\/\s*\d+\s*\|)/iu;
+/** A line that starts like a table row, or ends like one after enough pipes for six cells. */
+const ROW_EDGE = /^\s*\||(?:\|[^|]*){5}\|\s*$/u;
+/** The dashes under a table's header, which Markdown needs before it shows a table. */
+const TABLE_DIVIDER = /^\s*\|?(?:\s*:?-+:?\s*\|)+(?:\s*:?-+:?)?\s*$/u;
+
+/** Who wrote one line of a receipt section: a CLI field or table row, a table row that lost a pipe, or null for the owner's own text. */
+export type ReceiptLineKind = "field" | "row" | "damaged" | null;
+
+/** Whose table a line sits in: the clock's, one the owner added, or null outside any table. */
+type ReceiptTable = "timing" | "owner" | null;
+
+/**
+ * Decide whose table a line belongs to, given the line below it and the table the line above it was in.
+ *
+ * A table's first line decides for the whole table, so an owner's table may mention a segment in a later row.
+ */
+function readTableOwner(
+  line: string,
+  nextLine: string,
+  current: ReceiptTable,
+): ReceiptTable {
+  // A line without any pipe ends the current table.
+  if (!line.includes("|")) return null;
+  if (TIMING_TABLE_HEADER.test(line)) return "timing";
+  if (current !== null) return current;
+  if (TIMING_ROW.test(line)) return "timing";
+  // A sentence with a pipe is no table, so it must not hide a timing row right below it.
+  return TABLE_DIVIDER.test(nextLine) ? "owner" : null;
+}
+
+/**
+ * Label each line of a Timing Receipt section, so reading and saving agree on which lines are the clock's and which are the owner's.
+ *
+ * Fenced and commented examples, other tables and notes that only resemble a field all count as the owner's text.
+ *
+ * @param section - receipt section body exactly as saved; empty text gives one unlabelled line
+ * @returns one label per source line, in order
+ */
+export function classifyReceiptLines(section: string): ReceiptLineKind[] {
+  const visible = maskNonRenderedMarkdown(section);
+  let table: ReceiptTable = null;
+  const kinds = visible.split("\n").map((line, index, all): ReceiptLineKind => {
+    table = readTableOwner(line, all[index + 1] ?? "", table);
+    if (table !== "timing") return null;
+    if (RECEIPT_ROW.test(line)) return "row";
+    // Example: "Waiting on Ann | Bob" typed straight under the table is a note, not a row that lost a pipe.
+    const isDamaged = [TIMING_TABLE_HEADER, TIMING_ROW, ROW_EDGE].some(
+      (pattern) => pattern.test(line),
+    );
+    return isDamaged ? "damaged" : null;
+  });
+  // A field can wrap its value onto the next line, so every line of the match belongs to it.
+  for (const pattern of [
+    RECEIPT_STATE_PATTERN,
+    RECORDED_SECONDS_PATTERN,
+    ALLOCATED_MINUTES_PATTERN,
+    BUDGET_COMPARISON_LINE,
+  ]) {
+    for (const match of visible.matchAll(pattern)) {
+      const firstLine = visible.slice(0, match.index).split("\n").length - 1;
+      kinds.fill("field", firstLine, firstLine + match[0].split("\n").length);
+    }
+  }
+  return kinds;
+}
 
 /**
  * Read one receipt authority field without silently choosing between merge duplicates.
  * Missing fields stay absent for legacy inference; duplicates add a fixed user-facing warning.
  *
  * @param markdown - rendered receipt body selected from the user's milestone
- * @param pattern - anchored field grammar whose first capture carries the field value
+ * @param pattern - global, anchored field grammar whose first capture carries the field value
  * @param fieldLabel - plain-English field name used in a validation warning
  * @param warnings - caller-owned warning list that receives no milestone-controlled values
  * @returns the sole match, or undefined when the field is absent or duplicated
@@ -87,11 +165,7 @@ function readUniqueReceiptField(
   fieldLabel: string,
   warnings: string[],
 ): RegExpMatchArray | undefined {
-  const globalPattern = new RegExp(
-    pattern.source,
-    `${pattern.flags.replace("g", "")}g`,
-  );
-  const fieldMatches = Array.from(markdown.matchAll(globalPattern));
+  const fieldMatches = Array.from(markdown.matchAll(pattern));
 
   // Two rendered values leave users with no trustworthy receipt authority after a merge.
   if (fieldMatches.length > 1) {
@@ -538,26 +612,40 @@ export function parseTimingReceiptMarkdown(
   warnings: string[],
 ): PlanTimingReceipt | undefined {
   if (markdown.trim().length === 0) return undefined;
-  const segments = parseTimingSegments(markdown, warnings);
+  const lines = markdown.split("\n");
+  const kinds = classifyReceiptLines(markdown);
+  // Skipping a row that lost a pipe would silently drop its time from the total.
+  if (kinds.includes("damaged")) {
+    warnings.push(
+      "timing receipt table row is missing its opening or closing pipe",
+    );
+  }
+  const segments = parseTimingSegments(
+    lines.filter((_line, index) => kinds[index] === "row"),
+    warnings,
+  );
   if (segments.length === 0) {
     warnings.push("timing receipt has no parseable segments");
   }
-  const state = parseReceiptState(markdown, segments, warnings);
+  const fields = lines
+    .filter((_line, index) => kinds[index] === "field")
+    .join("\n");
+  const state = parseReceiptState(fields, segments, warnings);
   const receipt: PlanTimingReceipt = { state, segments };
-  const summary = parseTimingSummary(markdown, warnings);
+  const summary = parseTimingSummary(fields, warnings);
   if (summary) receipt.summary = summary;
   warnings.push(...validateTimingReceipt(receipt));
   return receipt;
 }
 
-/** Parse only data rows from the readable receipt table. */
+/** Parse only data rows from the timing table's complete lines. */
 function parseTimingSegments(
-  markdown: string,
+  rows: readonly string[],
   warnings: string[],
 ): PlanTimingSegment[] {
   const segments: PlanTimingSegment[] = [];
   let rowIndex = 0;
-  for (const line of markdown.split("\n")) {
+  for (const line of rows) {
     const columns = readTimingDataColumns(line, warnings);
     if (!columns) continue;
     rowIndex += 1;
@@ -572,7 +660,6 @@ function readTimingDataColumns(
   line: string,
   warnings: string[],
 ): string[] | null {
-  if (!/^\s*\|.*\|\s*$/u.test(line)) return null;
   const columns = line
     .trim()
     .slice(1, -1)

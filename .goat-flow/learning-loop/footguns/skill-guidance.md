@@ -119,7 +119,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Decision changed:** Measure the current per-file budgets and preserve existing rules; shorten only new wording unless the user approves a semantic change.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
-**Incident count:** 7 | **Latest occurrence:** 2026-09-14
+**Incident count:** 8 | **Latest occurrence:** 2026-12-28
 
 **Prevention:** Before editing goat-plan, read the current budget contract and every assertion that reads the affected files. Preserve existing rules and contract-pinned phrases; compact new wording first. An approved cap change does not authorize removing guidance. Sync the four mirrors and rerun focused contracts. After a cap change, distinguish historical counts in ignored plans from live constraints before updating references.
 
@@ -136,6 +136,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 - **Recurrence 2026-08-29:** a mode-order edit hit 2154/2150 and its first trim broke a pinned path-only phrase; the final row ended at 2145/2150 with 24/24: `test/contract/skill-hardening-plan-1.test.ts` (search: `makes explicit no-write signals outrank named-file mutation verbs`).
 
 - **Recurrence 2026-09-14:** Forecast authoring removed existing writing guidance and shortened forecast rules to fit the old caps. The user requested restoration and alignment with other functional skills. The revision preserves every original line in the three canonical files and adds forecasting and task-specificity guidance. Evidence: `workflow/skills/goat-plan/references/issue-format.md` (search: `Use plain professional sentences`), `workflow/skills/goat-plan/references/milestone-examples.md` (search: `Count work before allocating minutes`), and the current per-file budget contract above.
+- **Recurrence 2026-12-28:** rewording one handoff phrase met the cap and passed both planning suites, then failed a shared suite that pins it. Restoring `Plan-only stops` gave `# pass 113`, `# fail 0`: `test/contract/skill-hardening-shared-1.test.ts` (search: `carries explicit build intent through planning into ordinary ACT`).
 
 ---
 

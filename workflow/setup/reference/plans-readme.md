@@ -41,7 +41,7 @@ New plans create `_PROGRESS.md` directly inside the selected plan, initially con
 
 After meaningful planning or implementation batches and at handoff, prepend `## YYYY-MM-DD HH:MM +HH:MM: <short subject>` using the date command. Follow brief outcome notes with `Checks:` and a final `Next:` action and owner. When a milestone timing receipt covers the work, add one `Agent time for this update:` line before `Checks:`. Report active time for the described work from attributable milestone receipts, excluding waits, idle periods, unrelated work and time already reported. Omit the line when no receipt covers the work. Preserve earlier entries verbatim; never backfill them. Skip unchanged resumes and add brief material status corrections.
 
-Follow goat-plan's `references/issue-format.md` → Plan progress updates for completion meanings, time attribution, preferred bullet length, punctuation and safe saving. Check each new or revised entry with the human-prose minimum pass named there; a progress entry needs no `goat-clarity` run. The human posts the update.
+Follow goat-plan's `references/issue-format.md` → Plan progress updates for completion meanings, time attribution, punctuation and safe saving. Check each new or revised entry with the human-prose minimum pass named there; a progress entry needs no `goat-clarity` run. The human posts the update.
 
 ## Data Boundary
 

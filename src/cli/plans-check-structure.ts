@@ -231,7 +231,7 @@ function collectPlainLanguageCardinalityFindings(
       isStrictBlocking: true,
       message:
         `current plain-language ${sectionContract.role} section is missing; ` +
-        `expected "## ${displaySectionHeading(sectionContract.currentHeading)}"; received "legacy heading only"`,
+        `expected "## ${displaySectionHeading(sectionContract.currentHeading)}"; received "${legacySectionCount > 0 ? "legacy heading only" : "no matching section"}"`,
     });
   }
   // Two current headings for one role leave reviewers with competing summaries and no way to tell which one counts.

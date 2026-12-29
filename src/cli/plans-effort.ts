@@ -5,6 +5,11 @@
  * Category totals let an author compare the recorded work with the forecast in the saved plan.
  */
 
+import {
+  blankUnsafeCharacters,
+  escapeUnsafeCharacters,
+} from "./terminal-safe-text.js";
+
 /** Effort category vocabulary from goat-plan's estimation notation. */
 type PlanEffortCategory = "product" | "proof" | "other";
 
@@ -169,14 +174,14 @@ function isInvalidFixedEstimate(
 
 /**
  * Build a parse warning that tells a plan author both how to fix the field and what the checker received.
- * JSON string encoding keeps pasted control characters visible as escaped text instead of executing them in the user's terminal.
+ * JSON encoding escapes quotes and most control characters; the 8-bit codes and text-direction marks it leaves raw are escaped after it.
  */
 function formatActionableParseWarning(
   fieldLabel: string,
   expectedGrammar: string,
   receivedValue: string,
 ): string {
-  return `${fieldLabel} not parseable; expected ${JSON.stringify(expectedGrammar)}; received ${JSON.stringify(receivedValue.trim())}`;
+  return `${fieldLabel} not parseable; expected ${JSON.stringify(expectedGrammar)}; received ${escapeUnsafeCharacters(JSON.stringify(receivedValue.trim()))}`;
 }
 
 /**
@@ -646,8 +651,8 @@ function renderFinishedForecastLines(
     `If every item has a readable (est: ...) entry, replace the forecast lines in this file with the two below. The Effort estimate and item minutes must total ${correctedRange.likelyMinutes} min.`,
     renderForecastBasisLine(correctedBasis, renderAdvisedRate),
     renderForecastRangeLine(correctedRange),
-    // Source and note text come from the plan file, so control characters must not reach the user's terminal.
-  ].map((line) => line.replace(/\p{Cc}/gu, " "));
+    // Source and note text come from the plan file, so terminal codes and text-direction marks must not reach the user's terminal.
+  ].map(blankUnsafeCharacters);
 }
 
 /**

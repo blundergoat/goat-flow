@@ -7,7 +7,9 @@ Small preserves execution, proof and recovery; Standard adds cold-start context;
 
 ## Compact Small rendering
 
-Use one file per milestone (≤500 words, ≤40 nonblank lines). Match title IDs to filenames.
+Use one file per milestone: at most 40 nonblank lines, excluding the generated Timing Receipt. Match title IDs to filenames.
+
+Omit both plain-language summaries or add both. With neither, `plans check` prints two nonblocking advisories; with only one, `--strict` fails.
 
 ```markdown
 # M01: <Outcome>
@@ -37,7 +39,7 @@ For two milestones, put `none` on the first and its ID on the second. Add only m
 
 ## Handoff-grade milestone template
 
-Mode 4 uses Standard (≤900 words, ≤10 H2 headings unless a named risk requires more).
+Mode 4 uses Standard: at most ten H2 headings, excluding the generated Timing Receipt, unless a named risk requires more.
 
 ```markdown
 # M01: <outcome>
@@ -196,12 +198,11 @@ Before using an older checker, stop every extra open receipt. Keep one milestone
 
 - Count positive Task/Proof/Mid-proof/admin entries. `[HUMAN]` and `[FIXED]` are excluded from agent work units.
 - For new forecasts or approved scope changes, copy rates and source from `plans check` → `advised rates:`. For an empty destination, check another milestone-bearing plan in this project, including archives. With none, use the cold-start prior `0.5-2.5-6 min/unit`. Keep issued bases until scope changes.
-- Units × rates: floor low (minimum one), round likely/headline, ceil high.
+- Paste the forecast lines `plans check` prints. Otherwise, units × rates: floor low (minimum one), round likely/headline, ceil high.
 - Agent-time excludes human waits; exact minutes inform calibration, never promises.
 - Tasks/Proof/Mid-implementation proof plus `Plan/admin overhead: n min other` must reproduce product/proof/other categories and headline.
 - Roughly 70/20/10 is diagnostic, never a quota/gate. Remove duplicate proof; never pad product; retain risk-justified deviations.
-- After completion, record Actual so future forecasts can use the receipt.
-- Run `goat-flow plans check .goat-flow/plans/<active> --strict` before implementation and after transitions.
+- Run `goat-flow plans check .goat-flow/plans/<active> --strict` before implementation and after transitions. Writable modes apply corrections and rerun; read-only modes only propose them.
 
 ### Forecast bases and ranges
 
@@ -236,10 +237,10 @@ Use absolute paths under `.goat-flow/plans/` from repository cwd. CLI stamps UTC
 
 1. **Begin:** resolve authorization, prerequisites, lane and cap; set exactly one rendered Status to `in-progress` or `testing-gate`, then start and inspect the category receipt before work. Pending consumes capacity but cannot Start.
 2. **Change category:** switch with the main activity. Keep recorded mixed allocations and explain approximate splits.
-3. **Pause:** Stop for human input or approval, unrelated work, interruptions, inactive transitions and passive waits expected to exceed about five minutes. Keep timing short machine waits and foreground work. Restart before collecting or scoring results. Inactive: blocked, abandoned, deferred, superseded, human-verification-pending, complete.
+3. **Pause:** Stop before setting `blocked`, and for human input or approval, unrelated work, interruptions, inactive transitions and passive waits expected to exceed about five minutes. Keep timing short machine waits and foreground work. Restart before collecting or scoring results. Inactive: blocked, abandoned, deferred, superseded, human-verification-pending, complete.
 4. **Rejected Start:** stop work, preserve bytes/error, correct authorized state and retry prospectively. Never backfill or bypass gates.
 5. **Handoff:** finish Tasks/agent proof and verification; finalize timing and inspect truthful Actual before `human-verification-pending`. Only leading zero-minute `[HUMAN]` proof stays open; acceptance never reopens timing.
-6. **Requested changes:** obtain approval, invalidate affected proof, restore execution state, start a fresh segment. Reuse only current evidence.
+6. **Requested changes:** obtain approval unless the human asked for them, invalidate affected proof, restore execution state, start a fresh segment. Reuse only current evidence.
 7. **Authorized reset:** stop timing; fence exact historical receipts and Actual under `## Reset history`; remove their live representations. Reopen scoped Tasks/Proof/Mid-implementation proof/Exit checkboxes; clear current Actual and stale Status reason; set `not-started`; validate. Fenced history supplies no live metadata. Never erase inconvenient measurements.
 
 ```bash
@@ -320,11 +321,12 @@ Approve M01 completion and the proposed amendment, or adjust?
 
 The agent stops. After the human approves, it applies the M02 amendment before changing statuses, sets M01 complete, starts the selected M02 only when dependencies and lane capacity allow, preserves other lanes, and reruns strict validation.
 
-## Kill-criteria stop
+## Stop / rescope
 
 ```markdown
-KILL CRITERION TRIGGERED - M01 (BLOCKING)
+STOP / RESCOPE - M01 (BLOCKING)
 
+State: timing stopped; M01 set to `blocked`.
 Evidence: the provider returned the same token after refresh, invalidating the rotation premise.
 Impact: dependent rotation work remains blocked; the requirement is not silently weakened.
 Options: change provider, rescope with explicit approval, or abandon while preserving evidence.
