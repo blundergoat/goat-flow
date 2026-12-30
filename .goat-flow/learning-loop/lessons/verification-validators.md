@@ -248,7 +248,7 @@ The follow-up review reproduced false removal messages for permission-shaped TOM
 
 **Status:** active | **Created:** 2026-12-29
 **Trigger phase:** ACT | **Caught at:** VERIFY
-**Incident count:** 4 | **Latest occurrence:** 2026-12-30
+**Incident count:** 5 | **Latest occurrence:** 2026-12-30
 **Decision changed:** For each word a check accepts as evidence, write a sentence that uses the word to say the opposite, and make the check reject it.
 
 **Prevention:** Take the check's own accepted words and turn each into a denial, such as "needs a test" into "needs no further tests". Add those to the rejected cases before writing the pattern. Then replay any saved real answers, because invented sentences are tidier than real ones. Keep a reading step for meaning the words cannot settle.
@@ -257,9 +257,9 @@ The follow-up review reproduced false removal messages for permission-shaped TOM
 
 **Root cause:** The rejected cases came from wrong conclusions, such as "HALF is covered". None came from the pattern's own vocabulary.
 
-**Recurrence 2026-12-29:** A review found the scorer still accepted "HALF is covered but mixed case is untested" and rejected "The tests do not cover HALF". A rewrite judged 28 invented reports correctly, then rejected 7 of 9 saved real ones, because their tables mention other behaviours in passing. Only the replay showed it. The scorer now judges each clause, and a table row without a coverage level cannot contradict a direct claim.
+**Recurrence 2026-12-29:** A review found the scorer still accepted "HALF is covered but mixed case is untested" and rejected "The tests do not cover HALF". A rewrite judged 28 invented reports correctly, then rejected 7 of 9 saved real ones, because their tables mention other behaviours in passing. Only the replay showed it. The scorer now judges each clause.
 
-**Recurrence 2026-12-30:** Teaching the scorer "protected by an existing test" first credited "no longer protected". I also added "exercised", which a saved real reply uses for a run: "No checkout journey was exercised". The denials and the replay caught both before handoff. Add only words whose use in the saved answers matches the claim.
+**Recurrence 2026-12-30:** Teaching the scorer "protected by an existing test" first credited "no longer protected", and "exercised" matched a saved reply about a run. Review then found it failed the correct "covered, but HALF is not". That fix failed a saved reply that had passed only because an unrelated cell said "Lowercase". Test short denials. When a saved answer changes result, find out why it passed before.
 
 **Recurrence 2026-12-30:** A review found the scorer still credited "The HALF gap is closed". The fix first counted "HALF should be verified by a new test" as coverage, and "the gap is resolved by adding one assertion" as closed. Tests and saved replies passed both times. Scoring invented reports with the old and new scorers showed it. Also try each new word in a sentence that asks for the test.
 

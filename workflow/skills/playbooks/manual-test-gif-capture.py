@@ -16,9 +16,10 @@ Environment:
                          existing directory; an existing file is refused
     REVIEW_PNG           optional; fresh absolute path for a still of the
                          outcome, taken from the same page before it closes.
-                         A journey that returns "verified" first gets none
-    STILL_ON_PASS        optional; set to 1 when the user asked for a still
-                         of a passing check
+                         A journey that returns "verified", "blocked" or
+                         "untested" first gets none
+    STILL_ON_PASS        optional; set to 1 when the user asked for a still,
+                         so every outcome gets one
     TESTED_SIZE          optional; the window size the check uses, such as
                          1024x768. Page and clip both take it, because some
                          layout failures appear at one size only
@@ -210,11 +211,14 @@ def wants_still_of(result):
         result: what the journey returned; its QA status comes first.
 
     Returns:
-        False for a pass that nobody asked to see. Any other result keeps
-        its still, because the journey cannot be repeated for one.
+        False for a check that passed or could not run, unless the user
+        asked for a still. A failure, an error or an unknown status keeps
+        one, because the journey cannot be repeated for it.
     """
-    passed = isinstance(result, tuple) and result[:1] == ("verified",)
-    return not passed or bool(os.environ.get("STILL_ON_PASS"))
+    if os.environ.get("STILL_ON_PASS") == "1":
+        return True
+    status = result[0] if isinstance(result, (tuple, list)) and result else ""
+    return status not in ("verified", "blocked", "untested")
 
 
 def save_still(page, review_png):

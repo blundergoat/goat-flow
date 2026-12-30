@@ -256,7 +256,7 @@ One MD file per page:
 
 goat-qa uses this for an approved scenario that failed, and for a passing one whose screenshot the tester asked for. Other captures stay as they are.
 
-1. After any scrolling and just before the screenshot, note `bounding_box()` for one to five visible regions. For a missing control, use the container where it belongs. In a recorded run, return the boxes from `exercise(page)`.
+1. After scrolling, just before the screenshot, note `bounding_box()` for one to five visible regions, each trimmed to the window. For a missing control, use its container. In a recorded run, return the boxes from `exercise(page)`.
 2. Review the screenshot. A callout never hides private data, so an unsafe screenshot stops here.
 3. Describe the row in a private JSON file, in the format at the top of the script. Keep each note to one short sentence, and leave out site addresses, account names, file paths and times.
 4. Set `BROWSER_USE_PYTHON` to the Python that passed the Tier 3 probe. Run this from the project root with three private absolute paths:

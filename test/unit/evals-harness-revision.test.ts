@@ -1,4 +1,4 @@
-/** Checks that scoring runs only under the harness revision a run was prepared with. */
+/** Checks that scoring runs only under the harness revision a run was prepared with, while replay rescores saved replies under any revision. */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -20,8 +20,8 @@ const gitEnv = Object.fromEntries(
 );
 
 // The scorer's checks come from the working harness, so a later revision would score an older run with different checks.
-// This copies the kit into a disposable repository, writes a prepared run there, and spawns the real scorer twice.
-test("scoring refuses a harness revision that differs from preparation", (t) => {
+// This copies the kit into a disposable repository, writes a prepared run there, and spawns the real scorer and replay.
+test("scoring refuses a harness revision that differs from preparation, and replay accepts it", (t) => {
   const harness = mkdtempSync(join(tmpdir(), "eval-harness-revision-"));
   t.after(() => rmSync(harness, { recursive: true, force: true }));
   cpSync(
@@ -69,13 +69,14 @@ test("scoring refuses a harness revision that differs from preparation", (t) => 
       harnessStatus: "",
     }),
   );
-  // Each call spawns the scorer as a maintainer would, from the harness root.
-  const score = () =>
-    spawnSync(
-      process.execPath,
-      ["evals/run.mjs", "score", "--run", "revision-check"],
-      { cwd: harness, env: gitEnv, encoding: "utf8" },
-    );
+  /** Spawns one eval command as a maintainer would, from the harness root. */
+  const evals = (...args: string[]) =>
+    spawnSync(process.execPath, ["evals/run.mjs", ...args], {
+      cwd: harness,
+      env: gitEnv,
+      encoding: "utf8",
+    });
+  const score = () => evals("score", "--run", "revision-check");
 
   // No sample was collected, so the prepared revision reports three missing samples.
   const prepared = score();
@@ -87,5 +88,18 @@ test("scoring refuses a harness revision that differs from preparation", (t) => 
   const drifted = score();
   assert.equal(drifted.status, 2);
   assert.match(drifted.stderr, /Harness revision or working changes differ/u);
+
+  // A scorer edit changes the harness, so replay has to work here. It names the rows the saved reply fails and leaves the recorded score alone.
+  mkdirSync(join(run, "sample-2"));
+  writeFileSync(
+    join(run, "sample-2/collected.json"),
+    JSON.stringify({ agentCalls: 0, report: "No hand-back here." }),
+  );
+  const replayed = evals("replay", "--case", "critique-handback");
+  assert.equal(replayed.status, 0, replayed.stderr);
+  assert.match(
+    replayed.stdout,
+    /^revision-check sample 2: fail .*\bhost-hand-back\b.*\nSaved replies rescored: 1\n$/u,
+  );
   assert.equal(readFileSync(join(run, "score.md"), "utf8"), scored);
 });

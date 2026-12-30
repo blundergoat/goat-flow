@@ -119,14 +119,24 @@ describe("manual-test GIF recorder script", () => {
   }
 
   /**
-   * Copy this process's environment with one search path, so a run finds only the tools its fixture provides.
+   * Copy this process's environment with one search path and no recording settings, so a run sees only what its fixture provides.
    *
    * @param pathDirectory - the only directory on the returned PATH
    */
   function environmentWithPath(pathDirectory: string): NodeJS.ProcessEnv {
+    // A contributor who just recorded a check in this shell may still have its optional settings exported.
+    const dropped = [
+      "GIF_BROWSER_CHANNEL",
+      "REVIEW_PNG",
+      "STATUS",
+      "STILL_ON_PASS",
+      "TAKE_STILL_PATH",
+      "TESTED_SIZE",
+      "PATH",
+    ];
     // Windows copies the inherited search path as `Path`; drop every spelling so `pathDirectory` is the only one the recorder sees.
     const inherited = Object.entries(process.env).filter(
-      ([name]) => name.toUpperCase() !== "PATH",
+      ([name]) => !dropped.includes(name.toUpperCase()),
     );
     return { ...Object.fromEntries(inherited), PATH: pathDirectory };
   }
@@ -370,7 +380,7 @@ describe("manual-test GIF recorder script", () => {
    *
    * - A stand-in Playwright writes down each page size, clip size, action and still, so the test reads real values without a browser.
    * - Its ffmpeg always fails, which also shows what a tester keeps when the GIF cannot be made after the journey ran.
-   * - The journey's status comes from STATUS, because a pass keeps no still unless the tester asked for one.
+   * - The journey's status comes from STATUS, because only a failure keeps a still the tester did not ask for.
    * - Filesystem/process side effects: creates and removes one temp root and spawns Python once per run.
    */
   it("runs the journey once at the tested size and keeps its still when conversion fails", (testContext) => {
@@ -513,11 +523,13 @@ describe("manual-test GIF recorder script", () => {
       ]);
       for (const program of [undefined, fallback]) {
         const name = program === undefined ? "recorder" : "fallback";
-        // A pass nobody asked to see leaves no image behind; a requested one does.
-        browserCalls(program, { STATUS: "verified" });
-        assert.equal(existsSync(still), false, name);
-        browserCalls(program, { STATUS: "verified", STILL_ON_PASS: "1" });
-        assert.equal(readFileSync(still, "utf8"), "still pixels", name);
+        // Only a failure keeps an image nobody asked for; a requested one is kept whatever the outcome.
+        for (const STATUS of ["verified", "blocked", "untested"]) {
+          browserCalls(program, { STATUS, STILL_ON_PASS: "0" });
+          assert.equal(existsSync(still), false, `${name}: ${STATUS}`);
+          browserCalls(program, { STATUS, STILL_ON_PASS: "1" });
+          assert.equal(readFileSync(still, "utf8"), "still pixels", name);
+        }
         // A file that appears at the path while the journey runs is someone's evidence.
         rmSync(still);
         runProgram(program, { TAKE_STILL_PATH: "1" });

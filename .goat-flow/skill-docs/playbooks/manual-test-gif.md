@@ -60,7 +60,7 @@ Ask before installing tools, connecting to a user's browser or changing the appr
 
 Use a login-free test page with safe visible data. Follow the project's account and target checks before recording. If sign-in or private content would appear, unset `REVIEW_PNG` and use **Missing recording**, so no image is taken. Capture the page viewport only.
 
-Export `APPROVED_URL` as the verified starting page. The reviewed `exercise(page)` function performs the approved steps **once**, reads the visible outcome, and returns the QA status and observation, including a failed expectation. Put the status first, and use `verified` for a pass. Keep credentials out of those values. Illustrative example:
+Export `APPROVED_URL` as the verified starting page. The reviewed `exercise(page)` function performs the approved steps **once**, reads the visible outcome, and returns the QA status and observation, including a failed expectation. Put the status first: `verified`, `failed`, `blocked` or `untested`. Keep credentials out of those values. Illustrative example:
 
 ```python
 def exercise(page):
@@ -69,7 +69,7 @@ def exercise(page):
     return ("verified" if shown == "Saved" else "failed", shown)
 ```
 
-Export `REVIEW_GIF` as a fresh absolute filename in a task-owned private temporary directory. When a failed check needs a screenshot, or the user asked for one, also export `REVIEW_PNG` as a fresh absolute filename there. The outcome is unknown until the journey runs, so export it for any check whose failure would need one. A `verified` result saves no still. When the user asked for a still of a passing check, also export `STILL_ON_PASS=1`.
+Export `REVIEW_GIF` as a fresh absolute filename in a task-owned private temporary directory. When a failed check needs a screenshot, or the user asked for one, also export `REVIEW_PNG` as a fresh absolute filename there. The outcome is unknown until the journey runs, so export it for any check whose failure would need one. A `verified`, `blocked` or `untested` result saves no still. When the user asked for a still of the check, also export `STILL_ON_PASS=1`, which saves one for every outcome.
 
 ## Capture and convert
 
@@ -120,8 +120,9 @@ with sync_playwright() as pw:
             result = exercise(page)
             print(result, flush=True)
         finally:
-            passed = isinstance(result, tuple) and result[:1] == ("verified",)
-            wanted = os.environ.get("STILL_ON_PASS") or not passed
+            status = result[0] if isinstance(result, (tuple, list)) and result else ""
+            wanted = (os.environ.get("STILL_ON_PASS") == "1"
+                      or status not in ("verified", "blocked", "untested"))
             if still and wanted and not page.is_closed():
                 image = page.screenshot()
                 # "xb" never replaces a file created during the journey.

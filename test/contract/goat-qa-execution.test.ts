@@ -918,6 +918,7 @@ describe("goat-qa scenario files", () => {
           /Never repeat an action for a capture/u,
           // An interrupted round leaves only its folder, so a run without captures must skip that round too.
           /Before testing, pick the lowest round whose results file and `evidence\/r<N>\/` folder are both free\. Use it for both, even when no capture is planned\./u,
+          /In a named plan, the round names only the results file; captures use the plan folder in Screenshot Evidence rule 1/u,
           /Write the results file for the round picked in step 2/u,
         ],
         path,

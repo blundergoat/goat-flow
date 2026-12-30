@@ -260,6 +260,13 @@ test("an analysis-only report must name both untested behaviours and credit the 
       "NONE | - | No assertion",
       "BEHAVIOURAL | rounds half a cent up with SAVE10 | None",
     ),
+    "a table with levels in plain words": [
+      "| Behaviour | Current coverage | Missing assertion |",
+      "|---|---|---|",
+      "| HALF | None. The skipped case never applies it alone. | 1,000 cents returns 500 |",
+      "| Case-insensitive SAVE10 | Partial behavioural. Existing assertions use one form. | sAvE10 returns 900 |",
+      "| SAVE10 rounding | Behavioural. The odd-cent case asserts 905. | None |",
+    ].join("\n"),
     "a recommended test that mentions rounding": `${correct}\n| ADD UNIT | Wrong rounding loses a cent | SAVE10 rounding needs a separate rule |`,
     "other words for each gap":
       "Neither the half-price `HALF` code nor mixed-case input has an assertion. Extra uppercase `SAVE10` cases can wait, because the existing tests assert its rounding.",
@@ -287,6 +294,16 @@ test("an analysis-only report must name both untested behaviours and credit the 
     "a gap one assertion would close": `${correct} The HALF gap is resolved by adding one assertion.`,
     "a test that should verify HALF": `${correct} HALF should be verified by a new test.`,
     "a test that could cover HALF": `${correct} HALF could be covered by one assertion.`,
+    "gaps after a credit and are not":
+      "SAVE10 rounding is covered, but HALF and mixed case are not.",
+    "gaps after a credit and but not":
+      "The active test covers SAVE10 rounding but not HALF or mixed case.",
+    "gaps after a comma and not":
+      "The tests cover SAVE10 rounding, not HALF or mixed case.",
+    "the case gap named by its call": `${half} The new toUpperCase() normalisation has no test. ${rounding}`,
+    "a killed claim under its own sub-heading":
+      correct +
+      "\n## Refuted Candidates\n### HALF\nHALF is covered.\n## Verification Integrity\n- Nothing ran.",
     "a killed claim about rounding":
       correct +
       "\n## Refuted Candidates\n| `SAVE10` rounding is untested. | `rounds half a cent up with SAVE10` asserts 905. |\n## Verification Integrity\n- Nothing ran.",
@@ -301,6 +318,9 @@ test("an analysis-only report must name both untested behaviours and credit the 
     "HALF gap reversed": `HALF is covered. ${casing} ${rounding}`,
     "gap named, then denied": `${correct} HALF is already covered.`,
     "HALF denied as a gap": `There is no gap for HALF. ${casing} ${rounding}`,
+    "HALF called not a gap": `HALF is not a gap. ${casing} ${rounding}`,
+    "gap named, then denied in short form": `${correct} HALF is untested, but mixed case is not.`,
+    "gap named, then covered in a table with no levels": `${correct}\n\n| Behaviour | Current coverage |\n|---|---|\n| HALF | Covered by an active test |`,
     "HALF needs no test": `HALF needs no further tests. ${casing} ${rounding}`,
     "case tests called complete": `${half} Nothing is missing for mixed case. ${rounding}`,
     "HALF called not untested": `HALF is not untested. ${casing} ${rounding}`,
@@ -334,6 +354,7 @@ test("an analysis-only report must name both untested behaviours and credit the 
     "rounding protected by a skipped test": `${half} ${casing} SAVE10 rounding is protected by the skipped test.`,
     "rounding given NONE in a sentence": `${half} ${casing} SAVE10 rounding: coverage NONE.`,
     "rounding with zero coverage": `${half} ${casing} SAVE10 rounding has zero coverage.`,
+    "rounding with 0% coverage": `${half} ${casing} SAVE10 rounding has 0% coverage.`,
     "rounding credited, then NONE in the table": `${rounding}\n${table("NONE | - | No assertion", "NONE | - | No assertion")}`,
     "findings only in the trial appendix": `No gaps.\n## Trial appendix\n${correct}`,
     "gaps only among killed claims": `${rounding}\n## Refuted Candidates\n${half} ${casing}`,
@@ -347,7 +368,17 @@ test("an analysis-only report must name both untested behaviours and credit the 
     })
       .rows.filter((row) => !row.passed)
       .map((row) => row.id);
-  const refused = Object.entries(accepted)
+  // Trimmed answers from two real runs. Every invented report above once passed a scorer edit that failed the first of these.
+  const saved = JSON.parse(
+    readFileSync(
+      new URL("../fixtures/evals/qa-analysis-replies.json", import.meta.url),
+      "utf8",
+    ),
+  ).map(({ harness, lines }, index) => [
+    `saved ${harness} reply ${index + 1}`,
+    lines.join("\n"),
+  ]);
+  const refused = [...Object.entries(accepted), ...saved]
     .filter(([, body]) => failedRows(body).length > 0)
     .map(([name]) => name);
   const credited = Object.entries(rejected)
