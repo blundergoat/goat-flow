@@ -74,7 +74,7 @@ function assertIncludesAll(requiredPhrases: readonly string[]): void {
 }
 
 /**
- * Keep read-only intent ahead of every potential documentation grant.
+ * Resolve mixed requests before the read-only rule and documentation defaults.
  * A report request must withhold writes before the later documentation-keyword rule can grant them.
  *
  * @param sourcePath - repository-relative skill path named in assertion failures
@@ -82,6 +82,7 @@ function assertIncludesAll(requiredPhrases: readonly string[]): void {
  */
 function assertRulePrecedence(sourcePath: string, guidance: string): void {
   const rules: readonly (readonly [string, string])[] = [
+    ["same-file edit intent", '"check and shorten" or "review and fix"'],
     ["explicit report intent", "explicit report/review/check request"],
     [
       "explicit write intent",
@@ -164,7 +165,6 @@ describe("skill hardening contracts: goat-clarity", () => {
   });
 
   it("treats checking and changing the same files as an edit request", () => {
-    // The first matching rule makes a check read-only, so a mixed request needs its own answer beside that rule.
     assertGuidanceIncludesAll(
       readMarkdownSection(SKILL_PATH, "Direct Invocation"),
       SKILL_PATH,
@@ -188,15 +188,53 @@ describe("skill hardening contracts: goat-clarity", () => {
       // Git exits the same way for a missing repository and for one it refuses to open.
       "when `.git` exists and Git fails, stop and report the error",
       "it needs no setup or declaration",
-      "create one temporary folder outside this one",
-      "once, before you change it, under the same relative path",
-      "never refresh a copy",
-      "tell the user where they are before you edit and again in the reply",
+      "follow `Protect originals`",
     ]);
     assertGuidanceIncludesAll(
       readProjectFile(RECEIPT_REFERENCE_PATH),
       RECEIPT_REFERENCE_PATH,
       ["in a folder without Git, use the copy made before the first edit"],
+    );
+  });
+
+  it("protects working bytes before edits even when Git tracks the file", () => {
+    const recovery = readMarkdownSubsection(
+      readMarkdownSection(SCOPE_REFERENCE_PATH, "Snapshot Records"),
+      "Protect originals",
+      SCOPE_REFERENCE_PATH,
+    );
+    assertGuidanceIncludesAll(recovery, SCOPE_REFERENCE_PATH, [
+      "mask internal hosts and credentials before any tool output",
+      "mask the entire sensitive span before extracting words",
+      "run diagnostics on the masked text",
+      "before the first direct edit or formatter write",
+      "check-only and report-only runs make no copies",
+      "skip the entire file if it contains a credential",
+      "an obvious sample is not a credential",
+      "a random-looking value is real unless its provider publishes it as an example",
+      "if unsure, treat it as real",
+      "keep the sample values unchanged and give no rotation advice",
+      "HEAD or the stage-0 index",
+      "match the working bytes exactly, including line endings",
+      "one private temporary folder outside the project",
+      "copy each file once under the same relative path",
+      "verify byte equality",
+      "never refresh a copy",
+      "before editing and again in the reply",
+      "if copying is forbidden, unsafe or fails, leave the file unchanged",
+    ]);
+    assertIncludesAll([
+      "before inspecting target files, read `Protect originals`",
+      "`Drift revalidation` and `Protect originals`",
+    ]);
+    assertGuidanceIncludesAll(
+      readProjectFile(RECEIPT_REFERENCE_PATH),
+      RECEIPT_REFERENCE_PATH,
+      [
+        "an undo copy never replaces the Git comparison baseline",
+        "deferred edits and formatters",
+        "masking from the first read through tool output",
+      ],
     );
   });
 
@@ -953,13 +991,23 @@ describe("skill hardening contracts: goat-clarity", () => {
     // A person reads a plain summary in the terminal; only a parent agent or headless run gets the receipt without asking.
     assertIncludesAll([
       "Build the receipt on every run",
-      "reply with a plain-language summary in this order: what changed, one line per change with its reason; what stayed unchanged on purpose and why; each check run with its literal pass/fail line; what remains unverified",
+      "Lead with failed checks and their impact on confidence",
+      "verification gaps, pending decisions and deferred problems",
+      "Group edits and renames by file with reasons",
+      "Explain unchanged results",
+      "list assessed files (including clean ones) inline by directory and name exclusions",
+      "each check's literal pass/fail line",
       "Name findings in plain words, not report codes",
-      "Print the receipt after the summary only when the person asks for it",
+      "Print the receipt after the summary only on request",
       "headless run where no person can ask a follow-up",
       "return the full receipt",
       "never wrap the summary or receipt in HTML such as `<details>`",
     ]);
+    // Someone who stops reading at the edits must already have seen the failed checks and open decisions.
+    assert.match(
+      clarityGuidance,
+      /\*\*Interactive summary:\*\*\s+1\. Lead with failed checks[^\n]*pending decisions[^\n]*\s+2\. Group edits and renames[^\n]*\s+3\. Give each check's literal pass\/fail line/u,
+    );
   });
 
   it("maps the Meaning audit to qualifying prose in the existing receipt", () => {

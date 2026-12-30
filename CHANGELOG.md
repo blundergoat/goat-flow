@@ -7,6 +7,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Added
 
 - The end-of-turn check now blocks Stripe live secret and restricted keys, Google API keys and passwords in database connection URLs.
+- When the end-of-turn check finds a possible credential, Claude Code and interactive Codex sessions tell you which file to check and to revoke or rotate it. Filenames that appear to contain a credential show as `[redacted path]`.
 - `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
 - The [UI/UX design playbook](workflow/skills/playbooks/ui-ux-design.md) guides web UI work.
@@ -28,10 +29,13 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
 - `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
 - `/goat-clarity` leaves test-value audits to `/goat-qa` and hides full snapshots in chat until asked. [Guide](docs/skills.md#goat-clarity)
-- `/goat-clarity` edits when you ask it to check and shorten. It also works in folders without Git and tells you where your originals are.
+- `/goat-clarity` edits when you ask it to check and shorten. It saves drafts you cannot recover from Git before editing, including in folders without Git. It skips files it cannot protect or where it finds credentials, other than obvious samples.
 - `/goat-clarity` rewords text you name in a data file or table and leaves the rest of the file unchanged. [Guide](docs/skills.md#goat-clarity)
 - `/goat-clarity` runs Gruff before and after editing in projects set up for it, and says which findings it fixed, moved or left.
 - In edit mode, `/goat-clarity` adds missing comments that Gruff flags on selected code, including private helpers and renamed functions.
+- `/goat-clarity` leads with failed checks and what they leave in doubt. Check-only replies list assessed files by directory, including clean files.
+- The [comment guide](workflow/skills/playbooks/code-comments.md) keeps limits such as “for now” and “may” when agents shorten comments.
+- The [writing guide](workflow/skills/playbooks/writing-human-facing-prose.md) asks agents to flag gaps in your notes, avoid making promises for you and put warnings at the start of irreversible steps in runbooks.
 - `/goat-critique` replies start with the verdict and the must-fix changes. Process details move to the saved record. [Guide](docs/skills.md#goat-critique)
 - `/goat-critique` no longer says CLEAN while a must-fix change is open. The verdict is at least CONCERNS.
 - Choosing apply after a `/goat-critique` takes only the must-fix changes. Say "apply all" or name findings to get the optional ones.
@@ -61,11 +65,11 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [review comments guide](workflow/skills/playbooks/answering-review-comments.md) shows how to fetch comments left on specific lines.
 - `/goat-debug` can start from a symptom alone. It searches the project first and asks only for what it cannot find. [Guide](docs/skills.md#goat-debug)
 - `/goat-debug` code tours no longer load the diagnosis reference, and compare current with expected behaviour only when an expectation exists.
-- `/goat-qa` no longer ends every testing plan by offering a flow diagram. Ask for one when you want it.
+- `/goat-qa` includes a flow diagram when you ask or when branching makes the steps hard to follow.
 - `/goat-qa` testing plans list "Already covered" apart from "Safe to skip", naming the covering test and any required check still to run. [Guide](docs/skills.md#goat-qa)
 - `/goat-qa` gives skipped tests no coverage credit, and tests that only import or construct something no credit for behaviour.
 - `/goat-qa` no longer waits for a yes on changes above 20 files or 3,000 lines, or on audits above 20 files. It covers the most important part, calls the result partial and names what it left out.
-- `/goat-qa` pauses a review with a short reply: the main risk, the most useful check, what ran and what stays unverified. Ask for the full evidence when you want it.
+- `/goat-qa` pauses a review with a short reply covering the biggest testing gaps, what could break, the most useful check and what ran. Ask for the full evidence when you want it.
 - `/goat-qa` manual test results open with Failed, Incomplete or Passed, and separate what to fix before shipping from what can wait. You can approve test scenarios from the chat reply. [Guide](docs/skills.md#goat-qa)
 - `/goat-qa` screenshots and GIFs keep the window size the check used, so a layout that breaks at one size shows in the evidence. Without a tested size, screenshots use a desktop size of at least 1280×800.
 - `/goat-qa` remembers captures you ask for when approving, such as `S2 with a GIF`. Files sit beside the results in `evidence/r1/`, `evidence/r2/` and so on. [Guide](docs/skills.md#goat-qa)

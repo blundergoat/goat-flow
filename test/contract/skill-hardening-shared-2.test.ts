@@ -538,6 +538,9 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         /Small edits passing the core checks skip diagnostics/u,
       ]);
       assertSectionPatterns(playbookPath, "Correctness and Meaning", [
+        /Answer only what the source supports/u,
+        /Promise only what the user authorised, including follow-ups/u,
+        /Flag unanswered questions privately[^\n]+outside the draft/u,
         /names, numbers, units, versions, flags, options, and paths/u,
         /proposal[^\n]+decision[^\n]+assumption[^\n]+fact/u,
         /optional[^\n]+required[^\n]+planned or pending check[^\n]+passed check/u,
@@ -560,7 +563,14 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         // One replies permission: Audience defers to the Scope Gate instead of adding a diagnosed social cost as a fourth edit reason.
         /Scope Gate sets the permission/u,
       ]);
+      assertSectionPatterns(playbookPath, "How-To Pages and Runbooks", [
+        /Outside release notes[^\n]+start each irreversible step with its warning/u,
+        /In that step[^\n]+what to check[^\n]+before giving the command or action/u,
+        /only recovery advice the source supports/u,
+      ]);
       assertSectionPatterns(playbookPath, "Integrity", [
+        /shorter draft[^\n]+which facts are missing/u,
+        /Never pad it with opinions, reasons or next steps/u,
         /Never invent an incident/u,
         // An added cause or eligibility rule is the measured humaniser failure; the noun list alone never named it.
         /reason, or condition/u,

@@ -21,15 +21,16 @@ Read this reference when the request asks for manual test scenarios to approve, 
 1. Run Phases 1 and 2 without asking whether to continue to Phase 3: the approval stop replaces that question and the Short Reply. Existing automated checks may run under `references/execution.md`. Send no request to the site, open no page and change no data until rows are approved.
 2. Read the pull request or issue for the developer's own test notes. With none, proceed.
 3. List a scenario only when existing coverage does not already prove it. Leave out a check the developer's notes show was already run, as `Already covered`. Keep it only for a named behaviour that run did not exercise, and write the row to test that behaviour. "Not independently observed" and "no evidence kept" are not gaps. An unexecuted written plan is not `Already covered`; credit a documented prior run only for the named behaviour it actually exercised; never infer coverage of untested sibling behaviour.
-4. For every row, state what covers it today and how the developer ran it, or that the developer did not test it.
+4. For every row, state what covers it today and how the developer ran it, or that the developer did not test it if confirmed. Missing notes mean `Unknown`.
 5. Put a scenario you cannot run, such as one needing a credential or access you lack, under `A person must test`. Keep it out of the table. A narrower check you can run in its place may take a row; that row ends `Partial` at best, and names the check it stands in for by ID, such as `P1`.
-6. Write `SCENARIOS_PLAN.md`, then stop. After the identity line, the chat reply gives these, in order:
+6. Use a file tool to save the Markdown table and run shell checks separately. Write `SCENARIOS_PLAN.md`, then stop. After the identity line, the chat reply gives these, in order:
    - each existing check run, with its exit status and counts, and each required check that failed;
-   - each runnable row: ID, `Must` or `Should`, action, minutes, and what it changes or `read-only`. Must rows come first. For a long list, give the IDs, total minutes and changes for each priority, and point to the file for the rest;
+   - each runnable row: ID, `Must` or `Should`, action, minutes, and what it changes or `read-only`. Must rows come first. Keep row details even on long lists;
    - what only a person can test, by ID;
-   - where the developer's test notes were found, or that none were, so coverage rests on the automated tests;
+   - the source of the developer's test notes, or that none were found;
    - one line for each question the tester must answer before a row can be written or run, such as which site serves the change;
    - one line for each doubt about intended behaviour found while reading the change;
+   - for runnable browser rows, suggest a GIF for narrow layouts and a pass screenshot for a previous visual failure. Neither is approved by default;
    - the question of which rows to test, naming the replies it takes: `all`, `musts`, IDs such as `S1 S3`, or `all but S2`. With no runnable row, say what remains and who does it, and leave this question out.
 
 ## `SCENARIOS_PLAN.md`
@@ -93,7 +94,7 @@ Column values:
 
 Matrix Blocking rows are `Must` and High-value rows are `Should`. The score only orders rows inside a tier: higher means more likely broken and more costly when broken. Defer rows go under `Skipped: covered or low value`: `Already covered` when coverage is `BEHAVIOURAL`, at any risk, otherwise `Low value`. Give `Est. min` as a range, such as `8-20`, when a download, a wait or setup could stretch the row; keep a single number otherwise. When any summed row is a range, give that lead-line total as a range: add the lows and the highs separately, counting a single number as both. If several rows share one-time setup, such as an install, name it in the `Setup` of the first row that needs it and add its time to that row's `Est. min`; each lead-line total is the sum of its rows and nothing else. Total the `A person must test` heading the same way from its items, and leave the bracket off when an item is `unknown` or the list is `None`. Write `None` under that heading when nothing needs a person; never drop the heading.
 
-When the Standard Scope-Size Gate applies, rank the slice and continue. Open the lead line with `[N] scenarios for [slice]:` so a pasted list says what it covers. Name the omitted scope in chat.
+When the Standard Scope-Size Gate applies, rank the slice and continue. Open the lead line with `[N] scenarios for [slice]:` so a pasted list says what it covers. Name the omitted scope in chat, prioritising high-risk unverified journeys.
 
 ## After Approval
 
@@ -107,13 +108,13 @@ When the Standard Scope-Size Gate applies, rank the slice and continue. Open the
    - `Incomplete` when none failed but a row is blocked, partial or not run, or no row was tested.
    - `Passed` only when every approved row ran in full and passed.
 
-   Give the counts, the identity line, the build tested and what was restored, in that order. A failed required check goes beside the verdict, because passing rows do not cover it. The verdict covers the approved rows and never approves a release.
+   Put any shipping blocker straight after the verdict. A failed required check goes beside the verdict. Follow with counts, identity, build and restoration details. The verdict covers the approved rows and never approves a release.
 7. Then sort what is left under these labels. Give each item a short reason, its next check and its evidence, and leave out an empty label:
    - **Fix before shipping** - a failure known to break the change or harm its users.
    - **Can wait** - a finding with a known, minor effect.
    - **Impact unknown** - a finding whose effect the evidence does not settle.
    - **Still open** - blocked, partial and unrun rows, what a person must test, and anything else unverified.
-8. Call a failure `new` or `pre-existing` only from a comparable result for the same check and conditions; otherwise write `unknown`. An earlier round may have tested another build. Do not check out another revision or run extra checks to find out. A pre-existing failure can still block shipping.
+8. Call a failure `new` or `pre-existing` only from a comparable result for the same check and conditions; otherwise write `unknown`. For unknown origins, name the missing evidence. Offer a comparison only if attribution affects shipping or ownership. Never switch revisions or run extra checks for attribution without approval. A pre-existing failure can still block shipping.
 
 ## `SCENARIOS_TESTED.md`
 

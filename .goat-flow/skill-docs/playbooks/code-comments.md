@@ -9,10 +9,10 @@ Use this before adding or editing a comment, docstring, or annotation. Start nam
 
 1. Fix an unclear private name first. A clear name often removes the need for a comment. Report a public name instead of changing it.
 2. Say why, or what the reader gets. Never repeat what the code shows.
-3. Document public functions and hidden rules. Obvious private code needs nothing unless it is in scope and a Gruff `docs.*` rule flags it.
-4. Keep a function's description to 1-3 lines.
+3. Document selected public functions, other public exports and hidden rules in one pass. Obvious private code needs nothing unless it is in scope and a Gruff `docs.*` rule flags it.
+4. Keep a function's description to 1-3 lines. Compare each limit before and after. Keep "only", "for now" and "may" or their equivalents. Never turn a possibility into a fact. Preserve caveats the code cannot verify. Leave accurate tags unchanged.
 5. Read the code before you describe it. A wrong comment is worse than none.
-6. Leave a good comment alone. Rewrite one only when you can name what is wrong with it.
+6. Keep good comments verbatim. Extra detail alone never justifies rewriting. A clear line above an export counts unless project, language or Gruff rules require another format.
 
 ## Availability Check
 
@@ -122,7 +122,7 @@ export function resolveExportDirectory(
 
 Rule 1 of the standard says when a doc comment is needed and how long its description may be. Reserve PHP file-level PHPDoc for classless scripts, bootstrap/config, or generated entry files; module-oriented languages use a file/module comment when that is the useful boundary.
 
-- **Real descriptions, not restated types**, in the language's structured form (JSDoc, PHPDoc, PEP 257, godoc, rustdoc). Each tag names at least one of: what an absent or empty value causes, where the value comes from, what this unit does with it, or the constraint it must satisfy. `@param record - parsed milestone` restates the type and names none. If an admitted null/empty/absent state changes the reader outcome and code hides it, state the consequence; never invent a state.
+- **Real descriptions, not restated types**, in the language's structured form (JSDoc, PHPDoc, PEP 257, godoc, rustdoc). Each new or corrected tag explains what an absent or empty value causes, where the value comes from, what this unit does with it, or the constraint it must satisfy. `@param record - parsed milestone` merely restates the type. If an admitted null/empty/absent state changes the reader outcome and code hides it, state the consequence; never invent a state.
 - **Hyphen-separate named-tag subjects from their description** (`@param value - parsed JSON ...`; subjectless tags like `@returns` omit the hyphen), with a **blank ` *` line between description and tags**. Use one physical line per tag. Only when the prefix passes column 100 and a meaningful description cannot fit may it use one aligned continuation line, for two physical lines maximum. Keep the complete tag subject on line one; never create a dash-only line or dangling name.
 - **Pure dependency-injection constructors** may omit tags for obvious non-null services. The exemption removes tags only;
   it never removes a separately required description. A scalar, optional, configured, or side-effectful
@@ -155,8 +155,6 @@ The line must translate, not restate; `// check if invoice is paid` is banned.
 Name the acting component only when ownership or sequence changes how the reader interprets the consequence; otherwise omit it.
 
 Scrutinize compound conditions, defaults, and fail-closed paths for hidden product rules or reader outcomes.
-Route naming or placement defects through [`naming-and-placement.md`](./naming-and-placement.md).
-Report or defer remedies outside the current authorization.
 
 **Illustrative context examples (not incident evidence).**
 
@@ -190,7 +188,7 @@ An intentionally unlogged catch must state why another local log adds no signal,
 
 Before describing code behaviour, open it. Read a query's predicate before claiming its scope; compare the native type, doc comment, and property or setter before claiming nullability; walk the branch through its return; and count a list before writing a number.
 
-Tightening inherited prose turns it into an assertion you own. Verify it before making it more confident: concise false prose is more convincing, not safer. A fluent false comment is worse than a missing one because tests and analyzers may never challenge its meaning.
+Tightening inherited prose makes you responsible for verifying any stronger claim.
 
 If prose is false because behaviour is defective, preserve it as
 `Deferred (BLOCKED-ON-BEHAVIOUR)` and route the reproduced defect; do not rewrite the bug as intent.
@@ -260,7 +258,12 @@ only; put contract details in a heredoc help block at the top of the script.
 
 ## Security
 
-Comments ship with code and get indexed. Never include secrets, tokens, API keys, customer/patient identifiers, internal URLs, production hostnames, account IDs, or infrastructure topology; redact any found while editing. User-journey anchors describe generic users, never real people.
+Never add secrets, tokens, API keys, customer/patient identifiers, internal URLs, production hostnames, account IDs or infrastructure topology. Describe generic users.
+
+Found a real credential? Never copy, print or edit the file. Report its path and advise the owner to rotate it.
+
+Never echo internal hosts. Remove other sensitive details only when safe. Preserve operational instructions.
+Defer the edit if unique routing information would be lost. Leave generated files and test fixtures untouched.
 
 ## Troubleshooting
 
@@ -278,12 +281,11 @@ Check the affected comments. Reserve file-wide scans for a requested audit or a 
 6. **[judge] Discretionary inline comments satisfy one valid reason**, sit at the decision, and prefer reader-relevant rationale.
 7. **[judge] Rationale and code-behaviour claims are verified**, including query scope, nullability, branches, counts, and inherited prose; they also pass the Half-Life Test.
 8. **[static] TODO / FIXME / HACK markers carry an expiry** and only load-bearing tracking references.
-9. **[static] No secrets, internal URLs, or production hostnames**; customer/patient identifiers may need **[judge]** review.
-10. **[judge] Existing comments touched or noticed are still accurate.** Tightening an inherited claim transfers ownership.
+9. **[static] No added secrets, internal URLs or production hostnames.** Check deferred credentials and customer/patient identifiers by **[judge]** review.
+10. **[judge] Existing comments touched or noticed are still accurate.**
 11. **[static] Comment lines meet the project or language formatter's enforced width, or the 150-character fallback ceiling when neither defines one.** Tags and description blocks meet their physical-line limits.
 12. **[static] Apply the em-dash rule above without rewriting exempt material.**
 
-Mechanical checks locate candidates; they never override surface classification or semantic review.
 A mechanical hit is a lead, not a diagnosis. Machine-readable annotations, generated regions, and
 sanctioned bullet shapes are known false-positive classes. Confirm each hit before editing, with
 `<width>` set to the resolved ceiling:
@@ -297,5 +299,4 @@ Fix a confirmed applicable failure before merging.
 
 ## Related References
 
-- [`naming-and-placement.md`](./naming-and-placement.md) - responsibility-first placement and verified identifier claims before comment work.
 - `writing-human-facing-prose.md` - comments and docstrings follow this playbook; other human-read prose follows `writing-human-facing-prose.md`.

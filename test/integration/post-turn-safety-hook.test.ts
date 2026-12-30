@@ -65,7 +65,179 @@ const POST_TURN_SCANNER_VARIANTS = [
   { displayName: "Bash 3 compatibility scanner", forceBash3Fallback: "1" },
 ] as const;
 
+const TEST_STRIPE_KEY = `sk_live_${"9aB8cD7eF6gH5iJ4kL3mN2oP"}`;
+
 const CONFLICT_TEXT = "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> topic\n";
+
+describe("registered Stop credential warning", () => {
+  for (const provider of ["claude", "codex"] as const) {
+    it(`warns the ${provider} owner and keeps blocking an unchanged credential`, () => {
+      withTempRepo((root) => {
+        writeFile(root, ".gitignore", ".goat-flow/\n");
+        installPostTurnHook(root);
+        const path = "src/till.mjs";
+        writeFile(root, path, "// staged change\n");
+        runGit(root, ["add", path]);
+        writeFile(root, path, `// staged change\n// ${TEST_AWS_ACCESS_KEY}\n`);
+        // Compare the working and staged blob IDs without logging either file's contents.
+        const originals = () => [
+          runGit(root, ["hash-object", path]),
+          runGit(root, ["rev-parse", `:${path}`]),
+        ];
+        const before = originals();
+        for (const active of [false, true]) {
+          const result = launchRegisteredStop(root, provider, active);
+          assert.ok(
+            !(result.stdout + result.stderr).includes(TEST_AWS_ACCESS_KEY),
+          );
+          const reply = JSON.parse(result.stdout || "{}");
+          assert.equal(result.status, provider === "claude" ? 2 : 0);
+          if (provider === "codex") assert.equal(reply.decision, "block");
+          assert.equal(reply.continue, undefined);
+          const warning =
+            provider === "claude" ? reply.systemMessage : reply.reason;
+          assert.match(warning ?? "", /revoke or rotate/iu);
+          assert.match(warning, /src\/till\.mjs/u);
+          assert.deepEqual(originals(), before);
+        }
+      });
+    });
+
+    it(`keeps ${provider} clean and conflict-only results free of rotation advice`, () => {
+      withTempRepo((root) => {
+        writeFile(root, ".gitignore", ".goat-flow/\n");
+        installPostTurnHook(root);
+        const clean = launchRegisteredStop(root, provider);
+        assert.equal(clean.status, 0);
+        assert.doesNotMatch(
+          clean.stdout + clean.stderr,
+          /revoke|rotate|block/iu,
+        );
+        writeFile(root, "notes.txt", CONFLICT_TEXT);
+        const conflict = launchRegisteredStop(root, provider);
+        assert.equal(conflict.status, provider === "claude" ? 2 : 0);
+        if (provider === "codex")
+          assert.equal(JSON.parse(conflict.stdout).decision, "block");
+        assert.match(
+          conflict.stdout + conflict.stderr,
+          /merge conflict marker/u,
+        );
+        assert.doesNotMatch(
+          conflict.stdout + conflict.stderr,
+          /revoke|rotate/iu,
+        );
+      });
+    });
+  }
+
+  // A credential can sit beside an underscore or an assignment in a filename, where the content rules expect a word boundary or a config line.
+  for (const [name, path, hidden] of [
+    ["a token", `src/${TEST_AWS_ACCESS_KEY}.mjs`, TEST_AWS_ACCESS_KEY],
+    [
+      "an API key after an underscore",
+      `backups/prefix_${TEST_API_TOKEN}.mjs`,
+      TEST_API_TOKEN,
+    ],
+    [
+      "a Stripe key after an underscore",
+      `backups/old_${TEST_STRIPE_KEY}.mjs`,
+      TEST_STRIPE_KEY,
+    ],
+    [
+      "a password assignment",
+      `settings/PASSWORD=${TEST_INI_PASSWORD}.ini`,
+      TEST_INI_PASSWORD,
+    ],
+    // Windows cannot create a filename that contains a control character.
+    ...(process.platform === "win32"
+      ? []
+      : [["a bell character", "src/alert\u0007.mjs", "\u0007"] as const]),
+  ] as const) {
+    it(`redacts a path holding ${name} from both sides of a blocking Stop`, () => {
+      withTempRepo((root) => {
+        writeFile(root, ".gitignore", ".goat-flow/\n");
+        installPostTurnHook(root);
+        writeFile(root, path, `// ${TEST_AWS_ACCESS_KEY}\n`);
+        for (const provider of ["claude", "codex"] as const) {
+          const { stdout, stderr } = launchRegisteredStop(root, provider);
+          // JSON escapes control characters, so check the decoded reply as well as the raw streams.
+          const reply = JSON.parse(stdout);
+          const shown = `${stdout}${stderr}${reply.systemMessage}${reply.reason}`;
+          assert.ok(!shown.includes(hidden));
+          assert.match(stdout, /\[redacted path\]/u);
+        }
+      });
+    });
+  }
+
+  it("redacts a token in the path of a file it could not scan", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".gitignore", ".goat-flow/\n");
+      installPostTurnHook(root);
+      writeFile(
+        root,
+        `logs/${TEST_AWS_ACCESS_KEY}.txt`,
+        "ordinary text\n".repeat(80_000),
+      );
+      for (const provider of ["claude", "codex"] as const) {
+        const { stdout, stderr } = launchRegisteredStop(root, provider);
+        assert.ok(!(stdout + stderr).includes(TEST_AWS_ACCESS_KEY));
+        assert.match(stdout + stderr, /oversized .*\[redacted path\]/u);
+      }
+    });
+  });
+
+  it("keeps ordinary long and credential-related filenames readable", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".gitignore", ".goat-flow/\n");
+      installPostTurnHook(root);
+      for (const path of [
+        "docs/task-scheduling-and-other-long-file-names.md",
+        "src/reset-password-token.mjs",
+      ]) {
+        writeFile(root, path, `// ${TEST_AWS_ACCESS_KEY}\n`);
+        const { stdout } = launchRegisteredStop(root, "claude");
+        assert.ok(JSON.parse(stdout).systemMessage.includes(`in ${path}.`));
+        rmSync(join(root, path));
+      }
+    });
+  });
+
+  it("tells the claude owner how many other files hold a credential", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".gitignore", ".goat-flow/\n");
+      installPostTurnHook(root);
+      // Two credential families in one file still count as one place to look.
+      writeFile(
+        root,
+        "a.mjs",
+        `// ${TEST_AWS_ACCESS_KEY}\n// ${TEST_API_TOKEN}\n`,
+      );
+      writeFile(root, "b.mjs", `// ${TEST_AWS_ACCESS_KEY}\n`);
+      const warning = () =>
+        JSON.parse(launchRegisteredStop(root, "claude").stdout).systemMessage;
+      assert.match(warning(), /in a\.mjs and 1 other file\. /u);
+      writeFile(root, "c.mjs", `// ${TEST_AWS_ACCESS_KEY}\n`);
+      assert.match(warning(), /in a\.mjs and 2 other files\. /u);
+    });
+  });
+
+  it("shows the codex owner a credential found after twenty conflicts", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".gitignore", ".goat-flow/\n");
+      installPostTurnHook(root);
+      for (let index = 10; index < 30; index += 1)
+        writeFile(root, `a${index}.txt`, CONFLICT_TEXT);
+      writeFile(root, "z.mjs", `// ${TEST_AWS_ACCESS_KEY}\n`);
+      const { decision, reason } = JSON.parse(
+        launchRegisteredStop(root, "codex").stdout,
+      );
+      assert.equal(decision, "block");
+      assert.match(reason, /z\.mjs.*revoke or rotate/iu);
+      assert.match(reason, /a10\.txt/u);
+    });
+  });
+});
 
 describe("registered Stop with an unfinished merge", () => {
   for (const provider of ["claude", "codex", "antigravity"] as const) {

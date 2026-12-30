@@ -242,12 +242,12 @@ describe("goat-qa existing-test execution", () => {
     });
   });
 
-  it("reports each command's directory, exit status, counts and unverified scope", () => {
+  it("keeps command results and conditional diagrams in the right templates", () => {
     // Standard output carries the results table; Audit names its default of running nothing.
     assertForEachTarget(QA_ROOTS, (qaRoot) => {
-      const templatesPath = `${qaRoot}/references/output-templates.md`;
+      const path = `${qaRoot}/references/output-templates.md`;
       const standard = readTemplateBlock(
-        templatesPath,
+        path,
         "### Standard mode - Phase 2 output",
         "### Standard mode - Phase 3 output",
       );
@@ -260,31 +260,32 @@ describe("goat-qa existing-test execution", () => {
           /- Checks not run: \[/u,
           /- New failures: \[[^\n]*`\/goat-debug`/u,
         ],
-        templatesPath,
+        path,
       );
-      assert.doesNotMatch(
-        standard,
-        /goat-qa does not execute tests/u,
-        templatesPath,
-      );
+      assert.doesNotMatch(standard, /goat-qa does not execute tests/u, path);
       const audit = readTemplateBlock(
-        templatesPath,
+        path,
         "### Audit mode",
         "### Audit post-gate plan",
       );
+      const plan = readTemplateBlock(
+        path,
+        "### Standard mode - Phase 3",
+        "### Audit mode",
+      );
+      const diagram =
+        /## Flow Diagram .*on request or when branches make the steps hard to follow/u;
+      assert.match(plan, diagram, `${path}: Standard plan`);
+      assert.match(audit, diagram, `${path}: Audit`);
       assertMatchesAll(
         audit,
         [
           /## Existing-Test Results {2}<!-- only when the user asked for a run/u,
           /- Commands run: \[each row in Existing-Test Results, or `none` when no run was requested\]/u,
         ],
-        templatesPath,
+        path,
       );
-      assert.doesNotMatch(
-        audit,
-        /goat-qa does not execute tests/u,
-        templatesPath,
-      );
+      assert.doesNotMatch(audit, /goat-qa does not execute tests/u, path);
     });
   });
 });
@@ -311,6 +312,8 @@ describe("goat-qa replies to a person", () => {
           /within 250 words, not counting command lines and their reported results/u,
           /identity line/u,
           /main risk/u,
+          /untested behaviours and what could break/u,
+          /imports or construction alone[^\n]*untested/iu,
           /steps and the expected result/u,
           /exit status and its pass, fail and skip counts/u,
           // Without its own item, a page that was opened and passed goes unmentioned.
@@ -350,6 +353,9 @@ describe("goat-qa replies to a person", () => {
         [
           /each runnable row: ID, `Must` or `Should`, action, minutes, and what it changes or `read-only`/u,
           /what only a person can test/u,
+          /even on long lists/u,
+          /suggest a GIF for narrow layouts and a pass screenshot for a previous visual failure/iu,
+          /Use a file tool to save the Markdown table and run shell checks separately/u,
           /each required check that failed/u,
           /which rows to test, naming the replies it takes: `all`, `musts`, IDs such as `S1 S3`, or `all but S2`/u,
           /With no runnable row, say what remains and who does it, and leave this question out/u,
@@ -388,6 +394,8 @@ describe("goat-qa replies to a person", () => {
           /`Incomplete` when none failed but a row is blocked, partial or not run, or no row was tested/u,
           /`Passed` only when every approved row ran in full and passed/u,
           /A failed required check goes beside the verdict/u,
+          /Put any shipping blocker straight after the verdict/u,
+          /name the missing evidence[^\n]*offer a comparison only if/iu,
           /\*\*Fix before shipping\*\*/u,
           /\*\*Can wait\*\*/u,
           /\*\*Impact unknown\*\*/u,
@@ -435,6 +443,7 @@ describe("goat-qa large changes", () => {
         [
           /Scope-Size Gate applied[^\n]*slice[^\n]*inspected and omitted counts[^\n]*`Partial`/u,
           /Never call the whole change clean or list omitted work as safe to skip/u,
+          /highest-risk unverified journeys in chat/u,
         ],
         qaRoot,
       );
@@ -712,9 +721,9 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
 
   it("gives browser journeys and fix replays their own output slots", () => {
     assertForEachTarget(QA_ROOTS, (qaRoot) => {
-      const templatesPath = `${qaRoot}/references/output-templates.md`;
+      const path = `${qaRoot}/references/output-templates.md`;
       const standard = readTemplateBlock(
-        templatesPath,
+        path,
         "### Standard mode - Phase 2 output",
         "### Standard mode - Phase 3 output",
       );
@@ -725,10 +734,10 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /\| Journey \| Page \| Steps \| Expected \| Observed \| Evidence \| Status \|/u,
           /- Screenshots: \[each kept capture's path, with its `meta\.json`, or `none needed`\]/u,
         ],
-        templatesPath,
+        path,
       );
       const fixReplay = readTemplateBlock(
-        templatesPath,
+        path,
         "### Fix Replay mode",
         "### Standard mode - Phase 2 output",
       );
@@ -741,7 +750,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           /requested revision[^\n]+tested checkout/u,
           /## Refuted Candidates/u,
         ],
-        templatesPath,
+        path,
       );
     });
   });
@@ -1033,6 +1042,7 @@ describe("goat-qa scenario files", () => {
           /Leave out a check the developer's notes show was already run/u,
           /Keep it only for a named behaviour that run did not exercise/u,
           /state what covers it today and how the developer ran it, or that the developer did not test it/u,
+          /Missing notes mean `Unknown`/u,
           /Test only approved rows/u,
           /Never report a narrower check as Pass/u,
           /A narrower check you can run in its place may take a row; that row ends `Partial` at best/u,
@@ -1046,19 +1056,10 @@ describe("goat-qa scenario files", () => {
   it("attributes every shared step, setup and restoration item to row IDs and stops before unclear legacy plans", () => {
     // A later session approving S2 alone from a shared S2-and-S3 section must know which steps are authorized without guessing.
     assertForEachTarget(QA_ROOTS, (qaRoot) => {
-      const referencePath = `${qaRoot}/references/scenario-files.md`;
-      const beforeApproval = readMarkdownSection(
-        referencePath,
-        "Before Approval",
-      );
-      const planSection = readMarkdownSection(
-        referencePath,
-        "`SCENARIOS_PLAN.md`",
-      );
-      const afterApproval = readMarkdownSection(
-        referencePath,
-        "After Approval",
-      );
+      const path = `${qaRoot}/references/scenario-files.md`;
+      const beforeApproval = readMarkdownSection(path, "Before Approval");
+      const planSection = readMarkdownSection(path, "`SCENARIOS_PLAN.md`");
+      const afterApproval = readMarkdownSection(path, "After Approval");
 
       assertMatchesAll(
         beforeApproval,
@@ -1066,7 +1067,7 @@ describe("goat-qa scenario files", () => {
           /An unexecuted written plan is not `Already covered`/u,
           /credit a documented prior run only for the named behaviour it actually exercised; never infer coverage of untested sibling behaviour/u,
         ],
-        referencePath,
+        path,
       );
       assertMatchesAll(
         planSection,
@@ -1075,7 +1076,7 @@ describe("goat-qa scenario files", () => {
           /In a shared section, prefix every numbered step \(including shared setup and restoration steps\) with its applicable row IDs in brackets, such as `\[S2\]`, `\[S3\]`, or `\[S2, S3\]`, so any approved row can run on its own/u,
           /Approving one row never requires running an unapproved row's setup or restoration/u,
         ],
-        referencePath,
+        path,
       );
       assertMatchesAll(
         afterApproval,
@@ -1084,7 +1085,7 @@ describe("goat-qa scenario files", () => {
           /In a saved plan, a single-row section needs no bracketed tags/u,
           /If ownership of a shared step, setup item, or restoration step is unclear, ask the tester before running that step/u,
         ],
-        referencePath,
+        path,
       );
     });
   });

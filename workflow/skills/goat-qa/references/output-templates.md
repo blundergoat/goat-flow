@@ -9,7 +9,7 @@ Start the first line with `Tested:` when you ran a project check, including a fa
 
 For a PR, give its linked number, target branch and head SHA recorded at intake. On a tested PR, also give the actual checkout commit and whether it had local changes. If it differs from the PR head, flag the mismatch. Without a PR, give the branch, commit and whether the work included uncommitted changes. Identify a detached HEAD or a branch with no commit yet. For unavailable fields, write `unknown` and the reason.
 
-When the Scope-Size Gate applied, open the summary with the slice, the inspected and omitted counts, and `Partial`. Name the omitted files or areas under `Evidence limit`. Never call the whole change clean or list omitted work as safe to skip.
+When the Scope-Size Gate applied, open the summary with the slice, the inspected and omitted counts, and `Partial`. Name the highest-risk unverified journeys in chat and the omitted files or areas under `Evidence limit`. Never call the whole change clean or list omitted work as safe to skip.
 
 For named checks only, use the identity line and Standard's Existing-Test Results, Refuted Candidates and Verification Integrity. Include skips, failures and evidence limits. Make no coverage claim and omit unrelated fields.
 
@@ -160,7 +160,7 @@ this plan after them and do not repeat the ledger or the integrity section. Add 
 - Testing by: [who executes]
 - Doer-verifier separation: [FULL / PARTIAL / NONE]
 
-## Flow Diagram  <!-- only on request. Use Mermaid flowcharts with 8-15 nodes, happy path first, and gap status per node. -->
+## Flow Diagram  <!-- on request or when branches make the steps hard to follow. Use Mermaid flowcharts with 8-15 nodes, happy path first, and gap status per node. -->
 ```
 
 ### Audit mode (no diff - A1–A4 shape)
@@ -214,7 +214,7 @@ this plan after them and do not repeat the ledger or the integrity section. Add 
 - Assessed by: [agent]
 - Would-be testers: [who executes once gaps are filled]
 
-## Flow Diagram  <!-- only on request. Use Mermaid flowcharts with 8-15 nodes, happy path first, and gap status per node. -->
+## Flow Diagram  <!-- on request or when branches make the steps hard to follow. Use Mermaid flowcharts with 8-15 nodes, happy path first, and gap status per node. -->
 ```
 
 ### Audit post-gate plan (after A4 approval)
@@ -246,7 +246,7 @@ this plan after them and do not repeat the ledger or the integrity section. Add 
 For a person when Standard pauses at Phase 2. Keep it within 250 words, not counting command lines and their reported results. Write short paragraphs without tables, in this order:
 
 1. The identity line.
-2. Any new failure, then the main risk: what could break and for whom.
+2. Any failed check, then the main risk. Name the highest-risk untested behaviours and what could break for whom. Group imports or construction alone with untested behaviour and explain the missing assertion.
 3. When there is a gap, the one check most worth doing, with its steps and the expected result.
 4. Each command run, with its exit status and its pass, fail and skip counts, or `Commands run: none (analysis-only request)`. When checks were wanted but could not run, write `Commands run: none` and what stopped them.
 5. When the change is visible in a browser, each browser journey you ran: its page, what you saw and `verified` or `failed`, with a link to each kept screenshot or GIF.

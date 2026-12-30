@@ -6,7 +6,8 @@ goat-flow-reference-version: "1.22.0"
 Use this reference after goat-clarity resolves project authority. It grants no write authority;
 `SKILL.md` owns surface eligibility, permanent prohibitions, diagnosis, and Scope v2.
 
-Start with the accepted selector's `Selector Inventory` subsection. If no unit is eligible, use
+Read `Protect originals` before displaying file content. Start with the accepted selector's
+`Selector Inventory` subsection. If no unit is eligible, use
 `No-eligible-unit Receipt` and stop. Otherwise read `Snapshot Records` and `Formatter Capability`.
 
 Read `Placement Decision` for a placement candidate, `Test Source` for selected tests and
@@ -84,9 +85,7 @@ containment and drift rules still apply, and `HEAD` is `not applicable`. Ask for
 says `uncommitted files`. When the target sits in a Git repository below this folder, ask the user to
 start there instead.
 
-Before the first edit, create one temporary folder outside this one. Copy each file there once, before
-you change it, under the same relative path. Never refresh a copy. The copies replace `HEAD` as the
-baseline and are the only undo, so tell the user where they are before you edit and again in the reply.
+Follow `Protect originals`. Without Git the copies are both the comparison baseline and the only undo.
 
 ## No-eligible-unit Receipt
 
@@ -163,6 +162,40 @@ The Target Scope Snapshot summarizes identity, authority, governing inputs, writ
 `inventory N = writable W + read-only/protected R + excluded X + inaccessible I + NOT_CHECKED U`.
 Protected and context-only units never enter excluded counts. Unselected context is not inventory membership.
 Stop before freezing if the arithmetic fails. Verify protected units stay byte-identical from freeze through the final diff by comparing raw bytes or digests captured at freeze against final bytes (never `git diff` alone, which misses untracked, ignored, line-ending-converted, or already-dirty protected units).
+
+### Protect originals
+
+Mask internal hosts and credentials before any tool output, starting with inventory. Inspect locally
+without printing raw lines. Treat internal hostnames as sensitive even without a URL scheme.
+Mask the entire sensitive span before extracting words. Run diagnostics on the masked text so
+individual words cannot reveal parts of a hostname. If unsure where a value ends, withhold the line.
+Show only paths and categories for sensitive matches, including in diffs and check output.
+
+Skip the entire file if it contains a credential, even a committed one.
+Never copy it or expose the value in tool output, diffs, evidence
+or replies. Report the path and advise the owner to rotate the credential. In report-only and
+unattended runs give that next step without asking for permission. Defer dependent writes.
+
+An obvious sample is not a credential: a provider's published example key, an all-`x` value, or a value
+marked with a separate word such as `example`, `changeme`, `dummy`, `fake`, `sample` or `your_api_key`.
+Classify each value locally without printing it. A random-looking value is real unless its provider
+publishes it as an example. If unsure, treat it as real. If every match is a sample, handle the file
+normally, keep the sample values unchanged and give no rotation advice.
+
+Check-only and report-only runs make no copies. For each file you intend to change, establish recovery
+before the first direct edit or formatter write.
+
+Use the blob at the same path in HEAD or the stage-0 index only if its raw bytes match the working
+bytes exactly, including line endings. Compare without printing content. Never change Git state.
+
+Otherwise, including unstaged, partially staged, untracked and non-Git drafts, use one private
+temporary folder outside the project if permitted. Create it fresh. Copy each file once under the
+same relative path before changing it. Reject symlinks, escapes and existing destinations. Verify
+byte equality against the original. Never refresh a copy.
+
+Give the user the folder path before editing and again in the reply. If copying is forbidden,
+unsafe or fails, leave the file unchanged. Report its path and reason. Defer dependent changes
+and any formatter run that could write it. Continue independent work.
 
 ### Drift revalidation
 

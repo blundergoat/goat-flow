@@ -1,6 +1,6 @@
 ---
 category: redaction
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Scrubbing secrets out of durable text - ordered rule interaction, redacting before the first write to a durable path, and metadata fields the body scrubber misses. Fixtures that must not embed real secret shapes are [hook-testing.md](hook-testing.md).
@@ -84,3 +84,16 @@ The existing evidence owners above apply: the text redactor does not preserve JS
 **Root cause:** Keeping output off the terminal was treated as keeping it out of the transcript. An agent that needs a failure cause reads whatever file the message names.
 
 **Evidence:** `scripts/browser_tools.py` (search: `def redact(line)`) hides URL credentials and query strings; `scripts/browser_tools.py` (search: `so a failure shows only a redacted tail`) writes the private log; `test/unit/install-browser-tools.test.ts` (search: `keeps package output in a private log and shows only a redacted tail`) proves the shown text omits both secrets while the log keeps them.
+
+## Lesson: A clean reply can hide a disclosure in tool output
+
+**Status:** active | **Created:** 2026-12-31 | **Evidence:** OBSERVED
+**Decision changed:** Check the first file inspection when testing whether a skill keeps private details out of its output.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Inspect potentially sensitive content without printing raw lines. Check intermediate results as well as the final reply. If only the reply is available, leave the intermediate output unverified.
+
+**What happened:** In the Clarity recovery trials on 2026-12-31, both the Git and non-Git agents reported displaying a fictional internal hostname during inspection. Both preserved the file and omitted the hostname from their replies. The instruction in `workflow/skills/playbooks/code-comments.md` (search: "Never echo internal hosts") came after inventory in the normal reading order.
+
+**Follow-up on 2026-12-31:** The next check-only run kept the complete synthetic hostname out of the reply and tool output. A diagnostic still matched two words from the hostname while searching a comment for ordinary prose. Mask the whole sensitive span before extracting words or printing diagnostics. A search for the full value alone misses this failure.
