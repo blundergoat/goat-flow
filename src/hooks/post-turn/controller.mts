@@ -14,7 +14,9 @@ import {
   addMergeNoticeToBinaryFinding,
   binaryCheckWarning,
   findingOwnershipAdvice,
+  ownerCredentialReply,
   unmergedFileWarning,
+  type CredentialFiles,
   type PostTurnContext,
 } from "./context.mjs";
 import type * as NativeHookSupervisor from "../hook-supervisor.mjs";
@@ -67,6 +69,7 @@ interface ChildResult {
   reasonCode: string;
   binaryFilesChecked?: number;
   unmergedFiles?: number;
+  credentials?: CredentialFiles;
   findings: ChildFinding[];
   summary?: { detectedFindings?: number; envelopeOmittedFindings?: number };
   execution: Record<string, unknown> & {
@@ -223,6 +226,19 @@ function isValidChildFinding(finding: unknown): boolean {
   );
 }
 
+// Only a blocked child can report credential files. A malformed report must not reach the owner's warning.
+function isValidChildCredentials(child: Record<string, unknown>): boolean {
+  const { credentials } = child;
+  if (credentials === undefined) return true;
+  return (
+    child.outcome === "block" &&
+    isRecord(credentials) &&
+    isNonEmptyText(credentials.target) &&
+    Number.isSafeInteger(credentials.files) &&
+    (credentials.files as number) > 0
+  );
+}
+
 // A response from another hook or event, or without a known decision and reason, cannot explain this repository's result.
 function isThisHookDecision(decision: Record<string, unknown>): boolean {
   return (
@@ -323,6 +339,7 @@ function isValidChildResult(
   const execution = childReply.execution;
   return (
     isValidChildCoverage(childReply.coverage) &&
+    isValidChildCredentials(childReply) &&
     findings.every(isValidChildFinding) &&
     isRecord(execution) &&
     execution.provider === identity.provider &&
@@ -805,7 +822,8 @@ function childOutputSummary(
 }
 
 /**
- * Show findings that explain the decision first. Keep the configured repository order stable within each group.
+ * Show each root's first credential, then the other findings that explain the decision, then the rest.
+ * Keep the configured repository order stable within each group.
  * Track omitted findings so a short response still accounts for everything the children reported.
  */
 function aggregateFindings(
@@ -816,7 +834,10 @@ function aggregateFindings(
   const collected = childResults.flatMap((child, rootIndex) =>
     child.result.findings
       .filter((finding) => !binaryWarning || finding.code === "binary-checked")
-      .map((finding) => ({
+      .map((finding, index) => ({
+        // The scanner puts its first credential at the front of a child's list.
+        isFirstCredential:
+          child.result.credentials !== undefined && index === 0,
         // A blocking root can also report coverage gaps. Keep hazards from every root ahead of those gaps.
         isDecisive:
           child.result.outcome === outcome &&
@@ -825,9 +846,11 @@ function aggregateFindings(
         finding: controllerFinding(child.name, rootIndex, finding),
       })),
   );
+  const others = collected.filter((entry) => !entry.isFirstCredential);
   const findings = [
-    ...collected.filter((entry) => entry.isDecisive),
-    ...collected.filter((entry) => !entry.isDecisive),
+    ...collected.filter((entry) => entry.isFirstCredential),
+    ...others.filter((entry) => entry.isDecisive),
+    ...others.filter((entry) => !entry.isDecisive),
   ]
     .slice(0, 20)
     .map((entry) => entry.finding);
@@ -1035,11 +1058,26 @@ function reportDirectResult(
   return 2;
 }
 
+/** Name the first child file with a possible credential and count every file. Undefined means no child reported one. */
+function workspaceCredentials(
+  childResults: NamedResult[],
+): CredentialFiles | undefined {
+  const found = childResults.flatMap(({ name, result }) =>
+    result.credentials ? [{ name, ...result.credentials }] : [],
+  );
+  const [first] = found;
+  if (first === undefined) return undefined;
+  return {
+    target: prefixTarget(first.name, first.target),
+    files: found.reduce((total, { files }) => total + files, 0),
+  };
+}
+
 /**
  * Validate the entire configured root list before scanning. Return status 3 without scanning if any root is unusable.
  *
  * @param options - selected controller root, starting environment and validated Stop identity
- * @returns The status and provider reply. Direct runs and unresolved root lists leave stdout empty.
+ * @returns The status and provider reply. A direct Stop puts only a credential warning on stdout. Terminal runs and unresolved root lists leave it empty.
  */
 export async function runControllerProgram(
   options: ControllerOptions,
@@ -1082,9 +1120,14 @@ export async function runControllerProgram(
       status: 0,
       stdout: `${JSON.stringify(settings.managed.runtime.compactHookResultEnvelope(aggregate))}\n`,
     };
+  const credentials = workspaceCredentials(childResults);
   return {
     status: reportDirectResult(aggregate),
-    stdout: "",
+    // Only a validated Stop has a session, so a terminal run gets no provider reply.
+    stdout:
+      credentials && options.sessionFingerprint !== ""
+        ? ownerCredentialReply(credentials)
+        : "",
   };
 }
 
@@ -1145,7 +1188,7 @@ export async function runControllerChildScans(
   if (run.status === 3) return 3;
   // Once child scope is established, stale single-root failure state cannot affect this topology.
   clearStopReentryState(context, controllerRoot);
-  // Only forward a structured reply when present. Direct runs have already reported findings on stderr.
+  // Forward a reply only when there is one. Direct runs have already reported findings on stderr.
   if (run.stdout !== "") process.stdout.write(run.stdout);
   return run.status;
 }

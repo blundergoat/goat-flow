@@ -1,6 +1,6 @@
 ---
 category: hook-script-authoring
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** The generated hook script and its helpers as code - ShellCheck on generated bodies, regex placement, template delimiters, helper dependencies, and PATH assumptions. Driving a hook with payloads is [hook-probe-testing.md](hook-probe-testing.md); coverage strategy is [hook-testing.md](hook-testing.md). What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md).
@@ -34,7 +34,7 @@ last_reviewed: 2026-12-26
 **Status:** active | **Created:** 2026-12-06 | **Evidence:** ACTUAL_MEASURED
 **Decision changed:** Check the generator's exit before testing either runtime copy.
 **Trigger phase:** ACT | **Caught at:** VERIFY
-**Incident count:** 4 | **Latest occurrence:** 2026-12-26
+**Incident count:** 5 | **Latest occurrence:** 2026-12-31
 **Severity:** INTEGRATION
 
 **Prevention:** Use explicit ASCII character classes in hook patterns. Generate the runtime, then lint and typecheck the source before testing either copy.
@@ -42,6 +42,8 @@ last_reviewed: 2026-12-26
 A Gruff capability parser used shorthand whitespace and digit classes. The generator rejected both, and the first integration run exercised the previous runtime. Explicit ASCII classes allowed generation to finish. Run the suites only after generation succeeds. See `scripts/generate-hook-runtime.mjs` (search: `checkHookRegexPatterns`) and `src/hooks/gruff/analyzer.mts` (search: `parseCapabilities`).
 
 Generation transpiles the hook. Typecheck also caught two callers passing an argument list to the old failure formatter. Run `npm run typecheck` after generation, then exercise the fatal and unreadable replies. See `src/hooks/gruff/feedback.mts` (search: `failedAnalysis`).
+
+**Recurrence 2026-12-31:** I used a Unicode control-character class in the filename filter for Stop warnings. The generator rejected it, but I had piped its output through `tail`, which hid the failed exit. The next suites tested the old runtime and still showed all nine new failures. Run the generator without a pipe, or check its exit first. See `src/hooks/post-turn/scanner.mts` (search: `function findingTarget`).
 
 **Recurrence 2026-12-26:** I ran `npm run typecheck` after changing Gruff but before generating its runtime. The stale-copy check stopped the hook typecheck before the compiler ran. For an early source check, run `tsc -p tsconfig.hooks.json --noEmit`. Generate both copies before running the full typecheck. See `package.json` (search: `"typecheck:hooks"`).
 
