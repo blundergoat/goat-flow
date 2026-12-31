@@ -350,7 +350,7 @@ Threat-model-driven security assessment with framework-aware verification. It re
 | **Full Assessment** | full assessment, release/security posture | Threat model, framework-aware verification, calibrated findings, specialist cross-check, and proof gate |
 | **Compliance Mode** | HIPAA, GDPR, compliance | Overlay Quick or Full with source-bound control mapping without claiming certification |
 
-Ask for a security check of your uncommitted changes or name a folder to start a Quick review. A folder review covers those files and their immediate boundaries. A change review reports a clean checkout only after it checks staged, unstaged and non-ignored untracked files. If it cannot complete the inventory, it tells you what it missed. On a clean branch with history it offers to review a commit and waits for your choice. An unborn branch has no commits to review.
+Ask for a security check of your uncommitted changes or name a folder to start a Quick review. A folder review focuses on those files and their immediate boundaries, but the agent may open other files too. A change review reports a clean checkout only after it checks staged, unstaged and non-ignored untracked files. If it cannot complete the inventory, it tells you what it missed. On a clean branch with history it offers to review a commit and waits for your choice. An unborn branch has no commits to review.
 
 Your request sets the scope. A policy edit in those changes is a proposal until independent evidence establishes the governing snapshot and any exception approval. The review still reports supported technical findings and withholds clearance.
 

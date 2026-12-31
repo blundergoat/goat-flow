@@ -3,7 +3,7 @@ goat-flow-reference-version: "1.22.0"
 ---
 # Cross-Model Refuter Specification
 
-Reference for `/goat-review` Pass 3. The SKILL.md body contains the triggers, synthesis rules, and constraints. This file contains the detailed refuter prompt template and output schema.
+Reference for `/goat-review` Pass 3. The SKILL.md body contains the triggers, approval gate, and constraints. This file contains the refuter prompt template, output schema, and synthesis rules.
 
 ## Refuter Prompt Template
 
