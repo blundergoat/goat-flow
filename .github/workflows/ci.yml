@@ -102,6 +102,18 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The tests that draw numbered screenshots skip without a Python browser, and a skip proves nothing.
+      # Starting the browser once here makes a broken install fail this step instead of bringing the skips back.
+      # Both shards install it, because the split decides which one runs those tests.
+      - name: Install Playwright for the drawing tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/playwright"
+          export PATH="$RUNNER_TEMP/playwright/bin:$PATH"
+          python3 -m pip install --quiet playwright==1.66.1
+          python3 -m playwright install --only-shell chromium
+          python3 -m playwright screenshot about:blank "$RUNNER_TEMP/blank.png"
+          echo "$RUNNER_TEMP/playwright/bin" >> "$GITHUB_PATH"
+
       - name: Test (fast shard ${{ matrix.shard }}/2)
         run: npm run test:fast -- --shard=${{ matrix.shard }}/2
 

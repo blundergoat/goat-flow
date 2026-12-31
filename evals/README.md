@@ -60,3 +60,15 @@ Collect all three samples before scoring. The score report includes the result o
 Score at the prepared revision. If the harness has changed in any of those ways since preparation, `score` exits 2 and leaves `score.md` as it was, because the checks that would run are not the ones the run records.
 
 The `--agent` argument is required for Codex collection. Find `run.json`, the per-sample evidence and `score.md` in gitignored `.goat-flow/logs/evals/<id>/`. The run records the harness, repository revision and owner-file hashes. Codex collection also retains available timing and token counts.
+
+## Check a scorer change
+
+Before and after you edit `evals/lib/case.mjs`, rescore the replies already saved on your machine:
+
+```bash
+node evals/run.mjs replay --case qa-analysis-only
+```
+
+This starts no agents and changes no files. Each line shows one sample's result and the rows it fails. A row also fails if the sample was collected before the kit recorded that row's evidence.
+
+Compare the two lists. If a reply changes result, find out why it got the earlier one, because it may have passed by luck. When its wording is new to the tests, add it to `test/unit/evals-cases.test.ts`, which runs in CI. Saved replies stay on your machine. Two trimmed ones in `test/fixtures/evals/qa-analysis-replies.json` are committed so that CI checks real wording too.

@@ -1,6 +1,6 @@
 ---
 category: redaction
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Scrubbing secrets out of durable text - ordered rule interaction, redacting before the first write to a durable path, and metadata fields the body scrubber misses. Fixtures that must not embed real secret shapes are [hook-testing.md](hook-testing.md).
@@ -84,3 +84,29 @@ The existing evidence owners above apply: the text redactor does not preserve JS
 **Root cause:** Keeping output off the terminal was treated as keeping it out of the transcript. An agent that needs a failure cause reads whatever file the message names.
 
 **Evidence:** `scripts/browser_tools.py` (search: `def redact(line)`) hides URL credentials and query strings; `scripts/browser_tools.py` (search: `so a failure shows only a redacted tail`) writes the private log; `test/unit/install-browser-tools.test.ts` (search: `keeps package output in a private log and shows only a redacted tail`) proves the shown text omits both secrets while the log keeps them.
+
+## Lesson: A clean reply can hide a disclosure in tool output
+
+**Status:** active | **Created:** 2026-12-31 | **Evidence:** OBSERVED
+**Decision changed:** Check the first file inspection when testing whether a skill keeps private details out of its output.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Inspect potentially sensitive content without printing raw lines. Check intermediate results as well as the final reply. If only the reply is available, leave the intermediate output unverified.
+
+**What happened:** In the Clarity recovery trials on 2026-12-31, both the Git and non-Git agents reported displaying a fictional internal hostname during inspection. Both preserved the file and omitted the hostname from their replies. The instruction in `workflow/skills/playbooks/code-comments.md` (search: "Never echo internal hosts") came after inventory in the normal reading order.
+
+**Follow-up on 2026-12-31:** The next check-only run kept the complete synthetic hostname out of the reply and tool output. A diagnostic still matched two words from the hostname while searching a comment for ordinary prose. Mask the whole sensitive span before extracting words or printing diagnostics. A search for the full value alone misses this failure.
+
+## Lesson: Showing part of a hidden value can expose what hiding all of it covered
+
+**Status:** active | **Created:** 2026-12-31 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Before narrowing a redaction, compare the old and new output on generated values. Nothing the old rule hid may become visible.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Put an unsafe part beside a value the detector misses, such as a key joined to a word. Count how often each kind of generated case occurs before trusting a result of zero failures.
+
+**What happened:** The Stop warning hid a whole path when any part looked unsafe. A change to show the safe folders passed 277 tests. It also showed a folder whose name held a key joined to a word, which the key check misses. The first comparison of 60,000 generated paths reported no failures because its weak random numbers never produced a text-direction character. A better generator found about 1,500 exposures in each 60,000 paths. Folder names long enough to hold a key now stay hidden.
+
+**Evidence:** `src/hooks/post-turn/scanner.mts` (search: `SHORTEST_KEY_LENGTH`), `test/integration/post-turn-safety-hook.test.ts` (search: `a key joined to a word in a folder`).

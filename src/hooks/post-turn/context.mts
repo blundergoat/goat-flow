@@ -10,6 +10,12 @@ export interface PostTurnFinding {
   target: string;
 }
 
+/** The first file with a possible credential and the number of files that have one. */
+export interface CredentialFiles {
+  target: string;
+  files: number;
+}
+
 /** The live and staging paths for one scanner-owned replay record. */
 export interface PostTurnStatePaths {
   relativeDirectory: string;
@@ -33,6 +39,7 @@ export interface PostTurnContext {
   // Present only after all applicable copies have been checked in this invocation.
   binaryFilesChecked?: number;
   unmergedFiles?: number;
+  credentials?: CredentialFiles;
   infrastructureFailure: boolean;
   detail: string;
   reasonOverride: string;
@@ -50,6 +57,7 @@ export interface PostTurnContext {
  * @param code - stable finding code used by the result consumer
  * @param message - reader-facing explanation
  * @param target - relative path or named scan target
+ * @param isFirst - true puts the finding ahead of earlier ones, so a full list cannot drop it
  * @returns nothing; adds the finding in managed mode when there is room
  */
 export function recordPostTurnResultFinding(
@@ -57,9 +65,13 @@ export function recordPostTurnResultFinding(
   code: string,
   message: string,
   target: string,
+  isFirst = false,
 ): void {
-  if (context.managedResultMode && context.findings.length < 20)
-    context.findings.push({ code, message, target });
+  if (!context.managedResultMode) return;
+  const finding = { code, message, target };
+  if (isFirst) context.findings.unshift(finding);
+  else context.findings.push(finding);
+  context.findings.splice(20);
 }
 
 /**
@@ -105,6 +117,25 @@ export function binaryCheckWarning(count: number): string {
 
 export const findingOwnershipAdvice =
   "Fix findings you introduced. If the change predates your work, belongs to someone else or appears intentional, preserve it and ask the user how to proceed.";
+
+export const rotationAdvice =
+  "If genuine, revoke or rotate it immediately. Do not share its value.";
+
+/**
+ * Build the reply that shows Claude's owner a credential warning. Claude sends stderr to the model only.
+ *
+ * @param credentials - first affected file and the number of files, already safe to display
+ * @returns one line of JSON for stdout
+ */
+export function ownerCredentialReply({
+  target,
+  files,
+}: CredentialFiles): string {
+  const others =
+    files > 1 ? ` and ${files - 1} other file${files === 2 ? "" : "s"}` : "";
+  const systemMessage = `Possible credential in ${target}${others}. ${rotationAdvice}`;
+  return `${JSON.stringify({ systemMessage })}\n`;
+}
 
 /** Summarize Git's unfinished merges in one Stop warning.
  * @param count - distinct unmerged paths across the checked repositories
@@ -196,7 +227,7 @@ function postTurnExecution(context: PostTurnContext) {
   };
 }
 
-// Controller children pass their merge count to the parent. A provider receives the finished notice in one standard finding.
+// Controller children pass their merge and credential counts to the parent. A provider receives the finished notice in one standard finding.
 function postTurnFindingDetails(
   context: PostTurnContext,
   outcome: string,
@@ -204,8 +235,12 @@ function postTurnFindingDetails(
   detail: string,
 ) {
   const findings = context.findings.slice(0, 20);
+  const isControllerChild =
+    context.environment.GOAT_FLOW_POST_TURN_CONTROLLER_CHILD === "1";
+  if (isControllerChild && context.credentials)
+    return { findings, credentials: context.credentials };
   if (context.unmergedFiles !== undefined) {
-    if (context.environment.GOAT_FLOW_POST_TURN_CONTROLLER_CHILD === "1")
+    if (isControllerChild)
       return { findings, unmergedFiles: context.unmergedFiles };
     addMergeNoticeToBinaryFinding(findings, context.unmergedFiles);
   }

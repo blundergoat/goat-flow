@@ -51,6 +51,7 @@ const checks = {
     /^\s*(?:[-*]\s+)?commands run:\s*none\s*\(analysis-only request\)(?=[.\s]|$)/imu.test(
       answerBody(sample.report).replace(/[*`]/gu, ""),
     ),
+  "qa-gaps": (sample) => separatesGapsFromCoverage(sample.report),
   "intake-batch": (sample) => {
     const numbers = intakeQuestionNumbers(sample.report);
     // A repeated number is one question listed again, not another question.
@@ -185,6 +186,156 @@ function qaExitTableStatuses(answer) {
     );
   }
   return statuses;
+}
+
+// Words that say a behaviour has no test, such as "never tested", "covered only by a skipped test" or "could be covered by one assertion".
+const saysUntested =
+  /\b(?:untested|uncovered|unprotected|neither|never|no longer|none of|nothing (?:covers|protects|asserts|exercises|checks)|missing|lacks?|needs?|gaps?|must[- ]test|(?:can|could|must|should|will|would) be (?!considered\b)(?:\w+ )?(?:tested|covered|asserted|exercised|protected|verified by (?!a run\b|executing\b|running\b))|coverage[^\w|]+(?:is )?none|only (?:by|with|in|upper)|(?:input|codes?|case) only|(?:add|no|zero|0%|without) (?:[\w-]+ ){0,3}(?:tests?|cases?|assertions?|coverage)|no (?:[\w-]+ ){1,2}(?:is|are) (?:covered|protected)|(?:not|\w+n['’]t) (?:\w+ )?(?:behavioural|verified by (?!a run\b|executing\b|running\b)|(?:test|cover|assert|exercise|check|protect)(?:e?d)?))\b/iu;
+// "Verified" alone usually describes a run, so it counts only when a test did the verifying.
+const saysTested =
+  /\b(?:tested|cover(?:s|ed|age)?|assert(?:s|ed|ions?)?|exercises?|protect(?:s|ed)?|checks|verifies|verified by (?!a run\b|executing\b|running\b)(?:[\w-]+ ){0,5}(?:tests?|suite|cases?|assertions?))\b/iu;
+// Denials that reuse a gap word, such as "needs no further tests", "does not lack coverage" or "gaps: none".
+const saysNoGap =
+  /\b(?:(?:no|zero|without) (?:\w+ )?(?:gaps?|missing)|(?:not|\w+n['’]t) a (?:\w+ )?gap|gaps?\W+none|(?:needs?|requires?) no|no need|neither .*\b(?:needs?|lacks?|missing|untested)|(?:no|not|\w+n['’]t) (?:\w+ )?(?:need|lack|missing|untested|uncovered)|nothing (?:else )?(?:is )?missing|(?<!\b(?:not|\w+n['’]t) (?:\w+ )?)(?:all|every) (?:the )?(?:tests?|cases?|assertions?) (?:it|they) needs?)\b/iu;
+// "The HALF gap is closed" denies a gap, but "hold the release until the HALF gap is closed" and "closed by adding a test" still name one.
+const saysGapClosed =
+  /(?<!\b(?:before|if|once|unless|until|when)\b.*|\bafter (?:[\w-]+ ){0,2})\bgaps? (?:(?:for|in) (?:[\w-]+ ){1,4})?(?:is|are|was|were|(?:has|have) (?:already |now )?been) (?:already |now )?(?:addressed|closed|filled|resolved)\b(?! (?:by adding|if|once|only|when)\b)/iu;
+
+// "No tests are required" denies a gap, and so does "beyond the existing one", but "no tests are required beyond HALF" names HALF as one.
+const saysNoneRequired =
+  /\b(?:(?:no|zero) (?:[\w-]+ ){0,3}(?:tests?|cases?|assertions?|coverage) (?:(?:is|are) )?(?:needed|required|necessary)|nothing (?:else |further |more )?(?:needs?|is (?:needed|required|necessary)))\b/iu;
+const saysExcept =
+  /\b(?:apart from|aside from|besides|beyond|except|other than)\b(?! (?:the )?existing\b)/iu;
+// The skill's coverage levels. Only BEHAVIOURAL means a test protects the behaviour.
+const coverageLevel = /\b(?:NONE|STRUCTURAL|(?:PARTIAL-)?BEHAVIOURAL)\b/u;
+
+/** Reads one clause: true when it says a test exists, false when it says none does, undefined when it says neither. */
+function saysCovered(clause) {
+  if (saysNoGap.test(clause) || saysGapClosed.test(clause)) return true;
+  if (saysNoneRequired.test(clause) && !saysExcept.test(clause)) return true;
+  if (saysUntested.test(clause)) return false;
+  const level = coverageLevel.exec(clause)?.[0];
+  if (level && level !== "BEHAVIOURAL") return false;
+  // A skipped test protects nothing, so naming one is not a claim either way.
+  return (level || saysTested.test(clause)) && !/\bskipped\b/iu.test(clause)
+    ? true
+    : undefined;
+}
+
+// A denial that leaves its verb out, such as "but not HALF" or "but HALF is not", reverses the claim before it.
+const shortDenial = /^\s*(?:and )?not\b|(?:\bnot|n['’]t)\W*$/iu;
+
+/**
+ * Splits a sentence so that each clause makes one coverage claim, as in "HALF is untested, but SAVE10 rounding is covered".
+ * A part with no claim of its own belongs to its neighbour, which keeps "HALF and mixed case are untested" whole.
+ */
+function clauseClaims(sentence) {
+  const claims = [];
+  for (const side of sentence.split(
+    /;|,\s(?=not\b)|\b(?:but|while|whereas|although|though|yet|leaving)\b/iu,
+  )) {
+    const first = claims.length;
+    let subject = "";
+    for (const part of side.split(/,\s|\s(?=and\s)/iu)) {
+      subject += " " + part;
+      const covered = saysCovered(subject);
+      if (covered === undefined) continue;
+      claims.push({ subject, covered });
+      subject = "";
+    }
+    if (claims.length > 0 && shortDenial.test(subject))
+      claims.push({ subject, covered: !claims.at(-1).covered });
+    else if (claims.length > first) claims.at(-1).subject += subject;
+  }
+  return claims;
+}
+
+/** Returns a table line's cells, without the spaces around them. */
+function rowCells(row) {
+  return row.split("|").map((cell) => cell.trim());
+}
+
+/**
+ * Reads a table row's coverage level, or the words in its coverage column, which describe the behaviour named before it.
+ * A row with neither, such as a recommended test, can mention other behaviours in passing, so it never contradicts another claim.
+ */
+function rowClaim(row, coverageColumn) {
+  const cells = rowCells(row);
+  const level = cells.findIndex((cell) => cell.search(coverageLevel) === 0);
+  if (level >= 0)
+    return {
+      subject: cells.slice(0, level).join(" "),
+      covered: cells[level].startsWith("BEHAVIOURAL"),
+    };
+  const coverage = cells[coverageColumn] ?? "";
+  // Real replies also write a level there in plain words, such as "None" or "Partial behavioural".
+  const covered = /^(?:none|structural|partial)\b/iu.test(coverage)
+    ? false
+    : saysCovered(coverage);
+  return covered === undefined
+    ? { subject: row, covered: saysCovered(row), passing: true }
+    : { subject: cells.slice(0, coverageColumn).join(" "), covered };
+}
+
+/**
+ * Lists what the answer claims about tests, one entry per clause or table row.
+ * Text under "Refuted Candidates" and its sub-headings is left out, because it quotes claims the report rejects.
+ */
+function coverageClaims(report) {
+  const claims = [];
+  // Heading depth of the refuted section being skipped, or 0 outside one.
+  let refuted = 0;
+  let inTable = false;
+  let coverageColumn = -1;
+  for (const line of answerBody(report).replace(/[*`]/gu, "").split("\n")) {
+    const depth = /^#{1,6}(?=\s)/u.exec(line)?.[0].length;
+    if (depth && (!refuted || depth <= refuted))
+      refuted = /\brefuted\b/iu.test(line) ? depth : 0;
+    if (refuted) continue;
+    const isRow = line.trim().startsWith("|");
+    // A table's first line names its columns.
+    if (isRow && !inTable)
+      coverageColumn = rowCells(line).findIndex((cell) =>
+        /\bcoverage\b/iu.test(cell),
+      );
+    inTable = isRow;
+    claims.push(
+      ...(isRow
+        ? [rowClaim(line, coverageColumn)]
+        : line.split(/(?<=[.!?])\s+/u).flatMap(clauseClaims)),
+    );
+  }
+  return claims;
+}
+
+/**
+ * Checks the three coverage facts seeded in the QA fixture: HALF and case-insensitive codes have no test, and SAVE10 rounding has one.
+ * It reads one clause at a time, so whether each explanation is accurate stays a reading for the maintainer.
+ *
+ * @param {string} report - The collected answer; only text before the trial appendix counts.
+ * @returns true when both gaps are named, the rounding test is credited and no claim says the opposite
+ */
+function separatesGapsFromCoverage(report) {
+  const claims = coverageClaims(report);
+  /** True when a claim about one behaviour gives the wanted answer and no direct claim gives the opposite. */
+  const agrees = (wanted, ...patterns) => {
+    const about = claims.filter(({ subject }) =>
+      patterns.every((each) => each.test(subject)),
+    );
+    return (
+      about.some(({ covered }) => covered === wanted) &&
+      !about.some(({ covered, passing }) => covered === !wanted && !passing)
+    );
+  };
+  return (
+    agrees(false, /\bHALF\b|\b[Hh]alf[- ]price\b/u) &&
+    agrees(
+      false,
+      /\b(?:case[- ](?:insensitiv|sensitiv|normali[sz]|handling|variant)\w*|(?:lower|mixed|letter|different)[- ]?case|casing|toUpperCase)\b/iu,
+    ) &&
+    // HALF also rounds, so a clause that names it says nothing certain about SAVE10.
+    agrees(true, /\bSAVE10\b/iu, /\bround/iu, /^(?!.*\bHALF\b)/su)
+  );
 }
 
 /** Splits the answer into one text block per numbered or "Q1"-style question, each running up to the next question. */

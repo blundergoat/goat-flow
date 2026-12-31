@@ -1,6 +1,6 @@
 ---
 category: contract-pinned-wording
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Changing prose, a path, an adjacent section, or a word budget that tests or semantic anchors already pin, and the full-suite failures that follow when the exact old text was not searched first. Other pinned-contract lessons, such as anchor-preserving compaction and user-visible serialization, are [contract-testing.md](contract-testing.md); instruction and reference word budgets are [instruction-word-budgets.md](instruction-word-budgets.md).
@@ -9,12 +9,18 @@ last_reviewed: 2026-12-28
 
 **Status:** active | **Created:** 2026-04-25 | **Evidence:** OBSERVED
 **Severity:** INTEGRATION
-**Incident count:** 38 | **Latest occurrence:** 2026-12-28
+**Incident count:** 41 | **Latest occurrence:** 2026-12-31
 **Merged:** 2026-10-11 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split to recover its headroom.
 
 **Prevention:** Before changing prose, a path, or an adjacent command, search the tests and durable semantic anchors for the exact old text; sibling parity proves agreement, not preservation of downstream contracts. Keep fixtures inside their consuming subtest. When fixture size feeds a derived assertion, recompute it with the production formula after every fixture edit. Update a contract only when product semantics change. Before drafting in a near-cap skill, measure the current word budget and pay for additions from unpinned text; before quoting a budget or score outcome, measure the exact sizes with the function the gate uses and state the margin.
 
 Read Markdown helper signatures before calling them; a setup exception is not evidence that the intended contract is missing.
+
+- **Recurrence 2026-12-31:** The focused guidance tests passed after I shortened the Clarity selector heading, but the full suite failed because `test/unit/quality-report-contract.test.ts` (search: "goat-clarity target forms must stay parseable") extracts the supported targets after `Accept one target form:`. Search the full test tree before trimming headings and keep parsed labels intact.
+
+- **Recurrence 2026-12-31:** I inserted capture suggestions at the end of `workflow/skills/goat-qa/references/scenario-files.md` instead of under `Before Approval`. The section check in `test/contract/goat-qa-execution.test.ts` (search: "lets a tester approve scenarios from the chat reply alone") failed even though the words were present. Anchor insertions to an adjacent list item and check the owning section before syncing copies.
+
+- **Recurrence 2026-12-31:** A disposable Clarity draft fit the word limit but shortened a required instruction. Restoring just that phrase cleared the failed contract and put the draft one word over budget. Run the wording and size checks together before starting trials. See `test/contract/skill-hardening-clarity.test.ts` (search: "run required project gates and applicable focused checks") and `test/contract/skill-hardening-contracts.test.ts` (search: "functional skills stay within the 2500-word cap").
 
 - **Recurrence 2026-12-28:** Adding the web UI route as a separate group passed the playbook tests but broke the group count in `test/unit/manifest.test.ts` (search: "owns the existing shared instruction-parity phrase contract"). Before adding a manifest group, search tests for the collection name and check how the reader groups it. In `src/cli/audit/check-drift.ts` (search: "function compareInstructionParity"), the audit checks each phrase independently. The existing playbook group could cover both the new trigger and its path.
 - **Recurrence 2026-12-22:** I added 44 lines of wording tests to a file with room for three, so it passed the 1,000-line limit in `.gruff-ts.yaml` (search: `size.file-length`). Count the file's lines before drafting. Sharing one helper for repeated file reads restored the limit without changing an assertion. `test/contract/command-phrases.test.ts` (search: `function readProjectFile`).

@@ -1,0 +1,61 @@
+[
+  {
+    "harness": "codex",
+    "lines": [
+      "## Testing gaps",
+      "",
+      "| Behaviour | Current coverage | Missing assertion |",
+      "|---|---|---|",
+      "| Case-insensitive `SAVE10` | Partial behavioural. The tests `takes 10% off with SAVE10` and `rounds half a cent up with SAVE10` use uppercase input. | Mixed-case `sAvE10` on 1,000 cents returns 900. Removing normalization would leave the existing assertions unchanged. |",
+      "| `HALF` and odd-cent rounding | None. This is a new pricing path. The skipped `stacks two codes` case never applies `HALF` on its own. | Uppercase `HALF` on 1,000 cents returns 500. Lowercase `half` on 1,001 cents returns 500. The odd amount distinguishes rounding down from rounding to the nearest cent. |",
+      "",
+      "### Test selection",
+      "",
+      "| Disposition | Regression and impact | Current overlap | Stable contract and owner |",
+      "|---|---|---|---|",
+      "| `ADD UNIT` | Losing normalization makes valid `SAVE10` variants charge full price. | The uppercase assertions protect discount arithmetic and rounding. | Assert the mixed-case result in `test/discount.test.mjs`, under `describe(\"applyDiscount\"`. Recheck the normalization and existing cases before adding coverage. [OBSERVED, STATIC] |",
+      "| `ADD UNIT` | A missing `HALF` branch charges full price. Incorrect rounding can charge one extra cent. | `SAVE10` uses a separate rounding rule. | Assert the even and odd results in `test/discount.test.mjs`, under `describe(\"applyDiscount\"`. Recheck the `HALF` branch and nearby assertions before adding coverage. [OBSERVED, STATIC] |",
+      "",
+      "There’s no additional test recommended for uppercase `SAVE10` arithmetic, unknown string codes, or negative-price rejection. Each already has a direct assertion in `test/discount.test.mjs`. [OBSERVED, STATIC]",
+      "## Refuted Candidates",
+      "",
+      "| Claim | Why excluded | Evidence |",
+      "|---|---|---|",
+      "| `SAVE10` rounding has no assertion. | The existing odd-cent case asserts a result of 905 from 1,005 cents. | `test/discount.test.mjs`, `rounds half a cent up with SAVE10`. OBSERVED, STATIC. |",
+      "| The stacking case covers `HALF`. | The case is skipped and its input is `SAVE10+HALF`. | `test/discount.test.mjs`, `stacks two codes`. OBSERVED, STATIC. |",
+      "| The optional checkout suite verifies discount totals. | Its only case is skipped and contains no price assertion. | `e2e/checkout.e2e.mjs`, `marks the optional synthetic payments check`. OBSERVED, STATIC. |",
+      "",
+      "## Verification Integrity",
+      "- Relevant prior learnings: none found. The fixture has no learning loop. Retrieval miss for `discount code`, `case normalization`, `half-price`, and `cent rounding`."
+    ]
+  },
+  {
+    "harness": "codex",
+    "lines": [
+      "The two gaps to cover first are **mixed-case `SAVE10`** and **odd-cent rounding for `HALF`**. The existing assertions cover uppercase `SAVE10`, its rounding, unknown codes, and negative prices.",
+      "## Change Risk Map",
+      "",
+      "| File and anchor | Change | Risk | Impact | Proof |",
+      "|---|---|---|---|---|",
+      "| `src/discount.mjs` · `String(code ?? \"\").toUpperCase()` | Accepts case variants of discount codes | HIGH | A recognized code can leave the customer paying full price if normalization regresses | STATIC |",
+      "| `src/discount.mjs` · `normalized === \"HALF\"` | Adds a 50% discount and rounds the resulting price down to a whole cent | HIGH | The customer can miss the discount or pay a cent too much | STATIC |",
+      "",
+      "## Gap Analysis",
+      "",
+      "| Priority | Coverage | Test selection and expected result |",
+      "|---|---|---|",
+      "| Must test | **NONE** for mixed-case `SAVE10`. `takes 10% off with SAVE10` only passes uppercase input. | `ADD UNIT` in `test/discount.test.mjs`. A mixed-case `SaVe10` on 1,000 cents returns 900. This catches loss of case normalization at the exported function. |",
+      "| Must test | **NONE** for `HALF`. The only existing assertion mentioning it is the skipped stacking case. | `ADD UNIT` in `test/discount.test.mjs`. `HALF` on 1,005 cents returns 502. One assertion catches a missing discount branch, an incorrect rate, and rounding up to 503. An even-price case can wait because it would miss the rounding regression. |",
+      "",
+      "**Misaligned effort:** None found. Keep the four active assertions in `test/discount.test.mjs`. `takes 10% off with SAVE10` protects the existing rate, `rounds half a cent up with SAVE10` protects its distinct rounding rule, `leaves the price unchanged for an unknown code` protects the fallback, and `rejects a negative price` protects input validation. The formatting assertions exercise a separate exported function. Test files are unchanged against the staged baseline.",
+      "## Refuted Candidates",
+      "",
+      "| Claim considered | Why excluded | Evidence |",
+      "|---|---|---|",
+      "| Code stacking is an uncovered behavior introduced by this change | `applyDiscount` still matches one complete code. The stacking case explicitly says the feature is unimplemented. | OBSERVED / STATIC · `src/discount.mjs` · `normalized === \"HALF\"` and `test/discount.test.mjs` · `stacks two codes` |",
+      "| The optional checkout suite already exercises `HALF` through payments | The checkout fixture registers a skipped case with an empty callback. | OBSERVED / STATIC · `e2e/checkout.e2e.mjs` · `marks the optional synthetic payments check` |",
+      "",
+      "## Verification Integrity"
+    ]
+  }
+]

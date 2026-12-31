@@ -6,6 +6,8 @@ goat-flow-reference-version: "1.22.0"
 ## Status and Claim Evidence
 
 Record the literal command, scope, exit, and salient output separately from what it proves.
+Omit credentials and internal hosts throughout. Include skipped paths, reasons, owner actions
+and any undo folder in both the summary and the receipt. For a credential skip, name deferred edits and formatters. State whether you verified masking from the first read through tool output. If earlier output is unavailable, mark it unverified.
 
 - Command status: `PASS | FAIL | NOT_RUN | UNAVAILABLE`.
 - Claim verdict: `VERIFIED | REFUTED | NOT_CHECKED`.
@@ -19,7 +21,8 @@ Baseline attribution applies whenever a mechanical check fails (including format
 width, syntax, and residue checks), plus the pre-mutation formatter check when a formatter is `READY`.
 A passing final check needs no duplicate run against baseline bytes. When a check fails and attribution
 matters, run the exact same check against the bound comparison baseline bytes with equivalent scope,
-configuration, and path context. For a Git-backed local selector, read baseline bytes with
+configuration, and path context. An undo copy never replaces the Git comparison baseline.
+For a Git-backed local selector, read baseline bytes with
 `git show <bound-baseline>:<path>` only when the check accepts stdin or an equivalent repository-owned
 path-context mode; follow an established relocation mapping when identity moved. In a folder without Git,
 use the copy made before the first edit. Never write baseline bytes into the worktree; a temporary copy

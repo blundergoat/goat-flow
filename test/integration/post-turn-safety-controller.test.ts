@@ -19,6 +19,7 @@ import {
   buildStopPayload,
   createCommittedRepo,
   FORCE_BASH3_ENV_KEY,
+  launchRegisteredStop,
   TEST_API_TOKEN,
   withCommandShim,
   withTempController,
@@ -104,6 +105,60 @@ describe("post-turn-safety hook: explicit non-Git controller roots", () => {
       );
       assert.equal(incomplete.outcome, "incomplete");
       assert.equal(incomplete.reasonCode, "coverage-incomplete");
+    });
+  });
+
+  it("tells the claude owner about credentials found in child repositories", () => {
+    withTempController(["app", "docs"], (root, children) => {
+      installPostTurnHook(root);
+      const conflict = "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n";
+      writeFile(children.app, "notes.txt", conflict);
+      const conflictOnly = launchRegisteredStop(root, "claude");
+      assert.equal(conflictOnly.status, 2);
+      assert.equal(conflictOnly.stdout, "");
+
+      writeFile(children.docs, "guide.txt", `${TEST_API_TOKEN}\n`);
+      for (const active of [false, true]) {
+        const { status, stdout, stderr } = launchRegisteredStop(
+          root,
+          "claude",
+          active,
+        );
+        assert.equal(status, 2);
+        assert.ok(!(stdout + stderr).includes(TEST_API_TOKEN));
+        assert.match(
+          JSON.parse(stdout).systemMessage,
+          /in docs\/guide\.txt\. .*revoke or rotate/iu,
+        );
+        assert.match(stderr, /app\/notes\.txt/u);
+      }
+
+      writeFile(children.app, "key.txt", `${TEST_API_TOKEN}\n`);
+      const both = launchRegisteredStop(root, "claude");
+      assert.match(
+        JSON.parse(both.stdout).systemMessage,
+        /in app\/key\.txt and 1 other file\. /u,
+      );
+      // A terminal run has no owner channel, so stdout stays empty.
+      assert.equal(runHook(root).stdout, "");
+    });
+  });
+
+  it("shows the codex owner a child credential behind another root's conflicts", () => {
+    withTempController(["app", "docs"], (root, children) => {
+      installPostTurnHook(root);
+      for (let index = 10; index < 30; index += 1)
+        writeFile(
+          children.app,
+          `a${index}.txt`,
+          "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n",
+        );
+      writeFile(children.docs, "guide.txt", `${TEST_API_TOKEN}\n`);
+      const { decision, reason } = JSON.parse(
+        launchRegisteredStop(root, "codex").stdout,
+      );
+      assert.equal(decision, "block");
+      assert.match(reason, /docs\/guide\.txt.*revoke or rotate/iu);
     });
   });
 
@@ -703,8 +758,9 @@ console.log(JSON.stringify({
 
         assert.equal(envelope.outcome, "block");
         assert.equal(envelope.findings.length, 20);
-        assert.equal(envelope.findings[0].target, "gruff-go/notes.txt");
-        assert.equal(envelope.findings[1].target, "gruff-php/.env");
+        // The credential leads even though its project is configured second.
+        assert.equal(envelope.findings[0].target, "gruff-php/.env");
+        assert.equal(envelope.findings[1].target, "gruff-go/notes.txt");
         assert.equal(envelope.findings.at(-1).code, "coverage-gap");
       },
     );

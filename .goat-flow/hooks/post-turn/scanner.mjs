@@ -10,7 +10,7 @@ import { closeSync, lstatSync, openSync, readFileSync, readSync, } from "node:fs
 import { isDeepStrictEqual } from "node:util";
 import { credentialAssignmentFamilies } from "./assignments.mjs";
 import { API_TOKEN_LABEL, PRIVATE_KEY, createBinaryTextScan, scanWorkingBinary, workingBinaryIsStable, } from "./binary.mjs";
-import { binaryCheckWarning, findingOwnershipAdvice, recordBinaryChecks, recordPostTurnResultFinding, unmergedFileWarning, } from "./context.mjs";
+import { binaryCheckWarning, findingOwnershipAdvice, ownerCredentialReply, recordBinaryChecks, recordPostTurnResultFinding, rotationAdvice, unmergedFileWarning, } from "./context.mjs";
 import { clearStopReentryState, collectIndexStages, finishInfrastructureFailure, readIndexStages, readStagedBlob, remainingScanMs, runScanGit, } from "./recovery.mjs";
 // Limit the number of paths per Git command to reduce command-line length on Windows.
 const CHUNK_SIZE = 64;
@@ -41,6 +41,15 @@ const API_TOKEN = /sk-[A-Za-z0-9][A-Za-z0-9_-]{31,}/gu;
 const WORD_CHARACTER = /[A-Za-z0-9_]/u;
 const PLACEHOLDER_ALL_X = /^(gh[pousr]_|github_pat_|npm_|sk-|[sr]k_live_|aiza)?x+$/u;
 const PLACEHOLDER_MARKER = /(^|[_-])(example|placeholder|changeme|change-me|change_me|dummy|fake|sample|test|redacted|xxxx|your-token|your_token|your-key|your_key|your-api-key|your_api_key|not-a-secret)([_-]|$)/u;
+// Characters that can split or reorder a warning on the owner's screen.
+// Keep this list the same as `src/cli/terminal-safe-text.ts`, which an installed hook cannot import.
+const UNSAFE_PATH_CHARACTER = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
+// An AWS access key, the shortest key the scanner knows, has 20 characters, so a shorter folder name cannot hold a key.
+const SHORTEST_KEY_LENGTH = 20;
+// Filenames join words with underscores, so a key there can lack the word boundary that the content checks expect.
+const JOINED_KEY_START = /(?=[sr]k_live_|AIza)|(?<=_)(?=sk-)/gu;
+// A filename such as `PASSWORD=value.ini` can carry the credential itself.
+const PATH_ASSIGNMENT = /(?:token|secret|password|api[-_]?key|private[-_]?key)[^/]*[:=]/iu;
 // Use the same filters for added diff lines and untracked files so a secret cannot disappear when the user stages it.
 const CONTENT_GLOBAL_CANDIDATE = /^<<<<<<< |^>>>>>>> |-----BEGIN|(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9][A-Za-z0-9_-]{31,}|[sr]k_live_|AIza|:\/\//u;
 const CONTENT_STEM_CANDIDATE = /token|secret|password|api[-_]?key|private[-_]?key/iu;
@@ -79,11 +88,12 @@ function markCoverageGap(state, path, message) {
     if (state.coverageGaps.has(key))
         return;
     const oversized = message.startsWith("oversized");
+    const target = findingTarget(path);
     const detail = oversized
-        ? `${message} in ${path} (${state.fileSizes.get(path)} bytes; limit ${state.maxFileBytes}; review the file and raise GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES if appropriate)`
-        : `${path}: ${message}`;
+        ? `${message} in ${target} (${state.fileSizes.get(path)} bytes; limit ${state.maxFileBytes}; review the file and raise GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES if appropriate)`
+        : `${target}: ${message}`;
     state.coverageGaps.set(key, {
-        path,
+        target,
         message: oversized ? detail : message,
         detail,
     });
@@ -229,21 +239,59 @@ function isEnvAssignmentFile(path) {
     const lowerPath = path.toLowerCase();
     return ENV_ASSIGNMENT_FILE.test(lowerPath.slice(lowerPath.lastIndexOf("/") + 1));
 }
+// A password with no recognizable shape or label still counts as safe to show.
+function isPathSafeToShow(path) {
+    if (UNSAFE_PATH_CHARACTER.test(path) || PATH_ASSIGNMENT.test(path))
+        return false;
+    let isSafe = true;
+    scanTokens(path.replace(JOINED_KEY_START, " "), () => {
+        isSafe = false;
+    });
+    return isSafe;
+}
 /**
- * Use the path and hazard family as a fingerprint so repeated matches produce one finding without disclosing the matching text.
+ * Keep credentials and unsafe display characters in filenames out of owner and agent messages.
+ * The short, safe folders before the first hidden name stay visible, so a blocked owner knows where to look.
+ */
+function findingTarget(path) {
+    if (isPathSafeToShow(path))
+        return path;
+    let folder = "";
+    // Stop at the first unsafe folder. The filename is never shown here, even when only a folder was unsafe.
+    for (const name of path.split("/").slice(0, -1)) {
+        // The key check misses a key joined to a word, so also stop at a name long enough to hold one.
+        if (name.length >= SHORTEST_KEY_LENGTH ||
+            !isPathSafeToShow(`${folder}${name}/`))
+            break;
+        folder += `${name}/`;
+    }
+    return `${folder}[redacted path]`;
+}
+/**
+ * Invariant: one finding per path and family, even when the index and working copy both match.
+ * The first credential leads the list, and Codex adds rotation advice to it. Merge conflicts still block without advice.
  */
 function reportFinding(state, path, family, lineNumber) {
     const fingerprint = `${path}|${family}`;
-    // One warning per path and family covers repeated matches, including the staged and working copies.
     if (state.reported.has(fingerprint))
         return;
     state.reported.add(fingerprint);
     state.findings += 1;
+    const target = findingTarget(path);
+    const isCredential = family !== "merge conflict marker";
+    const firstCredential = isCredential && state.credentialPaths.size === 0;
+    if (isCredential)
+        state.credentialPaths.add(path);
+    // Codex displays the blocking reason in its interactive terminal.
+    const advice = firstCredential &&
+        state.context.environment.GOAT_FLOW_HOOK_PROVIDER === "codex"
+        ? `. ${rotationAdvice}`
+        : "";
     const location = lineNumber === undefined ? "" : ` (line ${lineNumber})`;
-    recordPostTurnResultFinding(state.context, "safety-hazard", `Blocked ${family} in changed content${location}`, path);
+    recordPostTurnResultFinding(state.context, "safety-hazard", `Blocked ${family} in changed content${location}${advice}`, target, firstCredential);
     // Direct terminal use shows capped findings; managed mode keeps them in JSON without duplicate diagnostics.
     if (!state.context.managedResultMode && state.findings <= state.maxFindings)
-        process.stderr.write(`post-turn-safety: blocked ${family} in ${path}${location}\n`);
+        process.stderr.write(`post-turn-safety: blocked ${family} in ${target}${location}\n`);
 }
 // Reset ordered conflict-marker state when scanning moves to another file.
 function resetMergeConflictScan(state, path) {
@@ -646,6 +694,7 @@ function createScanState(context) {
         maxFindings: numericSetting(environment.GOAT_FLOW_POST_TURN_SAFETY_MAX_FINDINGS?.replace(/^0+(?=[0-9])/u, ""), 20),
         maxSeconds: numericSetting(environment.GOAT_FLOW_POST_TURN_SAFETY_MAX_SECONDS?.replace(/^0+(?=[0-9])/u, ""), 60),
         findings: 0,
+        credentialPaths: new Set(),
         reported: new Set(),
         unmergedPaths: new Map(),
         conflictPath: "",
@@ -702,8 +751,8 @@ function reportIncompleteScan(state) {
     else if (state.isBailed)
         process.stderr.write(`post-turn-safety: scan incomplete (${state.incompleteReason}).\n`);
     // Record gaps after hazards so a long list of skipped files cannot displace the blocking finding.
-    for (const { path, message, detail } of state.coverageGaps.values()) {
-        recordPostTurnResultFinding(state.context, "coverage-gap", message, path);
+    for (const { target, message, detail } of state.coverageGaps.values()) {
+        recordPostTurnResultFinding(state.context, "coverage-gap", message, target);
         // Direct runs print each gap here. Managed runs include it in the provider response.
         if (!state.context.managedResultMode)
             process.stderr.write(`post-turn-safety: scan incomplete. ${detail}\n`);
@@ -1016,6 +1065,12 @@ async function recordScanCoverage(state) {
     if (binaryPaths.size > 0 && canFinish())
         recordBinaryChecks(context, binaryPaths);
     context.detectedFindings = state.findings;
+    const [firstCredentialPath] = state.credentialPaths;
+    if (firstCredentialPath !== undefined)
+        context.credentials = {
+            target: findingTarget(firstCredentialPath),
+            files: state.credentialPaths.size,
+        };
     context.incomplete = state.isBailed;
     context.coverageGap = state.coverageGaps.size > 0 || binaryPaths.size > 0;
     // Preserve the specific failure so the agent can distinguish a timeout from a failed command.
@@ -1039,6 +1094,11 @@ async function finishScan(state, root, variant) {
         if (state.findings > state.maxFindings)
             process.stderr.write(`post-turn-safety: ${state.findings - state.maxFindings} additional finding(s) hidden by output cap.\n`);
         process.stderr.write(`post-turn-safety: ${findingOwnershipAdvice}\n`);
+        // Claude takes the blocking reason from stderr and the owner's warning from stdout.
+        if (!context.managedResultMode &&
+            context.stopPayloadPresent &&
+            context.credentials)
+            process.stdout.write(ownerCredentialReply(context.credentials));
         return 2;
     }
     return finishScanWarnings(state);

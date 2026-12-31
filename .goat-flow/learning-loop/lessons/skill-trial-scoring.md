@@ -1,6 +1,6 @@
 ---
 category: skill-trial-scoring
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Scoring skill-trial results: check produced output with its validator, run every evaluation fixture and re-derive each count, and recover capped counts from independent attempt receipts. Trial design, behavioural claims and baselines are [skill-trial-evidence.md](skill-trial-evidence.md).
@@ -24,7 +24,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Execute every evaluation fixture and re-derive run counts from artifacts before any claim rests on them; a scorer and its fixtures are graded material, not scaffolding.
-**Incident count:** 27 | **Latest occurrence:** 2026-12-20
+**Incident count:** 28 | **Latest occurrence:** 2026-12-31
 **Trigger phase:** VERIFY
 **Caught at:** VERIFY
 
@@ -67,6 +67,8 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 - **Recurrence 2026-12-20 (executable lookups):** The Cypress trial checker flagged four commands across three runs as reads of the offline CLI's source. Each used `command -v` to locate the executable. One command also used a loop variable for help and schema queries. Keep the original commands and flags. Before discarding a run, check what each command did and test the checker against a lookup, a loop and a real file read. The guide itself calls for an executable lookup in `workflow/skills/playbooks/cypress.md` (search: `command -v cy-cloud && command -v jq`).
 
 - **Recurrence 2026-12-20 (Clarity assessments):** The scorer credited a fenced example, overlooked a conflicting numbered assessment and stripped literal underscores from a backticked function name. Test formatted decisions alongside examples, conflicts and different identifiers. Replay the saved answers before relying on the score. See `evals/lib/case.mjs` (search: `reportsCompliantComment`) and `test/unit/evals-reference-boundaries.test.ts` (search: `leaving a compliant comment alone`).
+
+- **Recurrence 2026-12-31:** In one QA trial a 77-segment shell command exceeded the inspection limit and never wrote the scenario plan. Four score rows failed because the plan was missing. Keep the failed sample in the score. Check that the file exists before diagnosing the estimates. Use a file tool for long Markdown tables and run checks separately. See `src/hooks/policy-input.mts` (search: `function policySegmentCountRefusal`) and `evals/fixtures/scenario-plan/build.mjs` (search: `function collectScenarioPlan`).
 
 ## Lesson: Recover capped study counts from independent attempt receipts
 

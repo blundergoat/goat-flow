@@ -1,6 +1,6 @@
 ---
 category: hook-live-capture
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Running a live provider capture session - native workspace trust, keeping operator input open, runtime hash pins, the packet's whole sequence, and each runner's own preconditions before a one-use claim is spent. What a run proves and the support label it earns is [hook-support-evidence.md](hook-support-evidence.md); driving a hook with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -111,3 +111,24 @@ For historical captures, compare the file list before and after the edit. If the
 **Recurrence 2026-12-13:** A Claude Gruff project matched its runtime and settings hashes, but its hand-written `.gruff-ts.yaml` lacked the `schemaVersion` line gruff-ts 0.7.0 requires. The session delivered `analyzer-config-invalid` instead of a finding and was replaced. The replacement used `gruff-ts init`, and `gruff-ts analyse src --fail-on=none` loaded its config on both hosts first: `src/cli/hook-provider-claude.ts` (search: `with gruff-ts 0.7.0 and its default config`).
 
 **Related contract:** `.goat-flow/learning-loop/lessons/hook-live-capture.md` (search: "Check live-capture hash pins before planning a hook runtime change") covers pins at planning time.
+
+## Lesson: A scanner file can open several times during one Stop
+
+**Status:** active | **Created:** 2026-12-31 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Count separate hook processes or provider events before reporting a retry.
+**Trigger phase:** VERIFY
+
+**Prevention:** Run the registered command once on a clean fixture. Compare the provider event, process count and decision with the live run. Treat file opens only as evidence that some process accessed the file.
+
+**What happened:** On 2026-12-31 the clean Claude Code and Codex controls each opened the scanner module three times during one invocation. A cutoff based on opens interrupted a clean Codex control. Counting separate launches let both controls finish. The same commands blocked a synthetic credential on both attempts. The distinction matters because `src/hooks/post-turn/context.mts` (search: "function resolvePostTurnOutcome") treats an actual finding separately from a repeated infrastructure failure.
+
+## Lesson: Closing the Codex terminal can leave a Stop trial running
+
+**Status:** active | **Created:** 2026-12-31 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Verify that the trial turn ended before reporting a successful cutoff.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** For an approved isolated interactive trial, check whether the installed CLI supports `--no-daemon`. Use it when the trial needs its own process lifetime. Interrupt at the agreed limit. Confirm the matched turn's terminal event, count distinct HookPrompt events and check for remaining fixture processes. If a shared server still owns the turn, interrupt only that turn.
+
+**What happened:** In a live Stop warning trial on 2026-12-31, Codex CLI 0.180.0 showed two warnings before the terminal closed. The shared server reached 27 blocks before a targeted interruption. The isolated retry showed the same two warnings and recorded two hook prompts followed by `turn_aborted`. Both trials left the original and index intact. The scanner keeps blocking a detected credential in `src/hooks/post-turn/scanner.mts` (search: "async function finishScan("). The trial monitor owns the cutoff.

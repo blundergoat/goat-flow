@@ -4,6 +4,7 @@
  * - `prep --case <id>` writes the sample projects and their prompts.
  * - `collect --run <id> --sample <n>` records one finished agent's evidence.
  * - `score --run <id>` scores every sample and writes score.md.
+ * - `replay --case <id>` rescores the replies already saved for a case, to check an edit to the scorer.
  */
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -14,6 +15,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -53,7 +55,7 @@ import {
   stagedDiscountPath,
   writeUnstagedDiscount,
 } from "./fixtures/staged-review/build.mjs";
-import { isId, scoreSamples, validateCase } from "./lib/case.mjs";
+import { isId, scoreSample, scoreSamples, validateCase } from "./lib/case.mjs";
 import {
   readCodexTranscript,
   readTranscript,
@@ -415,6 +417,19 @@ function readOwners(definition, frozenOwners) {
 }
 
 /**
+ * Reads and validates the case saved under an ID.
+ *
+ * @throws {Error} when the ID is invalid, or its case.json is missing or does not validate
+ */
+function readCase(caseId) {
+  if (!isId(caseId)) throw new Error("Supply a valid --case ID");
+  return validateCase(
+    readJson(join(root, "evals/cases", caseId, "case.json")),
+    caseId,
+  );
+}
+
+/**
  * Writes a new run directory with one prepared sample per planned run and the run.json record of its revision, owner hashes and harness state, then
  * prints the prompt paths.
  *
@@ -422,7 +437,6 @@ function readOwners(definition, frozenOwners) {
  *   the results folder, or a sample file already exists
  */
 function prep(caseId, harness = "claude", samples, frozenOwners) {
-  if (!isId(caseId)) throw new Error("Supply a valid --case ID");
   if (harness !== "claude" && harness !== "codex") {
     throw new Error("Choose --harness claude or codex");
   }
@@ -435,10 +449,7 @@ function prep(caseId, harness = "claude", samples, frozenOwners) {
       "The intake diagnostic needs both --samples 1 and --owners <dir>",
     );
   }
-  const definition = validateCase(
-    readJson(join(root, "evals/cases", caseId, "case.json")),
-    caseId,
-  );
+  const definition = readCase(caseId);
   if (definition.harness && definition.harness !== harness) {
     throw new Error(`Case ${caseId} requires --harness ${definition.harness}`);
   }
@@ -802,14 +813,42 @@ function score(runId) {
   if (passes !== run.sampleCount) process.exitCode = 1;
 }
 
+/**
+ * Prints how the current checks score every reply already saved for a case, so a maintainer can compare the list before and after a scorer edit.
+ * It writes nothing. A saved reply can deserve to fail, so a failed row does not change the exit status.
+ */
+function replay(caseId) {
+  const definition = readCase(caseId);
+  let count = 0;
+  for (const runId of existsSync(resultsRoot) ? readdirSync(resultsRoot) : []) {
+    const directory = join(resultsRoot, runId);
+    // Other local checks also leave folders here, without a run.json.
+    if (!existsSync(join(directory, "run.json"))) continue;
+    const run = readJson(join(directory, "run.json"));
+    if (run.definition?.id !== caseId) continue;
+    for (let index = 0; index < run.sampleCount; index += 1) {
+      const sample = readSample(directory, index);
+      if (!sample) continue;
+      const { status, rows } = scoreSample(definition, sample);
+      const failed = rows.filter((row) => !row.passed).map((row) => row.id);
+      console.log(
+        `${runId} sample ${index + 1}: ${[status, ...failed].join(" ")}`,
+      );
+      count += 1;
+    }
+  }
+  console.log(`Saved replies rescored: ${count}`);
+}
+
 const usage = `Usage:
   node evals/run.mjs prep --case <id> [--harness claude|codex]
   node evals/run.mjs prep --case intake-question-shape --samples 1 --owners <dir> [--harness claude|codex]
   node evals/run.mjs collect --run <id> --sample <n> --transcript <file> [--agent <handle>]
-  node evals/run.mjs score --run <id>`;
+  node evals/run.mjs score --run <id>
+  node evals/run.mjs replay --case <id>`;
 
 /**
- * Parses the subcommand and its flags, then runs prep, collect or score; with no command or --help it prints the usage.
+ * Parses the subcommand and its flags, then runs prep, collect, score or replay; with no command or --help it prints the usage.
  *
  * @throws {Error} with the usage text for an unknown command, or any error from parsing the flags or from the command it runs
  */
@@ -818,6 +857,7 @@ function main([command, ...args]) {
     prep: ["case", "harness", "samples", "owners"],
     collect: ["run", "sample", "transcript", "agent"],
     score: ["run"],
+    replay: ["case"],
   };
   if (command === "--help" || command === undefined) {
     console.log(usage);
@@ -833,6 +873,7 @@ function main([command, ...args]) {
   if (command === "collect")
     collect(values.run, values.sample, values.transcript, values.agent);
   if (command === "score") score(values.run);
+  if (command === "replay") replay(values.case);
 }
 
 if (

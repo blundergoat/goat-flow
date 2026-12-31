@@ -1,6 +1,6 @@
 ---
 category: plan-artifacts
-last_reviewed: 2026-11-30
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** The grammar and validation of plan, milestone, and review artifacts: evidence fields, proof gates, machine-parsed dependency links, and when a validator runs relative to persistence. Effort estimates, forecasts and Actual time are [plan-effort-accounting.md](plan-effort-accounting.md); CLI process behaviour and output streams live in [cli.md](cli.md).
@@ -150,7 +150,7 @@ and `test/unit/review-validate-integrity.test.ts` (search: `retains all five sel
 **Decision changed:** Hold a milestone with a human-pending scope narrowing at `in-progress` for its gate, say so in the closeout note, and tick the narrowed task and complete the milestone in one transition after acceptance; do not try `testing-gate` or `human-verification-pending` with the task open.
 **Trigger phase:** VERIFY
 **Caught at:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-09-16
+**Incident count:** 3 | **Latest occurrence:** 2026-12-31
 
 **Prevention:** Before setting a gate status, count open `- [ ]` implementation tasks; if a plan rule keeps one open pending the human's acceptance of a narrowed scope, present the gate from `in-progress` and record the hold reason beside the Exit line. Strict validation stays green because `in-progress` is the only active state that tolerates open tasks.
 
@@ -160,6 +160,8 @@ and `test/unit/review-validate-integrity.test.ts` (search: `retains all five sel
 
 
 **Recurrence 2026-09-16:** During hook-disable design, the strict checker rejected a move to testing-gate while the contract and downstream-scope implementation tasks were still open. Approval of the diagnosis was not acceptance of the unfinished contract. Keep the milestone in-progress for that review, pause timing before the human wait, and close tasks only when their full conditions hold. The owning enforcement remains src/cli/plans-check.ts (search: "open implementation tasks"); status selection cannot substitute for task completion.
+
+**Recurrence 2026-12-31:** The Clarity comparison and handoff records were still open under Tasks when I moved the milestone to `testing-gate`. Strict validation rejected the move and passed again at `in-progress`. Count unfinished reporting tasks too, even when the trials have finished. See `src/cli/plans-check.ts` (search: "function collectTestingGateErrors").
 
 ---
 

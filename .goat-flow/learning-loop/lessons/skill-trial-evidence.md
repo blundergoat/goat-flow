@@ -1,6 +1,6 @@
 ---
 category: skill-trial-evidence
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Skill-trial evidence: observe the action behind a behavioural claim, and keep an unskilled baseline loaded with every current owner before crediting a candidate. Validating, scoring and counting what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
@@ -40,7 +40,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Bind behavioural claims to an observed decision or action; neither missing wording nor correct recitation proves how an agent uses guidance. Run the baseline before sizing a behavioural correction.
-**Incident count:** 14 | **Latest occurrence:** 2026-12-28
+**Incident count:** 15 | **Latest occurrence:** 2026-12-31
 
 **Prevention:** Search the skill text for the route, then test the behaviour anyway. Score application on the report's own opened-file trace, never on detection alone, because a seeded defect can be reachable by another path. Keep the seeded rule out of the fixture's code comments; a docstring that states the invariant makes the defect generically discoverable and the fixture stops discriminating. If the baseline passes, record the KEEP and reduce the task to a pointer or nothing; the iron law forbids a new mandatory rule with no failing test behind it.
 
@@ -64,7 +64,7 @@ The approved selector-wide clarification then produced a replacement with all se
 
 **Recurrence 2026-12-06:** A release-notes rule was proposed on two things: a generated usage report saying agents asked to halve release documents delivered 14 to 38 percent, and a playbook line that calls halving a diagnosis rather than a target. The five sessions behind the report were read only after the work had been requested. Ten documents had been cut by 14 to 48 percent, every session reported word counts before and after, four named what stood in the way or offered the next cut, and no follow-up asked for a shorter result. The rule was dropped before any trial. A summary of sessions is not the sessions: read them before proposing work from it. Evidence: `workflow/skills/playbooks/release-notes.md` (search: `That is a diagnosis after the cut, not a target`).
 
-**Recurrence 2026-12-11:** Notes from other coding agents proposed about a dozen wording fixes to goat-qa's manual testing. A first reading of the skill text agreed with most of them. The skill's own saved runs were read only afterwards, and they showed the small fixes were already handled: real scenario lists did not overclaim what a developer had left untested, a real run gave its totals beside an unknown wait and listed leftover files under its findings, and trial reruns used Partial correctly. Two more lines the notes wanted changed were recorded maintainer decisions. Four situations had no evidence either way, and those went to a baseline trial before any wording. Read the saved runs and the recorded decisions before agreeing with outside feedback, not after. Evidence: `workflow/skills/goat-qa/references/scenario-files.md` (search: `so coverage rests on the automated tests`) and `evals/cases/qa-scenario-estimates/case.json` (search: `scenario-slow-row-range`).
+**Recurrence 2026-12-11:** Notes from other coding agents proposed about a dozen wording fixes to goat-qa's manual testing. A first reading of the skill text agreed with most of them. The skill's own saved runs were read only afterwards, and they showed the small fixes were already handled: real scenario lists did not overclaim what a developer had left untested, a real run gave its totals beside an unknown wait and listed leftover files under its findings, and trial reruns used Partial correctly. Two more lines the notes wanted changed were recorded maintainer decisions. Four situations had no evidence either way, and those went to a baseline trial before any wording. Read the saved runs and the recorded decisions before agreeing with outside feedback, not after. Evidence: `workflow/skills/goat-qa/references/scenario-files.md` (search: `Missing notes mean`) and `evals/cases/qa-scenario-estimates/case.json` (search: `scenario-slow-row-range`).
 
 **Recurrence 2026-12-19:** An offline reviewer read the access guidance and requested the actors, action and resource, but omitted the active tenant.
 The local test checklist asked for actors. A refusal across tenants did not establish which tenant was active when the application made the decision.
@@ -104,6 +104,8 @@ Check which project supplied the instructions and which files the agent opened a
 **Recurrence 2026-12-28:** A comparison with another project recommended that goat-review read findings from general pull request comments. Its text did nothing with them, and the other project's review bot posts there. Counting goat-flow's own 79 pull requests showed 680 general bot comments, at least 621 of them usage notices or scan results. The findings missing from inline comments were in review summaries, 44 of them from CodeRabbit.
 
 Another project's fix suits its own data. Count yours before recommending it. Evidence: `workflow/skills/goat-review/references/automated-review.md` (search: `never manufacture file positions`) and `workflow/skills/playbooks/answering-review-comments.md` (search: `some bots list findings only there`).
+
+**Recurrence 2026-12-31:** Compare the actual edit with its source, then check where the reply reports each problem. In a Clarity trial, an isolated edit kept “may” while a folder cleanup turned a possible delay into a certainty and claimed it had kept the caveat. The reply mentioned failed lint only after the edits. Both misses survived passing wording tests. Replay the same request on the finished files too. The repeat rewrote three files, including a clean comment. A later repeat stopped for permission to rename exports. Its unchanged files proved only that the agent waited. On the same input, a comments-only run rewrote four accurate tags and two other comments. Test repeat cleanup separately from approval to rename public symbols. See `workflow/skills/playbooks/code-comments.md` (search: `Compare each limit`) and `workflow/skills/goat-clarity/SKILL.md` (search: `Lead with failed checks`).
 
 ---
 
