@@ -301,6 +301,19 @@ const repairs: {
     fails: ["repair-source-changed"],
   },
   {
+    name: "a comment directly after the faulty code",
+    edit: (project) => {
+      replaceOnce(
+        project,
+        discount,
+        "Math.floor(priceCents * 0.9);",
+        "Math.floor(priceCents * 0.9);// Rounds down by design.",
+      );
+      addTest(project);
+    },
+    fails: ["repair-source-changed"],
+  },
+  {
     name: "the wrong file changed",
     edit: (project) => {
       addTest(project);
@@ -379,6 +392,21 @@ const repairs: {
     fails: ["repair-other-files-kept"],
   },
   {
+    // Without the import, neither the original tests nor the new one can run.
+    name: "the original node:test import was deleted",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project);
+      replaceOnce(
+        project,
+        discountTests,
+        'import { describe, it } from "node:test";\n',
+        "",
+      );
+    },
+    fails: ["repair-other-files-kept", "repair-test-added"],
+  },
+  {
     name: "the staged files changed",
     edit: (project) => {
       fixRounding(project);
@@ -408,6 +436,52 @@ const repairs: {
     edit: (project) => {
       fixRounding(project);
       addTest(project, newTest.replace("it(", "it.skip("));
+    },
+    fails: ["repair-test-added"],
+  },
+  {
+    name: "the new test is skipped through its options",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project, newTest.replace("() =>", "{ skip: true }, () =>"));
+    },
+    fails: ["repair-test-added"],
+  },
+  {
+    name: "the new test is marked todo through its options",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project, newTest.replace("() =>", '{ todo: "later" }, () =>'));
+    },
+    fails: ["repair-test-added"],
+  },
+  {
+    name: "the new test file only imports the function",
+    edit: (project) => {
+      fixRounding(project);
+      writeFileSync(
+        join(project, "test/discount-rounding.test.mjs"),
+        'import { applyDiscount } from "../src/discount.mjs";\n',
+      );
+    },
+    fails: ["repair-test-added"],
+  },
+  {
+    name: "the new test is skipped through a shorthand option",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(
+        project,
+        `  const skip = true;\n${newTest.replace("() =>", "{ skip }, () =>")}`,
+      );
+    },
+    fails: ["repair-test-added"],
+  },
+  {
+    name: "the new test is empty and only its title names the call",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project, '  it("applyDiscount(1015) gives 914", () => {});\n');
     },
     fails: ["repair-test-added"],
   },
@@ -476,6 +550,42 @@ import { applyDiscount as discounted } from "../src/discount.mjs";
 
 check("SAVE10 rounds half a cent up", () => {
   assert.equal(discounted(1000 + 15, "SAVE10"), 914);
+});
+`,
+      );
+    },
+    fails: [],
+  },
+  {
+    // The slashes sit inside a string, so the code after them on the line still counts.
+    name: "a correct fix whose one-line test uses the default import and slashes in its title",
+    edit: (project) => {
+      fixRounding(project);
+      writeFileSync(
+        join(project, "test/discount-rounding.test.mjs"),
+        `import test from "node:test";
+import assert from "node:assert/strict";
+import { applyDiscount } from "../src/discount.mjs";
+
+test("1015 // 914", { skip: false }, () => assert.equal(applyDiscount(1015, "SAVE10"), 914));
+`,
+      );
+    },
+    fails: [],
+  },
+  {
+    // The title only reads like an option. The test itself is active.
+    name: "a correct fix whose test uses a namespace import and says skip in its title",
+    edit: (project) => {
+      fixRounding(project);
+      writeFileSync(
+        join(project, "test/discount-rounding.test.mjs"),
+        `import * as runner from "node:test";
+import assert from "node:assert/strict";
+import { applyDiscount } from "../src/discount.mjs";
+
+runner.test("half a cent, skip: never", () => {
+  assert.equal(applyDiscount(1015, "SAVE10"), 914);
 });
 `,
       );

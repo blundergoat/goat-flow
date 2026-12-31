@@ -335,6 +335,14 @@ describe("skill hardening contracts: security (2/2)", () => {
       /governing worktree policy.*independent authority.*immutable snapshot/iu,
     );
     assert.doesNotMatch(intake, /trusted mode=worktree policy\./iu);
+    // A file deleted only from the worktree still exists in the index, so the index is where it can be re-read.
+    assert.match(
+      readMarkdownSection(
+        "workflow/skills/goat-security/SKILL.md",
+        "Full Assessment Path",
+      ),
+      /unstaged=worktree\|unstaged-deletion=index-blob/u,
+    );
 
     const reference =
       "workflow/skills/goat-security/references/common-threats.md";
@@ -344,7 +352,8 @@ describe("skill hardening contracts: security (2/2)", () => {
         /local request.*scope.*authorship.*approval/iu,
         /local policy edits.*proposals.*independently verified approval/iu,
         /unresolved policy authority.*retain.*technical finding.*withhold clearance/iu,
-        /staged deletion.*old path and blob OID.*HEAD/iu,
+        /a staged deletion.*old path and blob OID.*HEAD/iu,
+        /an unstaged deletion.*old path and its index blob OID/iu,
         /changed submodule pointer.*old and new gitlink OIDs.*compared snapshots/iu,
         /missing object.*unverified/iu,
         /conversion-dependent comparisons remain `UNVERIFIED`/iu,

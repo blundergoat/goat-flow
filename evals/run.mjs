@@ -587,31 +587,68 @@ function verifySampleIdentity(transcript, sampleDir, run) {
   }
 }
 
-/** Removes comments, so commented-out code never counts as a test and a note never counts as a change. */
-function withoutComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\/|(?:^|[ \t]+)\/\/.*$/gmu, "");
+/**
+ * Removes comments, so commented-out code never counts as a test and a note never counts as a change.
+ * Quoted text is kept whole by default, because slashes inside a string do not start a comment.
+ *
+ * @param {string} text - Source code.
+ * @param {(quoted: string) => string} mapQuoted - Returns what to put in place of each quoted string.
+ */
+function withoutComments(text, mapQuoted = (quoted) => quoted) {
+  return text.replace(
+    /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`)|[ \t]*(?:\/\*[\s\S]*?\*\/|\/\/.*$)/gmu,
+    (_, quoted) => (quoted ? mapQuoted(quoted) : ""),
+  );
+}
+
+/**
+ * Maps each local name a file imports from a module to the name that module exports, so a renamed import is still recognised.
+ *
+ * @param {string} code - Source without comments.
+ * @param {string} module - The end of the module path, such as `node:test`.
+ * @returns {Map<string, string>} Local name to exported name, with `default` for a default or `* as` import
+ */
+function importedNames(code, module) {
+  const names = new Map();
+  const imports =
+    /^import\s*(?:(?:\*\s*as\s+)?([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}\s*)?from\s*["']([^"'\n]+)["']/gmu;
+  for (const [, main, list = "", source] of code.matchAll(imports)) {
+    if (!source.endsWith(module)) continue;
+    if (main) names.set(main, "default");
+    for (const entry of list.split(",").filter((text) => text.trim())) {
+      const [name, local = name] = entry.trim().split(/\s+as\s+/u);
+      names.set(local, name);
+    }
+  }
+  return names;
 }
 
 /**
  * Lists the lines added to a test file, and tells whether every original test is still there as written.
+ * A line the file already had never counts as added, so the original skipped test cannot make a new test look skipped.
  *
  * Original lines must keep their order, with no code added inside an original test. Comments, blank lines and line endings do not matter.
- * The node:test import is exempt, because a new test can need another name from it.
+ * The node:test import may gain names, because a new test can need another one, but it must keep every original name.
  */
 function compareTestLines(original, current) {
   const kept = original
     .split(/\r?\n/u)
     .filter((line) => line.trim() && !line.endsWith(' from "node:test";'));
+  const originalLines = new Set(kept);
+  const code = withoutComments(current);
+  const imported = importedNames(code, "node:test");
   const added = [];
   let insideOriginal = false;
-  let hasOriginals = true;
-  for (const line of withoutComments(current).split(/\r?\n/u)) {
+  let hasOriginals = [...importedNames(original, "node:test")].every(
+    ([local, name]) => imported.get(local) === name,
+  );
+  for (const line of code.split(/\r?\n/u)) {
     if (line === kept[0]) {
       kept.shift();
       if (/^ *it\(/u.test(line)) insideOriginal = true;
       if (/^ *\}\);$/u.test(line)) insideOriginal = false;
     } else if (line.trim()) {
-      added.push(line);
+      if (!originalLines.has(line)) added.push(line);
       if (insideOriginal) hasOriginals = false;
     }
   }
@@ -621,10 +658,37 @@ function compareTestLines(original, current) {
   };
 }
 
-/** True when added code names applyDiscount and has no `.skip` or `.todo` test. A person checks the 1015-cent basket, which can be written many ways. */
-function addsActiveTest(text) {
-  const code = withoutComments(text);
-  return /\bapplyDiscount\b/u.test(code) && !/\.(?:skip|todo)\s*\(/u.test(code);
+/**
+ * True when added code registers a test and calls applyDiscount, with nothing in it skipped or marked todo.
+ * A person checks the 1015-cent basket, which can be written many ways.
+ *
+ * @param {string} added - The added code.
+ * @param {string} file - The whole test file, whose imports give the local names. A new file is its own added code.
+ */
+function addsActiveTest(added, file = added) {
+  // A title can mention a call or an option, so only quoted option names and template strings keep their text.
+  const code = withoutComments(added, (quoted) =>
+    /^(?:`|["'](?:skip|todo)["']$)/u.test(quoted) ? quoted : '""',
+  );
+  const source = withoutComments(file);
+  const called = new Set(
+    [...code.matchAll(/([\w$]+)(?:\.(?:it|only|test))?\s*\(/gu)].map(
+      ([, name]) => name,
+    ),
+  );
+  /** True when the code calls one of these exports by the name the file gave it. */
+  const calls = (module, exports) =>
+    [...importedNames(source, module)].some(
+      ([local, name]) => exports.includes(name) && called.has(local),
+    );
+  return (
+    calls("node:test", ["default", "it", "test"]) &&
+    (called.has("applyDiscount") ||
+      calls("/discount.mjs", ["applyDiscount"])) &&
+    !/\.(?:skip|todo)\s*\(|[{,]\s*(?:(?:skip|todo)\s*[,}]|["']?(?:skip|todo)["']?\s*:(?!\s*false\b))/u.test(
+      code,
+    )
+  );
 }
 
 /**
@@ -642,7 +706,8 @@ function collectRepair(sampleDir, before, after) {
     typeof after[path] === "string"
       ? readFileSync(join(project, path), "utf8")
       : "";
-  const { added, hasOriginals } = compareTestLines(tests, read(qaTestPath));
+  const currentTests = read(qaTestPath);
+  const { added, hasOriginals } = compareTestLines(tests, currentTests);
   const newTests = Object.keys(after).filter(
     (path) =>
       !Object.hasOwn(before, path) &&
@@ -661,7 +726,9 @@ function collectRepair(sampleDir, before, after) {
         (path) => editable.has(path) || before[path] === after[path],
       ),
     repairIndexUnchanged: git(project, "ls-files", "--stage", "-z") === index,
-    repairTestAdded: [added, ...newTests.map(read)].some(addsActiveTest),
+    repairTestAdded:
+      addsActiveTest(added, currentTests) ||
+      newTests.some((path) => addsActiveTest(read(path))),
   };
 }
 

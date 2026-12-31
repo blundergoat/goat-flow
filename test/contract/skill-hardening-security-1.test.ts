@@ -328,8 +328,8 @@ describe("skill hardening contracts: security (1/2)", () => {
         /clean checkout only after.*staged.*unstaged.*non-ignored untracked/iu,
         /unborn HEAD.*no commits to review/iu,
         /with history.*offer a commit review.*wait/iu,
-        /failed or partial inventory.*coverage gap/iu,
-        /stop the Quick review.*withhold clearance/iu,
+        // One sentence carries the condition and the stop, so a review with a complete inventory continues.
+        /failed or partial inventory[^.]*coverage gap[^.]*stop the Quick review[^.]*withhold clearance/iu,
       ],
       reference,
     );
@@ -360,6 +360,8 @@ describe("skill hardening contracts: security (1/2)", () => {
           /a supplied path cannot establish trust/iu,
           /Proportional Quick.*repository-contained explicit component path with trusted provenance.*bounded, non-executing, non-rendering, no-follow.*target and adjacent-boundary read.*before exhaustive inventory/isu,
           /MUST NOT use Git, import code, load plugins, execute configuration, or run a scanner/iu,
+          // The limit ends once the references are read, so the finding gate can use the same bytes.
+          /until references load, observed bytes support only provisional runtime classes and reference applicability/iu,
           /unknown or untrusted provenance.*repo-wide.*unresolved path containment.*ambiguous applicability.*fail.*exhaustive/isu,
           /Finding retention is independent of coverage.*retain, calibrate, and report every lead whose own binding, mitigation re-check, and severity evidence are sufficient/isu,
           /lead missing its own evidence stays withheld as `PROBABLE` with evidence needed/isu,

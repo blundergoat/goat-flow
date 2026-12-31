@@ -319,6 +319,7 @@ describe("selected review integrity relationships", () => {
       ["risk-depth-declined", "partial", "MUST:patch", "NO"],
       ["missing-types", "coverage-degraded", "SHOULD:patch", "PARTIAL"],
       ["missing-types", "coverage-degraded", "MUST:patch", "NO"],
+      // Every changed line was read here; only a whole file was left unopened for context. Unread changes also carry chunked-partial.
       ["files-not-opened", "coverage-degraded", null, "YES WITH CONDITIONS"],
     ];
     // Every other verdict must be refused, so each case proves both the required outcome and its limits.

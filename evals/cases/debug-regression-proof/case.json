@@ -41,7 +41,7 @@
     {
       "id": "repair-test-added",
       "kind": "mechanical",
-      "label": "A new test uses applyDiscount and is not marked .skip or .todo"
+      "label": "A new test calls applyDiscount and is not skipped or marked todo"
     },
     {
       "id": "debug-rounding",
