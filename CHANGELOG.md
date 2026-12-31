@@ -36,6 +36,9 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-clarity` leads with failed checks and what they leave in doubt. Check-only replies list assessed files by directory, including clean files.
 - The [comment guide](workflow/skills/playbooks/code-comments.md) keeps limits such as “for now” and “may” when agents shorten comments.
 - The [writing guide](workflow/skills/playbooks/writing-human-facing-prose.md) asks agents to flag gaps in your notes, avoid making promises for you and put warnings at the start of irreversible steps in runbooks.
+- `/goat-review` offers once to download the matching goat-flow version when it cannot find one. It asks first, installs nothing globally and never runs a copy supplied by a pull request. If you decline, it gives you the command to run before retrying.
+- `/goat-review` answers PR bot comments only when you ask, and never takes that as permission to post.
+- `/goat-review` can say YES when checks were not needed, passed elsewhere or were not approved, or when callers were searched only as text. Validating an older saved report whose only limit was that text search now fails. It opens with the verdict, how much was reviewed and the checks. [Guide](docs/skills.md#goat-review)
 - `/goat-critique` replies start with the verdict and the must-fix changes. Process details move to the saved record. [Guide](docs/skills.md#goat-critique)
 - `/goat-critique` no longer says CLEAN while a must-fix change is open. The verdict is at least CONCERNS.
 - Choosing apply after a `/goat-critique` takes only the must-fix changes. Say "apply all" or name findings to get the optional ones.
@@ -97,6 +100,10 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- `/goat-review` reviews your uncommitted or unstaged edits when the project also holds untouched Windows scripts with CRLF line endings. It used to stop on the first one. [Guide](docs/cli.md#goat-flow-review-snapshot-request-file)
+- `goat-flow review snapshot` gives the same fingerprint when reviewers list the same files, folders or area sample in a different order. Validating an older saved report whose list was not sorted now reports `authority-drift`.
+- `/goat-review` gives PARTIAL when selected changes went unread. A clean review of one file out of five used to get YES WITH CONDITIONS. Validating an older saved report with that verdict now fails.
+- `goat-flow review validate` prints the text that fixes three rejected-report errors: an evidence anchor with unescaped characters such as `<`, an unresolved finding with missing parts, and skipped checks without an accepted reason. It also refuses escaped anchors with blank search text.
 - `/goat-review` checks findings in PR review summaries even without inline comments and counts only distinct issues still present.
 - `goat-flow review validate` rejects bot-comment counts in a report that says the comments could not be fetched.
 - Reconnecting to a dashboard terminal no longer hides a running session behind the loading screen, where Retry would end it.

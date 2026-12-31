@@ -653,6 +653,25 @@ export function noGates(snapshot: ReviewAuthoritySnapshot): unknown {
 }
 
 /**
+ * Replace a control's executed gate with an empty list, so the Gates summary alone explains why nothing ran.
+ *
+ * @param text - complete compact or full control; its authority and coverage stay unchanged
+ * @param summary - literal Gates value, such as a skip with its reason
+ * @returns the report claiming no selected command and no execution credit
+ */
+export function withNoSelectedGates(text: string, summary: string): string {
+  const snapshot: ReviewAuthoritySnapshot = JSON.parse(
+    text.match(/^(?:- )?Authority snapshot: (.*)$/mu)![1]!,
+  );
+  return withIntegrityFields(text, {
+    "Gate authority": canonicalReviewJson(noGates(snapshot)),
+    Gates: summary,
+    "Gate evidence":
+      "pass=0, changed-code=0, pre-existing=0, infrastructure=0, unresolved=0",
+  });
+}
+
+/**
  * Record every fixture file's bytes and mode, including Git metadata, before read-only validation.
  *
  * @param root - disposable project whose source and Git metadata must remain unchanged

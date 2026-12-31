@@ -166,6 +166,18 @@ function reconcileGateOutcomes(
   validatePreExistingGateIssue(gates, integrity, lines, violations);
 }
 
+/** A skip that states a choice about checks, for example "skipped (not-needed: prose only)"; the validator cannot verify the reason. */
+const EXPLAINED_GATE_SKIP =
+  /^skipped \((?:not-needed|ran-elsewhere|not-approved):\s+[^\s)].*\)$/u;
+
+/** With no command selected, a stated choice is not missing evidence; a selected command that did not run still is. */
+function isExplainedGateSkip(
+  gates: JsonRecord[],
+  summary: string | undefined,
+): boolean {
+  return gates.length === 0 && EXPLAINED_GATE_SKIP.test(summary ?? "");
+}
+
 /** Keep skipped and incomplete checks visible in the report's execution summary. */
 function validateGateSummary(
   gates: JsonRecord[],
@@ -183,13 +195,13 @@ function validateGateSummary(
     (gate) =>
       gate.outcome === "infrastructure" || gate.outcome === "unresolved",
   );
+  const summary = integrity.fields.get("Gates")?.value;
   validateGateGapFlags(
-    hasUnexecutedGates,
+    hasUnexecutedGates && !isExplainedGateSkip(gates, summary),
     hasIncompleteGateEvidence,
     integrity,
     violations,
   );
-  const summary = integrity.fields.get("Gates")?.value;
   const executedCount = counts.reduce((sum, count) => sum + count, 0);
   const expectedSummary = hasUnexecutedGates
     ? executedCount > 0
@@ -210,15 +222,19 @@ function validateGateSummary(
 
 /** Require each execution gap's disclosure even when another selected command passed. */
 function validateGateGapFlags(
-  skipped: boolean,
+  isExecutionMissing: boolean,
   incomplete: boolean,
   integrity: IntegrityResult,
   violations: ReviewValidationViolation[],
 ): void {
+  // A reviewer who explained a deliberate skip in other words needs the accepted wording; the flag would lower the verdict.
+  const skipWording = isExecutionMissing
+    ? "; with no command selected, a deliberate skip can instead say Gates: skipped (not-needed: …), (ran-elsewhere: …) or (not-approved: …)"
+    : "";
   // Execution gaps must remain visible even when an unrelated command passed.
-  for (const [flag, needed] of [
-    ["gates-not-run", skipped],
-    ["gate-evidence-incomplete", incomplete],
+  for (const [flag, needed, repair] of [
+    ["gates-not-run", isExecutionMissing, skipWording],
+    ["gate-evidence-incomplete", incomplete, ""],
   ] as const)
     // A stale or omitted gap flag would misstate which selected commands actually supplied evidence.
     if (needed !== integrity.flags.has(flag))
@@ -226,7 +242,7 @@ function validateGateGapFlags(
         violations,
         "gate-state",
         integrity.fields.get("Gate evidence")?.line ?? null,
-        `${flag} must agree with the selected gate outcomes`,
+        `${flag} must agree with the selected gate outcomes${repair}`,
       );
 }
 
@@ -370,6 +386,7 @@ function evaluateReviewReport(
   } | null = null,
 ): ReviewEvaluation {
   const lines = maskNonRenderedMarkdown(markdown).split(/\r?\n/u);
+  const sourceLines = markdown.split(/\r?\n/u);
   const violations: ReviewValidationViolation[] = [];
   const warnings: ReviewValidationViolation[] = [];
   const integrity = validateIntegrity(
@@ -397,6 +414,7 @@ function evaluateReviewReport(
         ? ""
         : line,
     ),
+    sourceLines,
     projectRoot,
     integrity.anchorAuthority,
     violations,

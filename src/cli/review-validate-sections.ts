@@ -368,7 +368,10 @@ function validateDispositionPlacement(
   }
 }
 
-/** Require an unconfirmed title and useful next check before an unresolved item can appear beside established findings. */
+/**
+ * Require an unconfirmed title and useful next check before an unresolved item can appear beside established findings.
+ * The violation prints only what is missing, with the bars that separate finding fields, so it can be pasted into the finding line.
+ */
 function validateUnresolvedFinding(
   definition: FindingDefinition,
   violations: ReviewValidationViolation[],
@@ -376,18 +379,28 @@ function validateUnresolvedFinding(
   const text = definition.text ?? "";
   const title =
     text.match(FINDING_PREFIX)?.[0].match(/\*\*([^*]+)\*\*/u)?.[1] ?? "";
+  const missing: string[] = [];
   // A patch request or missing evidence capsule would present uncertainty as an established defect.
-  if (
-    !/^Unconfirmed:\s*\S/u.test(title) ||
-    !["needs-decision", "needs-signal"].includes(definition.action) ||
-    !/\|\s*Missing proof:\s*[^|\s][^|]*(?=\s*(?:\||$))/u.test(text) ||
-    !/\|\s*Next check:\s*[^|\s][^|]*(?=\s*(?:\||$))/u.test(text)
-  )
+  if (!/^Unconfirmed:\s*\S/u.test(title))
+    missing.push("the title **Unconfirmed: …**");
+  if (!["needs-decision", "needs-signal"].includes(definition.action))
+    missing.push("the action needs-decision or needs-signal");
+  const fields = ["Missing proof", "Next check"]
+    .filter(
+      (label) =>
+        !new RegExp(
+          `\\|\\s*${label}:\\s*[^|\\s][^|]*(?=\\s*(?:\\||$))`,
+          "u",
+        ).test(text),
+    )
+    .map((label) => `| ${label}: …`);
+  if (fields.length > 0) missing.push(fields.join(" "));
+  if (missing.length > 0)
     addViolation(
       violations,
       "integrity-format",
       definition.line,
-      `${definition.id} unresolved needs an Unconfirmed: title, needs-decision/needs-signal action, Missing proof, and Next check`,
+      `${definition.id} is unresolved and still needs: ${missing.join(", ")}`,
     );
 }
 

@@ -248,6 +248,8 @@ function validateFindingAnchors(
  *
  * @param lines - visible report lines; receipt metadata and ordinary anchor literals cannot introduce another anchor
  *
+ * @param sourceLines - the same lines as the reviewer wrote them; `lines` blanks HTML comments, which can be the quoted evidence
+ *
  * @param projectRoot - selected root that bounds every evidence path
  * @param authority - frozen source reader; invalid authority cannot provide evidence
  *
@@ -256,6 +258,7 @@ function validateFindingAnchors(
  */
 export function validateEscapedReviewAnchors(
   lines: string[],
+  sourceLines: string[],
   projectRoot: string,
   authority: ReviewAnchorAuthority,
   violations: ReviewValidationViolation[],
@@ -288,9 +291,11 @@ export function validateEscapedReviewAnchors(
         );
         break;
       }
-      candidates.lastIndex = start + json.length;
+      const end = start + json.length;
+      candidates.lastIndex = end;
       validateEscapedAnchor(
-        json,
+        // Blanked comments keep their length, so the same columns hold the text the reviewer quoted.
+        sourceLines[index]?.slice(start, end) ?? json,
         projectRoot,
         authority,
         index + 1,
@@ -300,9 +305,42 @@ export function validateEscapedReviewAnchors(
   }
 }
 
+/** Accept only text a reader could look for; an empty path or blank search text points at nothing. */
+function isLocatorText(field: JsonValue | undefined): field is string {
+  return typeof field === "string" && field.trim().length > 0;
+}
+
+/**
+ * Read the three fields of one escaped anchor, however its JSON is spelled. Its keys must be exactly path, search and side.
+ *
+ * @throws Error when the text is not usable JSON, or a field is missing, extra, blank or out of range
+ */
+function readAnchorFields(json: string): {
+  path: string;
+  search: string;
+  side: "old" | "new";
+} {
+  const anchor = parseReviewJson(json);
+  const isRecord =
+    anchor !== null && typeof anchor === "object" && !Array.isArray(anchor);
+  // Exactly three string fields keep malformed candidates from being silently ignored beside a valid anchor.
+  if (!isRecord || Object.keys(anchor).sort().join(",") !== "path,search,side")
+    throw new Error("fields");
+  const { path, search, side } = anchor;
+  // Unusable text or an unknown side cannot identify evidence in the selected file state.
+  if (
+    !isLocatorText(path) ||
+    !isLocatorText(search) ||
+    (side !== "old" && side !== "new")
+  )
+    throw new Error("values");
+  return { path, search, side };
+}
+
 /**
  * Parse one escaped literal without letting quotes, pipes, tabs, or newlines change the selected file.
- * Its keys must be exactly path, search and side; a malformed anchor reports a violation instead of throwing.
+ * A malformed anchor reports a violation instead of throwing.
+ * When only the spelling is wrong, such as a literal `<`, the violation prints the accepted spelling to paste.
  *
  * @throws never; a malformed anchor is recorded as an anchor-format violation
  */
@@ -314,32 +352,26 @@ function validateEscapedAnchor(
   violations: ReviewValidationViolation[],
 ): void {
   try {
-    const anchor = parseReviewJson(json, true);
-    const isRecord =
-      anchor !== null && typeof anchor === "object" && !Array.isArray(anchor);
-    // Exactly three string fields keep malformed candidates from being silently ignored beside a valid anchor.
-    if (
-      !isRecord ||
-      Object.keys(anchor).sort().join(",") !== "path,search,side"
-    )
-      throw new Error("fields");
-    const { path, search, side } = anchor;
-    // Empty search text or an unknown side cannot identify evidence in the selected file state.
-    if (
-      typeof path !== "string" ||
-      typeof search !== "string" ||
-      search.length === 0 ||
-      !new Set<unknown>(["old", "new"]).has(side)
-    )
-      throw new Error("values");
+    const anchor = readAnchorFields(json);
+    const canonical = canonicalReviewJson(anchor);
+    // The fields are usable, so one exact spelling exists; the anchor still fails until the report uses it.
+    if (canonical !== json) {
+      addViolation(
+        violations,
+        "anchor-format",
+        line,
+        `escaped anchor is not canonical JSON; write it as anchor=${canonical}`,
+      );
+      return;
+    }
     validateAnchor(
       projectRoot,
       authority,
-      path,
-      search,
+      anchor.path,
+      anchor.search,
       line,
       violations,
-      side as "old" | "new",
+      anchor.side,
     );
   } catch {
     // A copied filename containing quotes needs producer-compatible JSON escaping before a reader can follow the evidence.
@@ -347,7 +379,7 @@ function validateEscapedAnchor(
       violations,
       "anchor-format",
       line,
-      "escaped anchor must use canonical JSON with nonempty path/search and side old or new",
+      "escaped anchor must use canonical JSON with a path, search text that is not blank, and side old or new",
     );
   }
 }

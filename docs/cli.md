@@ -439,7 +439,7 @@ Area enumeration excludes ignored untracked trees, symlink traversal, and nested
 A standalone folder uses the repository filesystem adapter's build/tool directory exclusions.
 Standalone areas containing ignore rules require explicit paths or a Git repository; capture refuses to guess their membership.
 Explicit paths may select an ignored regular file. An absent selected file stays in the inventory and cannot support an anchor.
-Symlinks, submodules, unmerged/intent-to-add/sparse indexes, and live comparisons needing content conversion are unsupported; a conversion refusal names the first converting path and attribute, or the effective `core.autocrlf` value. Filters and `working-tree-encoding` always refuse. A `text` or `eol` attribute refuses only when Git's conversion would change that live file's bytes, so LF-only files under `* text=auto eol=lf` capture normally and a CRLF save is refused. Under those attributes, a file whose name contains a newline, starts with a double quote or ends in a carriage return is also refused, because Git's path reader cannot hash it by that name.
+Symlinks, submodules, unmerged/intent-to-add/sparse indexes, and live comparisons needing content conversion are unsupported; a conversion refusal names the first converting path and attribute, or the effective `core.autocrlf` value. Filters and `working-tree-encoding` always refuse. A `text` or `eol` attribute refuses only when Git's conversion would change that live file's bytes, so LF-only files under `* text=auto eol=lf` capture normally and a CRLF save is refused. A file exactly as Git checked it out also captures and stays out of the inventory, such as an untouched `.ps1` under `text eol=crlf`. Its bytes and mode must match what Git, using the current attributes, writes for the compared version: the index for `unstaged`, the requested base for `worktree`. For an edited converted file, select `staged` or explicit `paths`. Under those attributes, a file whose name contains a newline, starts with a double quote or ends in a carriage return is also refused, because Git's path reader cannot hash it by that name.
 Multiple merge bases require an explicit two-dot comparison. These refusals never fall back to HEAD or live bytes.
 
 The response has two members:
@@ -447,7 +447,7 @@ The response has two members:
 - `authority`: frozen `goat-review-authority/v1` metadata with exactly `schema,objectFormat,source,index,inventory,renames,workspace,fingerprint`.
 - `checkout`: `fingerprint` and `reason`, each string or null. With execution=false both workspace identities are null and reason is `not-requested`.
 
-Resolved source metadata retains `kind` and `requested`, the original source object.
+Resolved source metadata retains `kind` and `requested`, the original source object with its path lists sorted by UTF-8 bytes. Listing the same paths in another order therefore gives the same fingerprint. This covers `paths`, area `roots` and `sample`, and explicit untracked `paths`.
 PR/branch add `targetTip,head,comparisonBase,operator`; ranges add `left,head,comparisonBase,operator`.
 Commit adds `head,parentNumber,comparisonBase`; staged adds `base`; unstaged adds no extra fields.
 Worktree adds `base,untrackedPaths`; paths adds resolved `paths`; area adds selected literal `paths`.
@@ -470,6 +470,23 @@ sha256sum docs/cli.md
 ```
 
 Check that `authority.inventory[0].path` is `docs/cli.md` and `new.sha256` on that entry matches the digest printed by `sha256sum`. The overall `authority.fingerprint` identifies the snapshot. If the hashes differ, check the selected path and whether it changed between reads. Keep the original capture and repeat the check.
+
+**Send a request from PowerShell.** Build the request as an object, so no JSON quoting is needed. Run this from the project root with goat-flow installed there, and replace `<version>` with that installed version. Keep the first line: Windows PowerShell 5.1 otherwise sends a letter such as `é` in a file name as `?`.
+
+```powershell
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
+$request = @{
+  schema = 'goat-review-request/v1'
+  source = @{
+    kind = 'paths'
+    paths = @(
+      @{ path = 'README.md'; from = 'live' }
+      @{ path = 'package.json'; from = 'live' }
+    )
+  }
+} | ConvertTo-Json -Depth 8 -Compress
+$request | .\node_modules\.bin\goat-flow.cmd review snapshot --project . --expected-version <version> --fingerprint-only
+```
 
 Hashes use exact raw bytes, without Git object framing, filters, text conversion, or newline normalization.
 Canonical JSON sorts object keys lexicographically and protocol path arrays by UTF-8 bytes, uses no insignificant whitespace,
@@ -578,7 +595,7 @@ Neither undercoverage nor a sample may shrink the denominator.
 Area samples retain their roots and selected paths in authority and need a nonempty `## What I Didn't Examine` section describing exclusions.
 
 Compact output is limited to complete diff/PR selections with no active findings, refutations, history, or refuter work and a confident conclusion.
-Area and explicit-path reviews use full output. Disclosure-only flags remain visible with their reasons.
+Area and explicit-path reviews use full output. Disclosure-only flags remain visible with their reasons, and a recognised skip keeps its Gates row.
 Missing fields require repair; an ineligible selection or confidence level requires full output.
 
 **Findings and refutations.** Every issue has one final disposition: confirmed, adjusted, refuted, or unresolved.
@@ -624,10 +641,22 @@ An unrelated pass cannot cancel a failure.
 | pre-existing | A completed nonzero exit and host evidence from the base/unchanged authority; diff reviews include an untagged Pre-existing item. |
 | infrastructure | A failed or interrupted attempt, nonempty reason, and gate-evidence-incomplete. No changed-code claim follows. |
 | unresolved | A completed nonzero exit, gate-evidence-incomplete with its explanation, and a linked unresolved MUST:needs-decision blocker. |
-| skipped / unavailable | No executed outcome credit; nonempty reason and gates-not-run. An allowed wrong-state attempt stays uncredited. |
+| skipped / unavailable | A selected command with no executed outcome credit; nonempty reason and gates-not-run. An allowed wrong-state attempt stays uncredited. |
 
 All selected commands executed means `Gates: run`; no executed commands permits `skipped (<reason>)` or `unavailable`; mixed execution uses `unavailable`.
-No selected commands cannot claim run. Null exit status permits only infrastructure among executed failures.
+No selected commands cannot claim run.
+
+When `gates` is `[]` because of a choice, state it as `Gates: skipped (<prefix> <detail>)` and leave out `gates-not-run`. The prefix is one of:
+
+- `not-needed:` no check applies to this change.
+- `ran-elsewhere:` the checks passed outside this review. Their result earns no credit here.
+- `not-approved:` the user did not approve running the checks.
+
+Any other reason, a missing detail or `unavailable` still requires `gates-not-run`. So does a selected command that did not run, or an outside check that failed or has no known result.
+Use `unavailable` when a required check has no execution evidence, for example because a nested repository prevents the workspace fingerprint.
+The validator checks the prefix and detail. It cannot verify the explanation.
+
+Null exit status permits only infrastructure among executed failures.
 Incomplete gate explanations name the affected gate IDs.
 
 **Degradation flags.** Degradation evidence contains exactly the selected tokens with nonempty reasons.
@@ -638,7 +667,7 @@ Configured-base-unresolved carries a nonempty base after `=`.
 |---|---|---|
 | persist-skipped: redactor-unavailable | Unavailable compatible redactor and matching receipt markers. | coverage-degraded |
 | chunked-partial | Missing or incomplete selected paths. | partial |
-| gates-not-run | Missing execution or no selected gates, with the reason. | coverage-degraded |
+| gates-not-run | A selected command that did not run, or no selected commands without a recognised skip reason. | coverage-degraded |
 | gate-evidence-incomplete | Infrastructure/unresolved evidence and affected gate IDs. | coverage-degraded |
 | risk-depth-declined | Declined material-risk depth and its omitted scope. | partial |
 | high-inference-ratio | Active INFERRED findings exceed OBSERVED; exact totals. | high-inference |
@@ -648,7 +677,7 @@ Configured-base-unresolved carries a nonempty base after `=`.
 | footguns-unread | Relevant unread entry and reason. | coverage-degraded |
 | not-reproduced-findings | Active finding IDs and attempted check. | high-inference |
 | coverage-degraded | Missing required surface and next check. | coverage-degraded |
-| callsite-completeness-grep-only | Symbols searched and semantic-search limitation. | coverage-degraded |
+| callsite-completeness-grep-only | Symbols searched and semantic-search limitation. Add `coverage-degraded` for callers left unchecked. | disclosure only |
 | configured-base-unresolved=&lt;base&gt; | Failed configured base and accepted fallback, if any. | coverage-degraded |
 | base-detection-failed | Failed detection and explicitly selected valid comparison. | coverage-degraded |
 | base-fetch-skipped | Intentionally skipped fetch; pinned local comparison, no remote-freshness claim. | disclosure only |
@@ -663,8 +692,8 @@ The validator checks token/field relationships, missing paths, referenced gate/f
 A nonempty explanation does not independently prove the claimed cause or investigation. Flags never waive missing source authority.
 
 Combine confidence limits once: partial takes precedence over coverage-degraded, then high-inference, then confident.
-The two disclosures alone permit confident. Reduced confidence lowers the finding-derived verdict one rung:
-YES → YES WITH CONDITIONS → PARTIAL → NO. Multiple flags do not stack penalties; risk-depth-declined also caps the result at PARTIAL.
+The three disclosure-only flags permit confident. Reduced confidence lowers the finding-derived verdict one rung:
+YES → YES WITH CONDITIONS → PARTIAL → NO. Multiple flags do not stack penalties. A partial conclusion also caps the result at PARTIAL.
 An active MUST or intent-mismatch still requires NO. Area-audit N/A is separate from a shipping recommendation.
 PENDING REFUTER/HUMAN is draft-only and cannot conceal an existing MUST or intent-mismatch.
 

@@ -15,6 +15,7 @@ import {
   withReviewSource,
   cleanReview,
   fullCleanReview,
+  withNoSelectedGates,
   withIntegrityFields,
   violationMessages,
 } from "./review-validate.helpers.js";
@@ -79,7 +80,7 @@ describe("selected review integrity relationships", () => {
         "files-not-opened": `Unread selected files: ${missing}`,
       }),
       Conclusion: "partial",
-    }).replace("Decision: **YES**", "Decision: **YES WITH CONDITIONS**");
+    }).replace("Decision: **YES**", "Decision: **PARTIAL**");
     assert.deepEqual(validateReviewReport(partial, root).violations, []);
     // A longer filename containing an unread path cannot explain which selected file the reviewer skipped.
     assertIntegrityFailure(
@@ -292,4 +293,136 @@ describe("selected review integrity relationships", () => {
       /one nonempty explanation/,
     );
   });
+
+  // Writes a second selected file into the disposable project and leaves it unread, so only the finding and the disclosed limit decide the verdict.
+  it("accepts only PARTIAL for unread changes or a doubtful SHOULD, and only NO for blockers", (test) => {
+    const root = createReviewedProject(test);
+    writeFileSync(join(root, "src/unread.ts"), "unread fixture\n");
+    const full = fullCleanReview(cleanReview(root, 2));
+    const cases: Array<[string, string, string | null, string]> = [
+      ["chunked-partial, files-not-opened", "partial", null, "PARTIAL"],
+      [
+        "chunked-partial, files-not-opened",
+        "partial",
+        "SHOULD:patch",
+        "PARTIAL",
+      ],
+      ["chunked-partial, files-not-opened", "partial", "MUST:patch", "NO"],
+      [
+        "chunked-partial, files-not-opened",
+        "partial",
+        "SHOULD:intent-mismatch",
+        "NO",
+      ],
+      ["risk-depth-declined", "partial", null, "PARTIAL"],
+      ["risk-depth-declined", "partial", "SHOULD:patch", "PARTIAL"],
+      ["risk-depth-declined", "partial", "MUST:patch", "NO"],
+      ["missing-types", "coverage-degraded", "SHOULD:patch", "PARTIAL"],
+      ["missing-types", "coverage-degraded", "MUST:patch", "NO"],
+      ["files-not-opened", "coverage-degraded", null, "YES WITH CONDITIONS"],
+    ];
+    // Every other verdict must be refused, so each case proves both the required outcome and its limits.
+    for (const [flags, conclusion, tag, expected] of cases)
+      for (const verdict of ["YES", "YES WITH CONDITIONS", "PARTIAL", "NO"]) {
+        const text = withLimits(full, flags, conclusion, tag).replace(
+          "Decision: **YES**",
+          `Decision: **${verdict}**`,
+        );
+        const codes = validateReviewReport(text, root).violations.map(
+          (violation) => violation.code,
+        );
+        assert.deepEqual(
+          codes,
+          verdict === expected ? [] : ["ship-verdict-contradiction"],
+          `${flags} ${tag ?? "clean"} ${verdict}`,
+        );
+      }
+  });
+
+  // Nothing about the code is in doubt here, so a stated skip or a disclosed text search must not lower the verdict.
+  it("keeps YES in both forms for an explained skip and a disclosed text search", (test) => {
+    const root = createReviewedProject(test);
+    const compact = withNoSelectedGates(
+      cleanReview(root),
+      "skipped (not-approved: approval was declined)",
+    );
+    const evidence = canonicalReviewJson({
+      "callsite-completeness-grep-only":
+        "Searched loadConfig as text; no semantic search was available.",
+    });
+    const searched = withIntegrityFields(compact, {
+      "Degradation evidence": evidence,
+    }).replace("no degradation flags", "flags=callsite-completeness-grep-only");
+    // Each presentation carries the same skip, first alone and then beside the search disclosure.
+    for (const text of [
+      compact,
+      fullCleanReview(compact),
+      searched,
+      fullCleanReview(searched),
+    ])
+      assert.deepEqual(validateReviewReport(text, root).violations, []);
+    assert.match(
+      violationMessages(
+        withIntegrityFields(searched, { "Degradation evidence": "{}" }),
+        root,
+      ),
+      /exactly one nonempty explanation per emitted flag/u,
+    );
+    // A real coverage gap beside the disclosure still needs the full report and a lower confidence.
+    const gap = withIntegrityFields(searched, {
+      "Degradation evidence": canonicalReviewJson({
+        "callsite-completeness-grep-only":
+          "Searched loadConfig as text; no semantic search was available.",
+        "coverage-degraded": "Dynamic callers of loadConfig were not checked.",
+      }),
+    }).replace(
+      "flags=callsite-completeness-grep-only",
+      "flags=callsite-completeness-grep-only, coverage-degraded",
+    );
+    assert.match(violationMessages(gap, root), /use full output/u);
+    assert.match(
+      violationMessages(fullCleanReview(gap), root),
+      /degradation flags require Conclusion: coverage-degraded/u,
+    );
+  });
 });
+
+/** Give a clean two-file control its disclosed limits and, when a tag is supplied, one active finding. */
+function withLimits(
+  full: string,
+  flags: string,
+  conclusion: string,
+  tag: string | null,
+): string {
+  const isUnread = flags.includes("files-not-opened");
+  const isIncomplete = flags.includes("chunked-partial");
+  const text = withIntegrityFields(full, {
+    ...(isUnread && {
+      "Files opened in Pass 2": '1/2 (paths: ["src/example.ts"])',
+    }),
+    ...(isIncomplete && {
+      "Source coverage": '["src/example.ts"]',
+      Size: "2 files, 2 changed lines (source coverage: 1/2 exactly once)",
+    }),
+    ...(tag && {
+      "Final dispositions": '{"R-001":"confirmed"}',
+      Evidence: "1 OBSERVED / 0 INFERRED",
+      Verdicts: "1/0/0/0",
+    }),
+    "Degradation flags": flags,
+    "Degradation evidence": canonicalReviewJson(
+      Object.fromEntries(
+        flags
+          .split(", ")
+          .map((flag) => [flag, `src/unread.ts is outside ${flag}.`]),
+      ),
+    ),
+    Conclusion: conclusion,
+  });
+  return tag
+    ? text.replace(
+        "No findings survived this fixture.",
+        `- R-001 [${tag}] **Reject the missing setting** \`src/example.ts\` (search: \`loadConfig\`) - The value is not checked. | Harm: startup uses a missing setting. | Evidence: OBSERVED | Proof: STATIC`,
+      )
+    : text;
+}

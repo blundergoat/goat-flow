@@ -878,22 +878,49 @@ describe("exclusive final review dispositions", () => {
         "The fixture needs a caller decision. | Missing proof: caller contract | Next check: inspect the caller",
       );
     assert.deepEqual(validateReviewReport(report, root).violations, []);
-    // Each missing unresolved-field requirement must remain visible instead of becoming a confirmed-looking finding.
-    for (const mutation of [
-      report.replace("Unconfirmed: handle", "Handle"),
-      report.replace("[SHOULD:needs-decision]", "[SHOULD:patch]"),
-      report.replace(" | Missing proof: caller contract", ""),
-      report.replace(" | Next check: inspect the caller", ""),
-      report.replace(
-        "**Unconfirmed: handle missing configuration**",
-        "**Handle missing configuration** **Unconfirmed: misleading second title**",
-      ),
-    ])
-      assertDispositionFailure(
-        mutation,
-        root,
-        /unresolved needs an Unconfirmed/,
+    const both = "| Missing proof: … | Next check: …";
+    // Each missing requirement must remain visible, and the message must show the text that supplies it.
+    for (const [mutation, repair] of [
+      [
+        report.replace("Unconfirmed: handle", "Handle"),
+        "the title **Unconfirmed: …**",
+      ],
+      [
+        report.replace("[SHOULD:needs-decision]", "[SHOULD:patch]"),
+        "the action needs-decision or needs-signal",
+      ],
+      [
+        report.replace(" | Missing proof: caller contract", ""),
+        "| Missing proof: …",
+      ],
+      [
+        report.replace(" | Next check: inspect the caller", ""),
+        "| Next check: …",
+      ],
+      [
+        report.replace(
+          " | Missing proof: caller contract | Next check: inspect the caller",
+          " Missing proof: caller contract. Next check: inspect the caller.",
+        ),
+        both,
+      ],
+      [
+        report.replace(
+          "**Unconfirmed: handle missing configuration**",
+          "**Handle missing configuration** **Unconfirmed: misleading second title**",
+        ),
+        "the title **Unconfirmed: …**",
+      ],
+    ] as const)
+      assert.equal(
+        violationMessages(mutation, root),
+        `R-001 is unresolved and still needs: ${repair}`,
       );
+    // The accepted report above already holds the printed text, bars included, with its two gaps filled in.
+    const filled = both
+      .replace("…", "caller contract")
+      .replace("…", "inspect the caller");
+    assert.ok(report.includes(filled), filled);
   });
 
   it("reconciles no/skipped refuters, per-ID outcomes, and verified leads", (test) => {
@@ -953,7 +980,7 @@ describe("exclusive final review dispositions", () => {
       [["footguns-unread"], "coverage-degraded", "YES WITH CONDITIONS"],
       [["coverage-degraded"], "coverage-degraded", "YES WITH CONDITIONS"],
       [
-        ["callsite-completeness-grep-only"],
+        ["callsite-completeness-grep-only", "coverage-degraded"],
         "coverage-degraded",
         "YES WITH CONDITIONS",
       ],

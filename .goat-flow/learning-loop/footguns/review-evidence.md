@@ -1,6 +1,6 @@
 ---
 category: review-evidence
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Recording review evidence, selecting a supported snapshot and reporting limits in the review validator’s vocabulary.
@@ -13,7 +13,7 @@ last_reviewed: 2026-12-28
 **Caught at:** VERIFY
 **Incident count:** 6 | **Latest occurrence:** 2026-12-28
 
-**Prevention:** Emit every JSON-bearing row bare, with no code span. Keep the words `exactly once` in the Size row. Take `Gate authority` from the `goat-review-gates/v1` record with `gates: []` when nothing ran, never `{}`. Give `Degradation evidence` exactly one key per emitted flag. Take the Scope snapshot labels from the authority's source kind: a `paths` authority reads `source=explicit path list, base=n/a, head=per-path, uncommitted=n/a`. Before claiming a report conforms, run the version-matched `review validate-draft` and score from its violation list; a report that reads correctly has proven nothing.
+**Prevention:** Emit every JSON-bearing row bare, with no code span. Keep the words `exactly once` in the Size row. Take `Gate authority` from the `goat-review-gates/v1` record with `gates: []` when no command was approved, never `{}`. List an approved command even if it did not run. Give `Degradation evidence` exactly one key per emitted flag. Take the Scope snapshot labels from the authority's source kind: a `paths` authority reads `source=explicit path list, base=n/a, head=per-path, uncommitted=n/a`. Before claiming a report conforms, run the version-matched `review validate-draft` and score from its violation list; a report that reads correctly has proven nothing.
 
 **Symptoms:** A report looks complete, every field is present, and the validator rejects it: `requires canonical JSON`, `Size must be n files, u changed lines (source coverage: k/n exactly once)`, `expected fields: schema, review, trustedBase, hostInstructions, gates`, `exactly one nonempty explanation per emitted flag`. Two sibling shapes: explanatory parentheses inside a `key=value` row, which fails `Scope snapshot must declare ... in canonical order` or `no/skipped refuter requires zero counts`; and a zero-findings defence written as bullets under `## Findings`, which the finding-grammar check parses as malformed findings.
 
@@ -53,13 +53,13 @@ last_reviewed: 2026-12-28
 **Trigger phase:** SCOPE
 **Caught at:** ACT
 
-**Prevention:** `requireRawComparison` in `src/cli/review-content-conversion.ts` runs `git check-attr` over every tracked path, not only the changed ones, and refuses any effective `core.autocrlf` other than `false`. One `filter=lfs` asset, one CRLF file under a `text` or `eol` attribute, or the Git for Windows installer default is enough to refuse `worktree` and `unstaged` in a repository whose changed files are plain source. Since 2026-12-04 a `text` or `eol` attribute refuses only when Git's conversion would change the live bytes, checked with `git hash-object` with and without filters, so LF-only files under `* text=auto eol=lf` no longer refuse. Read the refusal as a selection error: the message names the path and attribute, or the `core.autocrlf` value, and `workflow/skills/goat-review/references/examples.md` (search: `not drift or a waiver request`) gives the `staged` and `paths` re-selection. Do not ask the user for a waiver, and do not add a degradation token for it.
+**Prevention:** `requireRawComparison` in `src/cli/review-content-conversion.ts` runs `git check-attr` over every tracked path, not only the changed ones, and refuses any effective `core.autocrlf` other than `false`. One `filter=lfs` asset, one edited CRLF file under a `text` or `eol` attribute, or the Git for Windows installer default is enough to refuse `worktree` and `unstaged` in a repository whose changed files are plain source. Since 2026-12-04 a `text` or `eol` attribute refuses only when Git's conversion would change the live bytes, checked with `git hash-object` with and without filters, so LF-only files under `* text=auto eol=lf` no longer refuse. Since 2026-12-31 a file Git would rewrite also passes when its bytes and mode equal `git cat-file --filters` output for the compared version, so an untouched `.ps1` under `text eol=crlf` stays out of the inventory. Do not use the normalised hash alone to call a file unchanged: a CRLF save under `eol=lf` has the same normalised hash as its stored copy. Read the refusal as a selection error: the message names the path and attribute, or the `core.autocrlf` value, and `workflow/skills/goat-review/references/examples.md` (search: `not drift or a waiver request`) gives the `staged` and `paths` re-selection. Do not ask the user for a waiver, and do not add a degradation token for it.
 
 **Symptoms:** `goat-flow review snapshot` exits 2 with `authority-unsupported: live comparison requires unsupported content conversion` on the first `worktree` request and the reviewer reports the review as blocked before Pass 1, while `staged` and `paths` requests on the same tree succeed.
 
 **Why it happens:** The raw-byte check guards every live-versus-Git comparison, so it covers the whole index: a filter on an unchanged binary still means Git would rewrite bytes somewhere in the comparison set. The skill presented `worktree` as the capture for a dirty tree and gave no route out of the refusal, while `docs/cli.md` states that these refusals never fall back to HEAD or live bytes. A reviewer holding both sentences stopped instead of re-selecting.
 
-**Evidence:** 2026-11-09: a Codex session on Windows reviewing a consumer Git LFS repository received the refusal on `{"kind":"worktree","base":"HEAD","untracked":{"mode":"all-nonignored"}}` and asked the user for a waiver; that repository's review log held eight earlier `paths` captures and one `staged` capture. Reproduced on this repository's clean `dev` tree, where `.gitattributes` sets `* text=auto eol=lf`: `worktree` exits 2 while `staged` and `paths` exit 0. Reproduced on the LFS repository from WSL with `core.autocrlf` unset, which isolates its 65 `filter=lfs` paths as sufficient cause. `test/integration/review-validate-authority.test.ts` pins the attribute refusal (search: `does not run Git content filters`) and the `core.autocrlf` refusal (search: `uses Git's effective autocrlf setting`).
+**Evidence:** 2026-11-09: a Codex session on Windows reviewing a consumer Git LFS repository received the refusal on `{"kind":"worktree","base":"HEAD","untracked":{"mode":"all-nonignored"}}` and asked the user for a waiver; that repository's review log held eight earlier `paths` captures and one `staged` capture. Reproduced on this repository's clean `dev` tree, where `.gitattributes` sets `* text=auto eol=lf`: `worktree` exits 2 while `staged` and `paths` exit 0. Reproduced on the LFS repository from WSL with `core.autocrlf` unset, which isolates its 65 `filter=lfs` paths as sufficient cause. `test/integration/review-validate-authority.test.ts` pins the attribute refusal (search: `does not run Git content filters`) and the `core.autocrlf` refusal (search: `uses Git's effective autocrlf setting`). 2026-12-31: a clean clone of this repository with one README edit still refused both live selections, because `.gitattributes` gives `scripts/install-browser-tools.ps1` CRLF endings on checkout. After the byte comparison was added, both listed only `README.md`. `test/integration/review-content-conversion.test.ts` pins the allowance and its refusals (search: `review snapshot with an untouched Windows script`).
 
 ## Footgun: Inline comments and report headings can both miscount PR findings
 
@@ -76,3 +76,18 @@ last_reviewed: 2026-12-28
 In a replay of [goat-flow PR #44](https://github.com/blundergoat/goat-flow/pull/44#pullrequestreview-4349355738), a reviewer counted a request for pseudocode language labels as an active finding. The labels were absent, but `package.json` (search: "format:check") at `092e6b7c` excluded Markdown and no lint failure was demonstrated. The rerun kept the suggestion out of active totals.
 
 In CLI Agent Orchestrator, counting every finding heading in [PR #2068](https://github.com/awslabs/cli-agent-orchestrator/pull/2068#issuecomment-8102262824) added an owner question to three accepted findings. In [PR #1640](https://github.com/awslabs/cli-agent-orchestrator/pull/1640#issuecomment-7602897070) it added a rejected candidate to eleven accepted findings.
+
+## Footgun: The review validator blanks comments before it reads quoted evidence
+
+**Status:** active | **Created:** 2026-12-31 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Take any text the validator prints back, or checks as evidence, from the reviewer's original line. Use the blanked copy only to locate it.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Before printing a repair or accepting quoted text, slice the original line at the same columns. Test the round trip with an HTML comment as the quoted text, in a file that also has indentation as wide as that comment. Paste the printed repair back and require it to name the same text.
+
+**Symptoms:** The suggested anchor for a quoted `<!-- … -->` holds only spaces. Pasting it either fails with `search text not found`, or passes because the spaces match an indented line.
+
+**Why it happens:** `src/cli/rendered-markdown.ts` (search: `export function maskNonRenderedMarkdown`) replaces comments and examples with spaces of the same length, so positions survive and content does not. Every check in `src/cli/review-validate.ts` (search: `const sourceLines = markdown.split`) receives that copy unless it is also given the original lines.
+
+**Evidence:** On 2026-12-31 an anchor quoting a 24-character comment produced a repair of 24 spaces, and the report that used it passed. The tests for that repair had quoted only a tag and a bar, which survive blanking. The original text now supplies the repair, and blank search text is refused: `src/cli/review-validate-anchors.ts` (search: `Blanked comments keep their length`).

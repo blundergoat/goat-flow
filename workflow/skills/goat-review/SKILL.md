@@ -15,13 +15,13 @@ Read `.goat-flow/skill-docs/skill-preamble.md`; on full-depth read `.goat-flow/s
 - **ALWAYS:** Reconstruct intent; run both passes; disprove suspicions; record Review Integrity and verdict.
 - **DEFER TO:** Requested security, debug, QA, planning or dispatch.
 
-Answer PR bot comments (`.goat-flow/skill-docs/playbooks/answering-review-comments.md`).
+Answer PR bot comments only when the author asks, per `.goat-flow/skill-docs/playbooks/answering-review-comments.md`. Reconciling them never permits posting.
 
 ## Step 0 - Scope, Size, Spec
 
 Select diff (Quick), PR (Quick default), or area audit (Full).
 
-- If user already says "quick", "PR", or "full", or dispatch specifies depth, follow unless material risk forces Full.
+- If user already says "quick", "PR", or "full", follow unless material risk forces Full.
 - Measure scope (default: combined dirty worktree). Request PR/base/head, commit/range, worktree, or area if the scope is ambiguous, and never guess commit windows.
 - Above 20 files or 3000 changed lines, split the selected scope per `references/examples.md` → Frozen Bundle. Announce the chunks and continue without waiting for approval. Record `chunking=accepted` for the adopted plan. Ask when a time limit forces a choice about scope. If the user declines chunking before Pass 1, emit the scope snapshot and `Review stopped: chunking-declined`, then stop without findings.
 
@@ -29,9 +29,9 @@ Select diff (Quick), PR (Quick default), or area audit (Full).
 
 **Scope sizing:** Apply `references/examples.md` (search: `Depth Signals`) and its Material-Risk Override. Refused Full: `risk-depth-declined`, Conclusion `partial`, verdict max `PARTIAL`.
 
-**Pass 0 gates:** with explicit current-session consent, run non-fixing instruction/CI gates once; never fix/rerun. Use `references/examples.md` → `Pass 0 Automated Gates`; only host-proven changed-code is a defect. Non-run adds `gates-not-run`. Any tracked mutation stops review.
+**Pass 0 gates:** with explicit current-session consent, run non-fixing instruction/CI gates once; never fix/rerun. Use `references/examples.md` → `Pass 0 Automated Gates`; only host-proven changed-code is a defect. With no command approved, explain the choice as `skipped (not-needed: | ran-elsewhere: | not-approved: <detail>)` without a flag; any other non-run adds `gates-not-run`. Any tracked mutation stops review.
 
-**State authority:** `goat-flow review snapshot` binds the diff and Pass 2 files to one declared authority. Controlling CLI uses `--project <reviewed-root> --expected-version <installed-skill-version>`; ledger rejects --project. Fall back to matching controlling package source. Otherwise stop and report unavailable authority. Never invent a schema. Follow `references/examples.md` → `State Authority Matrix`; drift stops. Re-select per matrix on content-conversion refusal. Never seek waivers. Raw bytes stay transient; the redacted bundle is a durable receipt, not the byte authority. Unavailable: `persist-skipped: redactor-unavailable`.
+**State authority:** `goat-flow review snapshot` binds the diff and Pass 2 files to one declared authority. Controlling CLI uses `--project <reviewed-root> --expected-version <installed-skill-version>`; ledger rejects --project. Fall back to matching controlling package source, then one offered download. Otherwise stop and report unavailable authority. Never invent a schema. Follow `references/examples.md` → `State Authority Matrix`; drift stops. Re-select per matrix on content-conversion refusal. Never seek waivers. Raw bytes stay transient; the redacted bundle is a durable receipt, not the byte authority. Unavailable: `persist-skipped: redactor-unavailable`.
 
 **Artifacts:** random-suffixed `.txt`/`.json`/`.diff`/`.md` in `.goat-flow/logs/review/`.
 
@@ -42,13 +42,11 @@ Select diff (Quick), PR (Quick default), or area audit (Full).
 - **Source:** worktree, staged, unstaged, PR, branch diff, range .., range ..., commit, area, explicit path list
 - **Base/Head:** `<comparison-base>` / `<commit-oid|index|worktree|per-path>`
 - **Authority:** `<review-v1:sha256:digest>`
-- **Uncommitted included:** yes | no | n/a
 - **Size/signals:** diff `<files>`/`<changed-lines>`; area `<files>`/`<clusters>`; signals `<n>`
 - **Bundle:** `<path | persist-skipped: redactor-unavailable>` (redacted receipt); chunking no | accepted | declined; coverage `<k>/<n>`
 - **State drift:** verified | stopped (`<changed authority>`)
 - Gates: run | skipped (<reason>) | unavailable
 - **Gate evidence:** pass/changed-code/pre-existing/infrastructure/unresolved counts
-- **Scope degradation:** `<flags or "none">`
 
 For `worktree`, freeze tracked changes and declared untracked membership together.
 
@@ -89,7 +87,7 @@ Capture unresolved, diff-grounded `file + semantic anchor` suspicions.
 Open declared-authority full files, never unqualified checkout paths. Per suspicion:
 
 - **Try to DISPROVE it** with anchors, guards, upstream checks, mitigations, contracts.
-- **CONFIRMED** needs positive reachability; failed disproof → **UNRESOLVED**. **ADJUSTED** is real but narrower and restates severity; **REFUTED** cites a removing guard/contract. Forbid "confirmed with caveat", "matches prior behaviour", and "sloppy but not exploitable".
+- **CONFIRMED** needs positive reachability; failed disproof → **UNRESOLVED**. **ADJUSTED** is real but narrower and restates severity; **REFUTED** cites a removing guard/contract. Give one label. Never hedge with "confirmed with caveat", "matches prior behaviour", or "sloppy but not exploitable": the author cannot tell whether to act.
 - **Blast Radius Rule:** search consumers symbol-aware (LSP/MCP) → AST (`ast-grep`) → text (`rg`/`grep`); text-only adds `callsite-completeness-grep-only`. Include dynamic dispatch/reflection/DI, string keys, generated code, external consumers. Verify one consumer or mark UNRESOLVED with `coverage-degraded`.
 - **Refutation Ledger:** keep REFUTED suspicions only, transient, one record per line: `- R-NNN | Suspicion: ... | Evidence: ... | Rationale: ...`. CONFIRMED/ADJUSTED → Findings; UNRESOLVED → one `Unconfirmed:` finding with needs-signal/needs-decision, `Missing proof:`, and `Next check:`. Do not redact in Pass 2; Pass 3 may change it.
 
@@ -99,7 +97,7 @@ Re-frame only gathered Pass 0 lines and Pass 2 reads; no new tool, file, command
 
 ### Automated-Review Overlap (PR mode, after local findings)
 
-Fetch `gh api --paginate 'repos/<owner>/<repo>/pulls/<number>/comments?per_page=100'`; apply `references/automated-review.md` without suppressing overlap. Counters: `references/examples.md` (search: `Excuse/Reality Table`).
+Fetch `gh api --paginate 'repos/<owner>/<repo>/pulls/<number>/comments?per_page=100'`; apply `references/automated-review.md`. Counters: `references/examples.md` (search: `Excuse/Reality Table`).
 
 ### Severity + Action Tagging
 
@@ -107,15 +105,13 @@ Assign stable `R-001…` IDs in report order; reuse throughout. `MUST` blocks; `
 
 **Evidence before severity:** resolve reachability, attacker control, preconditions, authentication, and blast radius. When axes disagree, use the lower tier; cap threat-model boosts at one tier.
 
-Prefix: `R-NNN [SEVERITY:ACTION]`.
-
 **Proof Capsule:** use the preamble's proof class. Evidence tags measure certainty, proof classes method, verdicts disposition; `UNVERIFIED` ≠ `NOT-REPRODUCED`. MUST/correctness-SHOULD prefer runtime/grep; NOT-REPRODUCED adds `not-reproduced-findings`.
 
 **Self-consistency check:** extract `{R-id, file, anchor, action}`. Reconcile same-file findings sharing a semantic location with opposite prescriptions from evidence: merge one harm into one finding, keep distinct harms separate, and give competing repairs to a demonstrated defect `needs-decision` plus `Tension with R-0NN` at unchanged severity. Only evidence that removes the harm lowers it.
 
 ### Systemic Patterns
 
-Group 3+ findings with one root under `## Systemic Patterns` at highest severity/action; include anchors, repeated failure, harm. Keep children only for distinct harm/fixes.
+Group 3+ findings with one root under `## Systemic Patterns` at highest severity/action. Keep children only for distinct harm/fixes.
 
 ### Pre-existing Separation
 
@@ -140,7 +136,7 @@ Per cluster, inventory responsibilities, interfaces, trust/state boundaries, and
 
 ### Area Pass 2 - Implementation and Consumer Verification
 
-Open implementation, tests, and consumers. Apply Blast Radius; disprove via guards/call-sites. Mark each suspicion `CONFIRMED`, `ADJUSTED`, `REFUTED`, or `UNRESOLVED` and retain the Refutation Ledger through Proof Gate. Area findings may use `[SEVERITY:pre-existing]`.
+Open implementation, tests, and consumers. Apply Blast Radius; disprove via guards/call-sites. Mark each suspicion `CONFIRMED`, `ADJUSTED`, `REFUTED`, or `UNRESOLVED` and retain the Refutation Ledger through Proof Gate.
 
 Without release/merge question: `N/A - AREA AUDIT ONLY`.
 
@@ -148,13 +144,13 @@ Without release/merge question: `N/A - AREA AUDIT ONLY`.
 
 ### Direction / Opportunity Audit
 
-On request, emit advisory opportunity output with repo-grounded evidence; it does not affect Ship Verdict. See `references/examples.md`; defects remain findings.
+On request, emit advisory opportunity output with repo-grounded evidence per `references/examples.md`; it does not affect Ship Verdict.
 
 ## Spec Drift (opt-in)
 
 Run only when selected. Emit `Spec drift: checked M[NN]` only after running against a live milestone; `skipped` when unselected, `unavailable` without prerequisites.
 
-- `## Spec Drift` lists unsupported completed criteria `[advisory]` and satisfied open criteria `[ready-to-tick]` without severity (humans tick).
+- `## Spec Drift` items are `[advisory]` or `[ready-to-tick]`, never severity; humans tick.
 - `## Findings` labels falsified assumptions `[MUST:needs-decision]`.
 
 If none, emit "No drift detected against M[NN]".
@@ -165,13 +161,11 @@ Offer Pass 3 for opt-in, `coverage-degraded`/`high-inference`, or MUST-needs-dec
 
 **Approval gate:** A trigger is not approval. Before explicit current-session approval, disclose runtime and model, authentication state, findings-only payload, one refuter CLI invocation, cost or rate-limit impact, why a second model, and local-only fallback. “Keep going”/urgency do not count. If declined or unanswered, complete the local review; record `Refuter pass: skipped; confirmed=0, refuted=0, unresolved=0, leads-verified=0, model=n/a`; do not add `coverage-degraded` or `cross-model-refuter-failed` solely because the user declined.
 
-**Method:** After approval, use `references/refuter-spec.md` with an authenticated non-host; send only authority metadata and the R-ID FINDINGS LIST.
+**After approval:** follow `references/refuter-spec.md`. Refuter output is advisory; apply Finding authority to host-reproduced evidence.
 
-**Synthesis:** Refuter output is advisory; apply Finding authority to host-reproduced evidence. Host proof tags unverifiable citations `refuter-citation-unverified`, unresolved claims `cross-model-unresolved`, returning leads to Pass 2.
+**Constraints:** Before offering, run only the `references/refuter-spec.md` → Pre-flight Check. Without a supported recipe or an authenticated refuter, skip and record what it says.
 
-**Constraints:** Before approval, only listed availability/auth checks; versions do not prove auth. Without authenticated refuter, skip with `cross-model-refuter-failed`; a host with no supported recipe skips without offering or that flag.
-
-**Proof Gate:** Follow `references/examples.md` → `Pre-persistence Proof Envelope` before redaction. Final version-matched CLI `goat-flow review validate` PASS licenses `Review validator: validated`; draft PASS excludes persistence; `validator-unavailable` does not block.
+**Proof Gate:** Follow `references/examples.md` → `Pre-persistence Proof Envelope` before redaction. Final version-matched CLI `goat-flow review validate` PASS licenses `Review validator: validated`; `validator-unavailable` does not block.
 
 ## Review Integrity (confidence signal)
 
@@ -179,8 +173,8 @@ Offer Pass 3 for opt-in, `coverage-degraded`/`high-inference`, or MUST-needs-dec
 
 - **Final dispositions:** every final `R-NNN` to exactly one lowercase `confirmed`/`adjusted`/`refuted`/`unresolved`; `{}` when empty. Pass 2 refutations keep a distinct R-ID, one ledger record and one `refuted` map entry, but no finding body. `Verdicts` refuted equals `Refutations logged`.
 - **JSON rows:** bare canonical JSON, never code spans; `Degradation evidence` has exactly one entry per emitted flag.
-- **Gate authority:** `goat-review-gates/v1` record; `gates: []` when none run, never `{}`.
-- **Source coverage:** canonical array of unique completed selected paths; its length equals `k`.
+- **Gate authority:** `goat-review-gates/v1` record; `gates: []` when no command was approved, never `{}`; an approved command that did not run stays listed.
+- **Source coverage:** canonical array of unique completed selected paths.
 - **Refutations logged:** `<N>` | `<N> (persist-skipped)`.
 - **Review validator:** `validated` | `validator-unavailable`.
 - **Gate evidence:** pass/changed-code/pre-existing/infrastructure/unresolved counts.
@@ -201,12 +195,12 @@ Never emit a whole field for `n/a` except failed PR ingestion; subvalues may.
 
 **Both modes:**
 - MUST apply Footgun Cross-Check and Systemic Patterns.
-- MUST chunk per Step 0; oversized scopes never enter Pass 1 unchunked. Decline ends at Step 0.
+- MUST chunk per Step 0; oversized scopes never enter Pass 1 unchunked.
 - After each accepted chunk, apply `references/examples.md` → Frozen Bundle for the redacted receipt and resumption. Re-bind authority before continuing; drift stops.
 - If skipped, record `Spec drift: skipped` without a degradation flag
-- MUST NOT edit files unless user separately says to apply, edit, update, fix, or implement; MUST NOT frame Pass 1/Pass 2 as doer/verifier
+- MUST NOT edit files unless user separately says to apply, edit, update, fix, or implement; MUST NOT call Pass 2 independent verification: the same reviewer shares its blind spots
 - **Consequence Gate:** Downgrade MUST/SHOULD without concrete harm to MAY.
-- **Ship Verdict (diff/PR or release/merge question):** any active MUST or INTENT-MISMATCH -> NO; SHOULD-only -> YES WITH CONDITIONS; MAY-only -> YES. Ladder: YES -> YES WITH CONDITIONS -> PARTIAL -> NO. PENDING REFUTER/HUMAN is a pending state, not a ladder rung. Review Integrity `coverage-degraded`, `high-inference`, or `partial` lowers one rung.
+- **Ship Verdict (diff/PR or release/merge question):** any active MUST or INTENT-MISMATCH -> NO; SHOULD-only -> YES WITH CONDITIONS; MAY-only -> YES. Ladder: YES -> YES WITH CONDITIONS -> PARTIAL -> NO. PENDING REFUTER/HUMAN is a pending state, not a ladder rung. Review Integrity `coverage-degraded`, `high-inference`, or `partial` lowers one rung; `partial` never exceeds PARTIAL.
 - **Zero-findings HALT:** Name checked surfaces and why none surfaced.
 
 ## Return to a milestone
@@ -218,7 +212,7 @@ Standalone review remains report-only. Invoking milestones may resume already-au
 Validate the complete report even with zero findings. Apply Proof Gate before delivery.
 
 - For parent agents, headless runs or explicit report requests, return the complete report.
-- Otherwise give interactive readers a plain-language summary. Lead with verdict and conditions. Include every finding with severity, anchors and harm, risks, checked scope, literal check results, skipped checks, validator status and limitations. Keep integrity JSON in the report.
+- Otherwise give interactive readers a plain-language summary. Lead with verdict, coverage, checks and conditions, such as “YES · 5/5 reviewed · Checks skipped because approval was declined.” Include every finding with severity, anchors and harm, risks, checked scope, literal check results, skipped checks, validator status and limitations. Keep integrity JSON in the report.
 
 Emit `## Top 5 Risks` only above five surfaced findings. Render only populated `Systemic Patterns`, `Spec Drift`, `Pre-existing Nearby`, `Pre-existing Issues`, and `Breaking Changes`. `What's Good` needs substantive evidence, never generic praise. Clean PR or local diff: `references/examples.md` (search: `Clean review compact surface`).
 
@@ -262,7 +256,7 @@ Machine-valid anchors use repo-relative paths such as `<repo-relative-path>` (se
 - R-001 [SEVERITY:ACTION] **[title]** `<repo-relative-path>` (search: `literal`) - [desc] | Harm: [concrete consequence] | Footgun: [entry or none] | Evidence: OBSERVED/INFERRED | Proof: RUNTIME/CONTRACT-GREP/STATIC/NOT-REPRODUCED
 
 ## Systemic Patterns
-- R-001 [SEVERITY:ACTION] **[pattern title]** - affected anchors: `<repo-relative-first-path>` (search: `literal`), `<repo-relative-second-path>` (search: `literal`); repeated failure: <failure> | Harm: <harm> | Evidence: OBSERVED/INFERRED | Proof: RUNTIME/CONTRACT-GREP/STATIC/NOT-REPRODUCED
+- R-001 [SEVERITY:ACTION] **[pattern title]** - affected anchors: `<repo-relative-path>` (search: `literal`), ...; repeated failure: <failure> | Harm: <harm> | Evidence: OBSERVED/INFERRED | Proof: RUNTIME/CONTRACT-GREP/STATIC/NOT-REPRODUCED
 
 ## Spec Drift
 - [advisory] **[criterion title]** - done in M[NN] but unsupported by diff
@@ -279,7 +273,7 @@ Machine-valid anchors use repo-relative paths such as `<repo-relative-path>` (se
 
 ## Ship Verdict
 Decision: **YES** | **YES WITH CONDITIONS** | **NO** | **PARTIAL** | **PENDING REFUTER/HUMAN** | **N/A - AREA AUDIT ONLY**
-Reasoning: <risk/integrity rationale>
+Reasoning: <risk/integrity rationale; why checks were skipped>
 Conditions to ship: <numbered list; YES WITH CONDITIONS only>
 Confidence: HIGH | MEDIUM | LOW
 

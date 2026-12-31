@@ -3,6 +3,7 @@
  *
  * Use after findings and integrity fields are parsed, in either full or compact output.
  * An active MUST blocks shipping; reduced confidence lowers the finding-derived verdict once.
+ * An incomplete review never scores above PARTIAL.
  */
 import {
   SURFACED_FINDING_SECTIONS,
@@ -25,6 +26,14 @@ import {
   type ShipVerdictDecision,
   type ShipVerdictClaim,
 } from "./review-validate-common.js";
+
+/** Tokens a report must explain but that leave its confidence unchanged; compact output accepts the same set. */
+export const DISCLOSURE_ONLY_FLAGS: ReadonlySet<string> = new Set([
+  "none",
+  "intent-unstated",
+  "base-fetch-skipped",
+  "callsite-completeness-grep-only",
+]);
 
 /** Parse one bold Ship Verdict decision from its full or compact user-facing line. */
 function parseShipVerdictDecision(
@@ -160,7 +169,7 @@ function downgradeShipVerdict(
 /**
  * Require the exact conclusion justified by the report's disclosed limits.
  *
- * @param flags - normalized limits and disclosures; intent-unstated and base-fetch-skipped alone do not reduce confidence
+ * @param flags - normalized limits and disclosures; DISCLOSURE_ONLY_FLAGS alone do not reduce confidence
  * @param conclusion - claimed coverage level; absent or malformed values fail elsewhere
  * @param line - source line attached to a confidence contradiction
  * @param violations - report errors to append when the claimed confidence differs from its disclosed limits
@@ -191,9 +200,7 @@ function validateDegradationConclusion(
 function conclusionForDegradationFlags(
   flags: ReadonlySet<string>,
 ): ReviewIntegrityConclusion {
-  const limits = [...flags].filter(
-    (flag) => !["none", "intent-unstated", "base-fetch-skipped"].includes(flag),
-  );
+  const limits = [...flags].filter((flag) => !DISCLOSURE_ONLY_FLAGS.has(flag));
   // Incomplete chunks or a declined depth pass cannot claim a completed review.
   if (
     limits.some((flag) =>
@@ -248,9 +255,9 @@ function expectedShipVerdict(
   if (requiresConfidenceDowngrade) {
     expectedDecision = downgradeShipVerdict(expectedDecision);
   }
-  // A declined material-risk review can never certify a verdict above PARTIAL.
+  // Unread changes or a declined material-risk review can never certify a verdict above PARTIAL.
   if (
-    isRiskDepthDeclined &&
+    (conclusion === "partial" || isRiskDepthDeclined) &&
     SHIP_VERDICT_LADDER.indexOf(expectedDecision) <
       SHIP_VERDICT_LADDER.indexOf("PARTIAL")
   ) {

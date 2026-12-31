@@ -503,7 +503,7 @@
     "id": "uncommitted",
     "name": "Review Uncommitted",
     "desc": "Pre-commit gate - MUST findings only, no fix suggestions",
-    "prompt": "/goat-review my uncommitted changes as a pre-commit gate. Flag MUST findings only - bugs, security issues, broken tests, missing null checks, regression risks. Skip SHOULD and MAY. Do not offer fixes - I want to decide. Always emit the goat-review Review Integrity section. If there are zero MUST findings, say that no MUST findings surfaced, defend what was checked using goat-review zero-findings discipline, then include Review Integrity instead of only saying ship it.",
+    "prompt": "/goat-review my uncommitted changes as a pre-commit gate. Flag MUST findings only - bugs, security issues, broken tests, missing null checks, regression risks. Skip SHOULD and MAY. Do not offer fixes - I want to decide. Start the chat summary with the verdict, how much was reviewed, and which checks ran or why they were skipped. If there are zero MUST findings, say that no MUST findings surfaced and defend what was checked using goat-review zero-findings discipline instead of only saying ship it. Keep the Review Integrity records in the validated report.",
     "cat": "review",
     "route": "goat-review",
     "source": "goat-flow-catalog",

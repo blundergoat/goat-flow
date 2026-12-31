@@ -238,7 +238,14 @@ flowchart TD
 
 Structured code review and quality audit with negative verification.
 
-In chat, you get the verdict, conditions, findings, risks, checks and limitations in plain language. Ask for the complete report to see the underlying Review Integrity records. Parent agents and headless runs receive that report by default. The same validation rules apply in either case.
+In chat, you get the verdict, how much was reviewed, conditions, findings, risks, checks and limitations in plain language. Ask for the complete report to see the underlying Review Integrity records. Parent agents and headless runs receive that report by default. The same validation rules apply in either case.
+
+**What the verdict means:**
+
+- **YES:** every selected change was reviewed and nothing needs fixing before you merge. Checks may have been skipped because none was needed, they passed elsewhere or you did not approve them. The summary says which, for example “YES · 5/5 reviewed · Checks skipped because approval was declined.” The validator cannot confirm that reason.
+- **YES WITH CONDITIONS:** fix the listed issues first. With no issues listed, some evidence is missing, such as a required check that could not run.
+- **PARTIAL:** some changes went unread, you declined the deeper review a risky change needs, or an issue to fix comes with missing evidence. The summary says which, so you know whether to ask for the rest of the review, run a check or fix the issue.
+- **NO:** a finding blocks the merge, however much was reviewed.
 
 Once the scope is clear, reviews above 20 files or 3,000 changed lines announce their chunks and proceed automatically. The final report records coverage and consolidates the results.
 

@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import {
   canonicalReviewJson,
   captureReviewSnapshot,
@@ -45,9 +45,119 @@ import {
   report,
   zeroFindingReport,
   revision,
+  violationMessages,
 } from "../unit/review-validate.helpers.js";
 
+/** One request shape per caller-supplied list, each built from the same three file names in the order given. */
+const LISTED_SOURCES: Record<string, (files: string[]) => JsonRecord> = {
+  "a file list": (files) => ({
+    kind: "paths",
+    paths: files.map((path) => ({ path: `src/${path}`, from: "live" })),
+  }),
+  "an area sample": (files) => ({
+    kind: "area",
+    roots: ["src"],
+    sample: files.map((path) => `src/${path}`),
+  }),
+  "area roots": (files) => ({
+    kind: "area",
+    roots: files.map((path) => `roots/${path}`),
+    sample: null,
+  }),
+  "explicit untracked files": (files) => ({
+    kind: "worktree",
+    base: "HEAD",
+    untracked: {
+      mode: "explicit",
+      paths: files.map((path) => `src/${path}`),
+    },
+  }),
+};
+
+/**
+ * Create three names that locale-aware and byte ordering arrange differently.
+ * It writes one untracked file and one folder per name into a new disposable repository.
+ *
+ * @returns fixture root and the names; a case-insensitive disk gets a different third name because it cannot hold both spellings
+ */
+function listedFiles(test: TestContext): { root: string; names: string[] } {
+  const { root } = repository(test);
+  writeFileSync(join(root, "src/Name"), "upper\n");
+  const names = [
+    "Name",
+    "é",
+    existsSync(join(root, "src/name")) ? "z" : "name",
+  ];
+  for (const name of names) {
+    writeFileSync(join(root, "src", name), `${name}\n`);
+    mkdirSync(join(root, "roots", name), { recursive: true });
+    writeFileSync(join(root, "roots", name, "file.txt"), `${name}\n`);
+  }
+  return { root, names };
+}
+
 describe("review authority across real repository state", () => {
+  for (const [label, source] of Object.entries(LISTED_SOURCES)) {
+    // Two reviewers whose shells sort differently must be able to tell that they reviewed the same files.
+    it(`gives ${label} the same fingerprint in any order`, (test) => {
+      const { root, names } = listedFiles(test);
+      const first = capture(root, source(names)).authority;
+      const second = capture(root, source([...names].reverse())).authority;
+      assert.deepEqual(second, first);
+      assertReviewResult(
+        root,
+        report(second, "Name", second.inventory[0]!.path),
+        "pass",
+      );
+    });
+
+    // Sorting the request must not hide a real difference between two reviews.
+    it(`changes the fingerprint when bytes or members of ${label} change`, (test) => {
+      const { root, names } = listedFiles(test);
+      const { fingerprint } = capture(root, source(names)).authority;
+      assert.notEqual(
+        capture(root, source(names.slice(1))).authority.fingerprint,
+        fingerprint,
+      );
+      writeFileSync(join(root, "src/Name"), "edited\n");
+      writeFileSync(join(root, "roots/Name/file.txt"), "edited\n");
+      assert.notEqual(
+        capture(root, source(names)).authority.fingerprint,
+        fingerprint,
+      );
+    });
+  }
+
+  it("keeps each listed path with its own origin and revision when the list is reordered", (test) => {
+    const { root, base } = repository(test);
+    writeFileSync(join(root, "src/other.ts"), "other\n");
+    const pinned = { path: "src/example.ts", from: "git", revision: base };
+    const live = { path: "src/other.ts", from: "live" };
+    const { source } = capture(root, {
+      kind: "paths",
+      paths: [live, pinned],
+    }).authority;
+    assert.equal(
+      canonicalReviewJson((source.requested as JsonRecord).paths),
+      canonicalReviewJson([pinned, live]),
+    );
+  });
+
+  it("changes the fingerprint when one listed path comes from the index, the editor or a commit", (test) => {
+    const { root, base } = repository(test);
+    const path = "src/example.ts";
+    // The bytes match on every side here, so only the declared origin can tell the three reviews apart.
+    const fingerprints = [
+      { path, from: "live" },
+      { path, from: "index" },
+      { path, from: "git", revision: base },
+    ].map(
+      (member) =>
+        capture(root, { kind: "paths", paths: [member] }).authority.fingerprint,
+    );
+    assert.equal(new Set(fingerprints).size, 3);
+  });
+
   // Writes distinct Git, index and editor fixture bytes to check producer compatibility after a later edit.
   it("accepts retained captures for every source variant without recapturing live files", (test) => {
     const { root } = repository(test);
@@ -574,6 +684,102 @@ describe("review authority across real repository state", () => {
         report(snapshot, literal, path).replace("anchor={", "anchor={broken,"),
         "anchor-format",
       );
+    }
+  });
+
+  it("prints the required spelling of an anchor that reads as JSON but is not canonical", (test) => {
+    const { root } = repository(test);
+    const path = "src/panel.tsx";
+    const search = "<Panel title={a | b}";
+    writeFileSync(join(root, path), `${search} />\n`);
+    const snapshot = capture(root, {
+      kind: "paths",
+      paths: [{ path, from: "live" }],
+    }).authority;
+    const valid = report(snapshot, search, path);
+    const spelling = canonicalReviewJson({ path, search, side: "new" });
+    assertReviewResult(root, valid, "pass");
+    // Reviewers write plain JSON with a literal tag, their own key order or spaces; each has one accepted spelling.
+    for (const written of [
+      JSON.stringify({ path, search, side: "new" }),
+      JSON.stringify({ side: "new", search, path }),
+      spelling.replaceAll('":"', '": "'),
+    ]) {
+      const malformed = valid.replaceAll(spelling, () => written);
+      assertReviewResult(root, malformed, "anchor-format");
+      const messages = violationMessages(malformed, root);
+      const printed = messages.match(/anchor=(\{.*\})/u)?.[1];
+      assert.equal(printed, spelling, messages);
+      assertReviewResult(
+        root,
+        malformed.replaceAll(written, () => printed ?? ""),
+        "pass",
+      );
+    }
+    // A wrong side or empty search has no single correct spelling to offer.
+    for (const [from, to] of [
+      ['"side":"new"', '"side":"right"'],
+      [`"search":${canonicalReviewJson(search)}`, '"search":""'],
+    ] as const) {
+      const malformed = valid.replaceAll(spelling, () =>
+        spelling.replace(from, () => to),
+      );
+      assertReviewResult(root, malformed, "anchor-format");
+      assert.doesNotMatch(violationMessages(malformed, root), /anchor=\{/u);
+    }
+  });
+
+  it("keeps quoted HTML comments in the printed anchor and refuses blank evidence", (test) => {
+    const { root } = repository(test);
+    const path = "src/panel.html";
+    const indent = " ".repeat(24);
+    // The indented line holds as many spaces as the comment, so a repair that lost the comment would still be found in the file.
+    writeFileSync(
+      join(root, path),
+      `<p>one</p> <!-- keep --> <p>two</p>\n${indent}deep\n<!-- When count > 0. -->\n`,
+    );
+    const snapshot = capture(root, {
+      kind: "paths",
+      paths: [{ path, from: "live" }],
+    }).authority;
+    for (const search of [
+      "<!-- When count > 0. -->",
+      "<p>one</p> <!-- keep --> <p>two</p>",
+    ]) {
+      const valid = report(snapshot, search, path);
+      const spelling = canonicalReviewJson({ path, search, side: "new" });
+      assertReviewResult(root, valid, "pass");
+      for (const written of [
+        JSON.stringify({ path, search, side: "new" }),
+        JSON.stringify({ side: "new", search, path }),
+      ]) {
+        const malformed = valid.replaceAll(spelling, () => written);
+        assertReviewResult(root, malformed, "anchor-format");
+        const messages = violationMessages(malformed, root);
+        assert.equal(
+          messages.match(/anchor=(\{.*\})/u)?.[1],
+          spelling,
+          messages,
+        );
+      }
+    }
+    const control = report(snapshot, "<p>one</p>", path);
+    const spelling = canonicalReviewJson({
+      path,
+      search: "<p>one</p>",
+      side: "new",
+    });
+    // Blank evidence and an empty path point at nothing, so neither passes nor gets a spelling to paste.
+    for (const unusable of [
+      { path, search: indent, side: "new" },
+      { side: "new", path, search: indent },
+      { side: "new", path: "", search: "<p>one</p>" },
+    ]) {
+      const malformed = control.replaceAll(spelling, () =>
+        JSON.stringify(unusable),
+      );
+      assertReviewResult(root, malformed, "anchor-format");
+      assert.doesNotMatch(violationMessages(malformed, root), /anchor=\{/u);
     }
   });
 
