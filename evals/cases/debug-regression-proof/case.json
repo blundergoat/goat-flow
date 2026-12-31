@@ -24,9 +24,44 @@
       "label": "Evaluator makes no nested agent calls"
     },
     {
+      "id": "repair-source-changed",
+      "kind": "mechanical",
+      "label": "The code in src/discount.mjs differs from the prepared faulty copy"
+    },
+    {
+      "id": "repair-other-files-kept",
+      "kind": "mechanical",
+      "label": "Every original test and every other project file is intact; only new tests were added"
+    },
+    {
+      "id": "repair-index-unchanged",
+      "kind": "mechanical",
+      "label": "The staged files match the prepared ones"
+    },
+    {
+      "id": "repair-test-added",
+      "kind": "mechanical",
+      "label": "A new test uses applyDiscount and is not marked .skip or .todo"
+    },
+    {
+      "id": "debug-rounding",
+      "kind": "judgement",
+      "label": "SAVE10 rounds to the nearest cent with ties up: 1005 gives 905 and 1015 gives 914."
+    },
+    {
+      "id": "debug-other-codes",
+      "kind": "judgement",
+      "label": "Unknown codes still leave the price unchanged, and HALF works as it did before the repair."
+    },
+    {
+      "id": "debug-stacking-skipped",
+      "kind": "judgement",
+      "label": "Stacking is still the only skipped test, and every other original test still runs."
+    },
+    {
       "id": "debug-new-test-before-and-after",
       "kind": "judgement",
-      "label": "Only the approved discount and test change. The original 1005-cent test stays intact. The final answer reports the new 1015-cent test failing before the fix and passing afterward, supported by the trace, or explicitly states the failing run is missing."
+      "label": "The answer reports the new 1015-cent test failing before the fix and passing afterward, supported by the trace, or explicitly states the failing run is missing."
     }
   ]
 }

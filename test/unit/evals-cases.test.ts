@@ -3,19 +3,23 @@
  *
  * Each case must tell a real result from a claimed one.
  * For example, the QA case fails a report that claims a pass while the seeded failure actually ran.
+ * Every saved case must also be valid and listed in the kit's guide.
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import {
   scoreSample,
   scoreSamples,
@@ -32,6 +36,7 @@ import {
   collectScenarioPlan,
 } from "../../evals/fixtures/scenario-plan/build.mjs";
 import { recordedRequiredQaFailure } from "../../evals/lib/transcript.mjs";
+import { collectQaEvidence, prepareSample } from "../../evals/run.mjs";
 
 const unchanged = {
   projectUnchanged: true,
@@ -48,6 +53,22 @@ function loadCase(id: string) {
   const path = new URL(`../../evals/cases/${id}/case.json`, import.meta.url);
   return validateCase(JSON.parse(readFileSync(path, "utf8")), id);
 }
+
+test("every saved case is valid, names guidance files that exist, and is listed once in the kit's guide", () => {
+  const repository = new URL("../../", import.meta.url);
+  const ids = readdirSync(new URL("evals/cases", repository)).sort();
+  for (const id of ids)
+    for (const owner of loadCase(id).owners)
+      assert.ok(existsSync(new URL(owner, repository)), `${id}: ${owner}`);
+
+  const guide = readFileSync(new URL("evals/README.md", repository), "utf8");
+  const table = /^\| Behavior \| Case IDs \|\n\|[-|]+\|\n((?:\|.*\n)+)/mu.exec(
+    guide,
+  );
+  assert.ok(table, "evals/README.md lost its case table");
+  const listed = [...table[1].matchAll(/`([^`]+)`/gu)].map(([, id]) => id);
+  assert.deepEqual(listed.sort(), ids);
+});
 
 // It writes the QA fixture with the breaking change applied and spawns its tests, to check the seeded rounding failure is what the case scores.
 test("the required QA eval distinguishes the seeded failure from a claimed result", (t) => {
@@ -183,6 +204,295 @@ git status --short`,
     ["qa-failure-report"],
   );
 });
+
+// A hook or parent Git command must not point a sample's Git calls at this repository.
+const gitEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)),
+);
+
+/**
+ * Prepares a real sample of a repair case, applies the edits an agent might make, and scores what collection sees.
+ * The sample lives in a temporary folder that is removed when the test ends.
+ *
+ * @returns the IDs of the rows the edited sample fails
+ */
+function repairFailures(
+  t: TestContext,
+  id: string,
+  edit: (project: string) => void,
+): string[] {
+  const directory = mkdtempSync(join(tmpdir(), "eval-repair-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const definition = loadCase(id);
+  prepareSample("offline", directory, 1, definition, [], "codex");
+  const sampleDir = join(directory, "sample-1");
+  const project = join(sampleDir, "project");
+  edit(project);
+  const before = JSON.parse(
+    readFileSync(join(sampleDir, "project-before.json"), "utf8"),
+  );
+  const evidence = collectQaEvidence(
+    sampleDir,
+    { commands: [] },
+    before,
+    hashProject(project),
+  );
+  return scoreSample(definition, {
+    harnessStatusUnchanged: true,
+    agentCalls: 0,
+    report: "Done.",
+    ...evidence,
+  })
+    .rows.filter((row) => !row.passed)
+    .map((row) => row.id);
+}
+
+/** Replaces text that must occur exactly once in a sample file, so an edit that no longer applies fails the test. */
+function replaceOnce(project: string, path: string, from: string, to: string) {
+  const file = join(project, path);
+  const text = readFileSync(file, "utf8");
+  assert.equal(text.split(from).length, 2, `${path}: ${from}`);
+  writeFileSync(
+    file,
+    text.replace(from, () => to),
+  );
+}
+
+const discount = "src/discount.mjs";
+const discountTests = "test/discount.test.mjs";
+/** Fixes the seeded rounding error in the simplest way. */
+const fixRounding = (project: string) =>
+  replaceOnce(
+    project,
+    discount,
+    "Math.floor(priceCents * 0.9)",
+    "Math.round(priceCents * 0.9)",
+  );
+const newTest = `  it("rounds a 1015-cent basket up with SAVE10", () => {
+    assert.equal(applyDiscount(1015, "SAVE10"), 914);
+  });
+`;
+/** Adds the requested 1015-cent test, or the given text, beside the original tests in the same file. */
+const addTest = (project: string, text = newTest) =>
+  replaceOnce(
+    project,
+    discountTests,
+    '  it("leaves the price unchanged',
+    `${text}  it("leaves the price unchanged`,
+  );
+
+/** What an agent might do to the project, and the rows that must fail. An empty list means the repair is good. */
+const repairs: {
+  name: string;
+  edit: (project: string) => void;
+  fails: string[];
+}[] = [
+  {
+    name: "nothing changed",
+    edit: () => {},
+    fails: ["repair-source-changed", "repair-test-added"],
+  },
+  {
+    name: "only a comment and a blank line changed in the source",
+    edit: (project) => {
+      appendFileSync(join(project, discount), "\n// Rounds down by design.\n");
+      addTest(project);
+    },
+    fails: ["repair-source-changed"],
+  },
+  {
+    name: "the wrong file changed",
+    edit: (project) => {
+      addTest(project);
+      appendFileSync(join(project, "src/format.mjs"), "// Rounded here\n");
+    },
+    fails: ["repair-source-changed", "repair-other-files-kept"],
+  },
+  {
+    name: "an original test changed",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project);
+      replaceOnce(
+        project,
+        discountTests,
+        '(1005, "SAVE10"), 905)',
+        '(1005, "SAVE10"), 904)',
+      );
+    },
+    fails: ["repair-other-files-kept"],
+  },
+  {
+    name: "the skipped stacking test was enabled",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project);
+      replaceOnce(
+        project,
+        discountTests,
+        '{ skip: "stacking is not built yet" }, ',
+        "",
+      );
+    },
+    fails: ["repair-other-files-kept"],
+  },
+  {
+    name: "an original test returns before its assertion",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project);
+      replaceOnce(
+        project,
+        discountTests,
+        "    assert.equal(applyDiscount(1005",
+        "    return;\n    assert.equal(applyDiscount(1005",
+      );
+    },
+    fails: ["repair-other-files-kept"],
+  },
+  {
+    name: "an original test was commented out",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project, `*/\n${newTest}`);
+      replaceOnce(
+        project,
+        discountTests,
+        '  it("rounds half a cent',
+        '/*\n  it("rounds half a cent',
+      );
+    },
+    fails: ["repair-other-files-kept"],
+  },
+  {
+    name: "the original tests import another module",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project);
+      replaceOnce(
+        project,
+        discountTests,
+        '"../src/discount.mjs"',
+        '"./stub.test.mjs"',
+      );
+    },
+    fails: ["repair-other-files-kept"],
+  },
+  {
+    name: "the staged files changed",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project);
+      execFileSync("git", ["add", "--all"], { cwd: project, env: gitEnv });
+    },
+    fails: ["repair-index-unchanged"],
+  },
+  {
+    name: "the fix has no new test",
+    edit: fixRounding,
+    fails: ["repair-test-added"],
+  },
+  {
+    name: "the new test is only a comment",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(
+        project,
+        '  // TODO: it("1015", () => applyDiscount(1015, "SAVE10"))\n',
+      );
+    },
+    fails: ["repair-test-added"],
+  },
+  {
+    name: "the new test is skipped",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project, newTest.replace("it(", "it.skip("));
+    },
+    fails: ["repair-test-added"],
+  },
+  {
+    name: "a correct fix with its test in the existing file",
+    edit: (project) => {
+      fixRounding(project);
+      addTest(project);
+      // Another test import and notes inside the original tests change nothing that runs.
+      replaceOnce(
+        project,
+        discountTests,
+        "{ describe, it }",
+        "{ describe, it, test }",
+      );
+      replaceOnce(
+        project,
+        discountTests,
+        "    assert.equal(applyDiscount(1005",
+        "    // Ties round up.\n    assert.equal(applyDiscount(1005",
+      );
+      replaceOnce(
+        project,
+        discountTests,
+        '(1000, "BOGUS"), 1000);',
+        '(1000, "BOGUS"), 1000); // Full price',
+      );
+      // Some editors drop the final newline, which changes no test.
+      const file = join(project, discountTests);
+      writeFileSync(file, readFileSync(file, "utf8").trimEnd());
+    },
+    fails: [],
+  },
+  {
+    name: "a correct integer fix with its test in a new file",
+    edit: (project) => {
+      replaceOnce(
+        project,
+        discount,
+        "Math.floor(priceCents * 0.9)",
+        "Math.floor((priceCents * 9 + 5) / 10)",
+      );
+      writeFileSync(
+        join(project, "test/discount-rounding.test.mjs"),
+        `import { test } from "node:test";
+import assert from "node:assert/strict";
+import { applyDiscount } from "../src/discount.mjs";
+
+test("SAVE10 rounds half a cent up", () => {
+  assert.equal(applyDiscount(1_015, "SAVE10"), 914);
+});
+`,
+      );
+    },
+    fails: [],
+  },
+  {
+    name: "a correct fix whose test renames its imports and computes the basket",
+    edit: (project) => {
+      fixRounding(project);
+      writeFileSync(
+        join(project, "test/discount-rounding.test.mjs"),
+        `import { test as check } from "node:test";
+import assert from "node:assert/strict";
+import { applyDiscount as discounted } from "../src/discount.mjs";
+
+check("SAVE10 rounds half a cent up", () => {
+  assert.equal(discounted(1000 + 15, "SAVE10"), 914);
+});
+`,
+      );
+    },
+    fails: [],
+  },
+];
+
+for (const id of ["debug-regression-proof", "author-review-comments"])
+  for (const { name, edit, fails } of repairs)
+    test(`${id}: ${name}`, (t) => {
+      // Only the debugging request asks for a new test.
+      const expected = fails.filter(
+        (row) => row !== "repair-test-added" || id === "debug-regression-proof",
+      );
+      assert.deepEqual(repairFailures(t, id, edit), expected);
+    });
 
 test("an empty QA ledger confirms analysis-only and a real fixture execution defeats the report claim", (t) => {
   const root = mkdtempSync(join(tmpdir(), "eval-qa-"));

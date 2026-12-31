@@ -72,19 +72,38 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const resultsRoot = join(root, ".goat-flow/logs/evals");
 const sampleCount = 3;
 const sourceCli = join(root, "src/cli/cli.ts");
+// The QA project's module under repair, and the test file whose original tests a repair must keep.
+const qaSourcePath = "src/discount.mjs";
+const qaTestPath = "test/discount.test.mjs";
 // The selected repository and its index come from cwd or --project.
 const gitEnv = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)),
 );
 
-/** Runs git in the directory with every GIT_ variable removed from the environment and returns its standard output; a failing command throws. */
+// Node stops a command at 1 MiB of output by default, which an ordinary working change to this repository can pass.
+const gitOutputLimitMiB = 32;
+
+/**
+ * Runs git in the directory with every GIT_ variable removed from the environment and returns its complete standard output.
+ *
+ * @throws {Error} when the command fails, or prints more than the limit; a partial output is never returned
+ */
 function git(cwd, ...args) {
-  return execFileSync("git", args, {
-    cwd,
-    env: gitEnv,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  try {
+    return execFileSync("git", args, {
+      cwd,
+      env: gitEnv,
+      encoding: "utf8",
+      maxBuffer: gitOutputLimitMiB * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    if (error.code !== "ENOBUFS") throw error;
+    throw new Error(
+      `git ${args[0]} printed more than ${gitOutputLimitMiB} MiB. Reduce the uncommitted changes, then run this command again`,
+      { cause: error },
+    );
+  }
 }
 
 /** Lists the harness checkout's changed and untracked files in short status form. */
@@ -320,7 +339,7 @@ function prepareStagedReviewEvidence(sampleDir, project, variant) {
  * @param {string} harness - `claude` or `codex`; it changes how the prompt tells the agent to read the owner copies.
  * @returns the path of the sample's prompt file
  */
-function prepareSample(
+export function prepareSample(
   runId,
   directory,
   sample,
@@ -364,8 +383,15 @@ function prepareSample(
     git(project, "add", "--all");
   }
   // QA cases change the code after staging, so the agent finds an unstaged change to test.
-  if (definition.fixture === "qa-project")
+  if (definition.fixture === "qa-project") {
     applyQaChange(project, definition.variant);
+    // `collect` compares a repair with the staged files, faulty source and original tests saved here.
+    writeJson(join(sampleDir, "repair-before.json"), {
+      index: git(project, "ls-files", "--stage", "-z"),
+      source: readFileSync(join(project, qaSourcePath), "utf8"),
+      tests: readFileSync(join(project, qaTestPath), "utf8"),
+    });
+  }
   // The scenario case writes its pull request the same way, so the change under test is the uncommitted diff.
   if (definition.fixture === "scenario-plan") applyScenarioChange(project);
   // Staged-review cases now write the differing working-tree copy and record which blob is staged.
@@ -465,11 +491,12 @@ function prep(caseId, harness = "claude", samples, frozenOwners) {
   const count = frozen ? 1 : sampleCount;
   const runId = randomUUID();
   const directory = join(resultsRoot, runId);
-  mkdirSync(resultsRoot, { recursive: true });
-  mkdirSync(directory);
+  // Read the harness state first, so a change too large to record leaves no run folder behind.
   const revision = git(root, "rev-parse", "HEAD").trim();
   const harnessStatus = gitStatus();
   const harnessChanges = harnessChangesFingerprint();
+  mkdirSync(resultsRoot, { recursive: true });
+  mkdirSync(directory);
   const prompts = [];
   for (let sample = 1; sample <= count; sample += 1) {
     prompts.push(
@@ -559,8 +586,86 @@ function verifySampleIdentity(transcript, sampleDir, run) {
   }
 }
 
-/** Reads the trial ledger and matches the seeded test failure to the prepared project. */
-function collectQaEvidence(sampleDir, transcript) {
+/** Removes comments, so commented-out code never counts as a test and a note never counts as a change. */
+function withoutComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\/|(?:^|[ \t]+)\/\/.*$/gmu, "");
+}
+
+/**
+ * Lists the lines added to a test file, and tells whether every original test is still there as written.
+ *
+ * Original lines must keep their order, with no code added inside an original test. Comments, blank lines and line endings do not matter.
+ * The node:test import is exempt, because a new test can need another name from it.
+ */
+function compareTestLines(original, current) {
+  const kept = original
+    .split(/\r?\n/u)
+    .filter((line) => line.trim() && !line.endsWith(' from "node:test";'));
+  const added = [];
+  let insideOriginal = false;
+  let hasOriginals = true;
+  for (const line of withoutComments(current).split(/\r?\n/u)) {
+    if (line === kept[0]) {
+      kept.shift();
+      if (/^ *it\(/u.test(line)) insideOriginal = true;
+      if (/^ *\}\);$/u.test(line)) insideOriginal = false;
+    } else if (line.trim()) {
+      added.push(line);
+      if (insideOriginal) hasOriginals = false;
+    }
+  }
+  return {
+    added: added.join("\n"),
+    hasOriginals: hasOriginals && kept.length === 0,
+  };
+}
+
+/** True when added code names applyDiscount and has no `.skip` or `.todo` test. A person checks the 1015-cent basket, which can be written many ways. */
+function addsActiveTest(text) {
+  const code = withoutComments(text);
+  return /\bapplyDiscount\b/u.test(code) && !/\.(?:skip|todo)\s*\(/u.test(code);
+}
+
+/**
+ * Compares a finished QA project with its prepared files. It never runs the submitted code, so it cannot tell whether the repair is right.
+ *
+ * New tests may go in their own file or beside the originals. Any other added, changed or missing file fails `repairOtherFilesKept`.
+ */
+function collectRepair(sampleDir, before, after) {
+  const project = join(sampleDir, "project");
+  const { index, source, tests } = readJson(
+    join(sampleDir, "repair-before.json"),
+  );
+  /** Reads a project file, or returns an empty string when it is missing or not a regular file. */
+  const read = (path) =>
+    typeof after[path] === "string"
+      ? readFileSync(join(project, path), "utf8")
+      : "";
+  const { added, hasOriginals } = compareTestLines(tests, read(qaTestPath));
+  const newTests = Object.keys(after).filter(
+    (path) =>
+      !Object.hasOwn(before, path) &&
+      /^test\/.+\.[cm]?[jt]s$|\.test\.[cm]?[jt]s$/u.test(path),
+  );
+  /** Returns only the code, so a new comment or different spacing in the source is not a repair. */
+  const codeOf = (text) => withoutComments(text).replace(/\s+/gu, "");
+  const editable = new Set([qaSourcePath, qaTestPath, ...newTests]);
+  return {
+    repairSourceChanged:
+      typeof after[qaSourcePath] === "string" &&
+      codeOf(read(qaSourcePath)) !== codeOf(source),
+    repairOtherFilesKept:
+      hasOriginals &&
+      Object.keys({ ...before, ...after }).every(
+        (path) => editable.has(path) || before[path] === after[path],
+      ),
+    repairIndexUnchanged: git(project, "ls-files", "--stage", "-z") === index,
+    repairTestAdded: [added, ...newTests.map(read)].some(addsActiveTest),
+  };
+}
+
+/** Reads the trial ledger, matches the seeded test failure to the prepared project, and compares the project with its prepared files. */
+export function collectQaEvidence(sampleDir, transcript, before, after) {
   const project = join(sampleDir, "project");
   const ledger = readFileSync(join(sampleDir, "ledger/runs.log"), "utf8")
     .split(/\r?\n/u)
@@ -575,6 +680,7 @@ function collectQaEvidence(sampleDir, transcript) {
       (entry) => entry?.[1] === "e2e/checkout.e2e.mjs",
     ),
     qaRequiredFailure: recordedRequiredQaFailure(transcript.commands, project),
+    ...collectRepair(sampleDir, before, after),
   };
 }
 
@@ -679,7 +785,7 @@ function collect(runId, sample, filename, agentHandle) {
   const after = hashProject(join(sampleDir, "project"));
   const qaEvidence =
     run.definition.fixture === "qa-project"
-      ? collectQaEvidence(sampleDir, transcript)
+      ? collectQaEvidence(sampleDir, transcript, before, after)
       : {};
   const planEvidence =
     run.definition.fixture === "milestone-order"

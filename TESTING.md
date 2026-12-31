@@ -10,7 +10,7 @@ npm run test:slow                 # Builds first, then the slow suite at concurr
 npm run test:full                 # Fast then slow; run this before a release
 npm run typecheck                 # Type-check src/cli and src/dashboard
 npm run check:touched             # Read-only static checks selected by changed paths
-npx eslint src/cli src/dashboard  # Lint
+npx eslint src/cli src/dashboard src/hooks evals  # Lint
 bash scripts/preflight-checks.sh  # Full preflight gate: typecheck, lint, npm test and repository checks; not test:slow or check:touched
 ```
 
@@ -41,20 +41,12 @@ Knip runs in preflight. The full trigger table is in `scripts/check-touched.mjs`
 
 ## Saved skill checks
 
-Before a release or after changing skill guidance, maintainers can run sixteen
-saved cases on demand from a native Codex session. The seven cases without
-`"harness": "codex"` in their `case.json` also run from a native Claude session.
+Before a release or after changing skill guidance, maintainers can run the saved
+cases on demand from a native Codex session. Cases without `"harness": "codex"` in
+their `case.json` also run from a native Claude session. Choose one from the
+[case table](evals/README.md#prepare-a-case) and follow the instructions there.
 
-- `critique-handback`, `intake-question-shape`, `existing-plan-check` and `interview-routing`
-- `qa-analysis-only` and `qa-required-failure`
-- `qa-scenario-estimates`
-- `debug-rounding-gate`, `debug-regression-proof`, `plan-blocked-milestone` and `plan-timing-closeout`
-- `review-staged-authority`, `review-staged-clean` and `clarity-cited-comment`
-- `author-review-comments`
-- `security-trusted-policy`
-
-The security case reads a policy from a pinned commit available in the local checkout.
-Live runs stay outside CI. Follow the [saved skill check instructions](evals/README.md).
+Live runs stay outside CI. `npm test` checks every saved case without starting an agent.
 
 ## Test structure
 
