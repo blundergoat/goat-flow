@@ -1,6 +1,6 @@
 ---
 category: preflight-plumbing
-last_reviewed: 2026-12-22
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Data crossing the Node-to-shell boundary inside preflight and CI scripts: command substitution, formatting that shell arithmetic cannot parse, and stdout fed into pattern matchers. What the audit checks mean lives in [auditor.md](auditor.md).
@@ -23,13 +23,15 @@ last_reviewed: 2026-12-22
 **Decision changed:** Whether a preflight PASS proves every check ran.
 **Trigger phase:** VERIFY
 
-**Prevention:** Wrap every `node -e "console.log(...)"` value consumed by shell arithmetic in `String(...)`. If a loop's only outputs sit inside conditional branches, add an `else` that reports the unexpected state, because a check that can emit no verdict reads as success. Do not accept a PASS summary as proof every check ran; compare the reported check count against the previous run, and treat a drop with no removed checks as something that stopped reporting.
+**Prevention:** Wrap every `node -e "console.log(...)"` value consumed by shell arithmetic in `String(...)`. If a loop's only outputs sit inside conditional branches, add an `else` that reports the unexpected state, because a check that can emit no verdict reads as success. Do not accept a PASS summary as proof every check ran; compare the reported check count against the previous run, and treat a drop with no removed checks as something that stopped reporting. When a script matches a tool's printed rows, turn colour off in that command, because a pipe does not do it on every Node version.
 
 **Symptoms:** A preflight section reports its heading green while emitting no per-item verdicts and the total check count drops. `bash` prints `[[: 150: syntax error: operand expected (error token is "150")` to stderr, easy to scroll past because the summary still says PASS.
 
 **Why it happens:** `console.log(x)` inspects a non-string argument, and Node colourizes inspected numbers when `FORCE_COLOR` is set, an agent-harness default in some terminals, so `node -e "console.log(require('./workflow/manifest.json').instruction_file.line_target)"` returns `\e[33m125\e[39m`. Command substitution captures the escapes, `[[ "$count" -gt "$limit" ]]` fails to parse, and both branches are skipped. String-valued extractions print raw, which is why the bug hides in exactly the numeric threshold checks that gate budgets.
 
 **Evidence:** Measured 2026-08-15 with `FORCE_COLOR=3`: `node -e "console.log(...line_target)" | cat -v` printed `^[[33m125^[[39m`, and wrapping the value in `String(...)` printed `125`. `scripts/preflight-checks.sh` (search: `String() is load-bearing`) carries the fix; before it the instruction-file line-budget loop produced four fewer checks (82 to 78) while still reporting PASS.
+
+**Second case:** Measured 2026-12-31. ESLint coloured its captured rows on Node 20.12.0, and on Node 22.24.0 with `FORCE_COLOR=1`. Preflight then counted no errors and reported `ESLint execution failed` for an ordinary lint error. `scripts/preflight-checks.sh` (search: `npx eslint --no-color`) carries the fix, and `test/integration/preflight-eslint.test.ts` forces colour to protect it.
 
 ## Footgun: A preflight diagnostics test cuts the Tests section out by its first marker string
 

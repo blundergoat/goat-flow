@@ -393,6 +393,27 @@ test("the collector binds prepared owner bytes to the recorded working directory
     ),
     true,
   );
+  // `--` only ends the options, so a complete read stays complete. An option before it can change the printed bytes.
+  assert.equal(read(owners, ["cat", "--", "SKILL.md"], contents), true);
+  assert.equal(
+    read(
+      project,
+      ["bash", "-lc", `cat -- "${owner}" ../owners/preamble.md`],
+      contents + "preamble\n",
+    ),
+    true,
+  );
+  for (const command of [
+    ["cat", "-n", "SKILL.md"],
+    ["cat", "-n", "--", "SKILL.md"],
+    ["cat", "--", "alternate/SKILL.md"],
+  ]) {
+    assert.equal(
+      read(owners, command, contents),
+      false,
+      JSON.stringify(command),
+    );
+  }
   // Another file can supply identical bytes, so the prepared path must be the one that is printed.
   for (const other of [
     `ls "${owner}"; cat /different/SKILL.md`,

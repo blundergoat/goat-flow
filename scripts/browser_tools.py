@@ -1538,11 +1538,13 @@ def read_startup(path):
     """Read a startup file this installer may edit, or explain why it must be left alone.
 
     Returns:
-        (text, None) for a missing or editable file, else (None, reason). Links, hard links and other users' files
-        often belong to a dotfile manager or another account.
+        (text, None) for a missing or editable file, else (None, reason). Links, linked folders, hard links and other
+        users' files often belong to a dotfile manager or another account.
     """
     if os.path.islink(path):
         return None, "it is a link, perhaps from a dotfile manager"
+    if os.path.realpath(path.parent) != str(path.parent):
+        return None, "its folder leads somewhere else, perhaps through a dotfile manager's link"
     if not path.exists():
         return "", None
     info = path.stat()
@@ -1597,6 +1599,9 @@ def persist(path, syntax, folder):
     text, reason = read_startup(path)
     manual = f"Add these lines to {path} yourself:\n{block}"
     if text is None:
+        # Someone who already added the lines by hand needs no reminder.
+        if adds_folder(peek(path), folder):
+            return False, None
         return False, f"Left {path} unchanged because {reason}. {manual}"
     lines = text.splitlines(keepends=True)
     try:
@@ -1711,7 +1716,12 @@ def setup_path(provider):
                     if HOME not in path.parents:
                         print(f"Left {path} unchanged because it is outside your home folder.")
                         continue
-                    changed, message = persist(path, syntax, bindir)
+                    # The tools already work, so one unwritable file must not fail the run or skip the other files.
+                    try:
+                        changed, message = persist(path, syntax, bindir)
+                    except OSError as error:
+                        changed, message = False, (f"Left {path} unchanged ({type(error).__name__}). "
+                                                   f"Add these lines to it yourself:\n{startup_block(bindir, syntax)}")
                     if message:
                         print(message, file=sys.stdout if changed else sys.stderr)
         except Problem as error:

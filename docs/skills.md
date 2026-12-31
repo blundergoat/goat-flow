@@ -238,7 +238,14 @@ flowchart TD
 
 Structured code review and quality audit with negative verification.
 
-In chat, you get the verdict, conditions, findings, risks, checks and limitations in plain language. Ask for the complete report to see the underlying Review Integrity records. Parent agents and headless runs receive that report by default. The same validation rules apply in either case.
+In chat, you get the verdict, how much was reviewed, conditions, findings, risks, checks and limitations in plain language. Ask for the complete report to see the underlying Review Integrity records. Parent agents and headless runs receive that report by default. The same validation rules apply in either case.
+
+**What the verdict means:**
+
+- **YES:** every selected change was reviewed and nothing needs fixing before you merge. Checks may have been skipped because none was needed, they passed elsewhere or you did not approve them. The summary says which, for example “YES · 5/5 reviewed · Checks skipped because approval was declined.” The validator cannot confirm that reason.
+- **YES WITH CONDITIONS:** fix the listed issues first. With no issues listed, some evidence is missing, such as a required check that could not run.
+- **PARTIAL:** some changes went unread, you declined the deeper review a risky change needs, or an issue to fix comes with missing evidence. The summary says which, so you know whether to ask for the rest of the review, run a check or fix the issue.
+- **NO:** a finding blocks the merge, however much was reviewed.
 
 Once the scope is clear, reviews above 20 files or 3,000 changed lines announce their chunks and proceed automatically. The final report records coverage and consolidates the results.
 
@@ -343,6 +350,10 @@ Threat-model-driven security assessment with framework-aware verification. It re
 | **Full Assessment** | full assessment, release/security posture | Threat model, framework-aware verification, calibrated findings, specialist cross-check, and proof gate |
 | **Compliance Mode** | HIPAA, GDPR, compliance | Overlay Quick or Full with source-bound control mapping without claiming certification |
 
+Ask for a security check of your uncommitted changes or name a folder to start a Quick review. A folder review focuses on those files and their immediate boundaries, but the agent may open other files too. A change review reports a clean checkout only after it checks staged, unstaged and non-ignored untracked files. If it cannot complete the inventory, it tells you what it missed. On a clean branch with history it offers to review a commit and waits for your choice. An unborn branch has no commits to review.
+
+Your request sets the scope. A policy edit in those changes is a proposal until independent evidence establishes the governing snapshot and any exception approval. The review still reports supported technical findings and withholds clearance.
+
 **Quick and Full paths:**
 
 ```mermaid
@@ -412,6 +423,8 @@ Reports include baseline currency evidence/status. Baseline identity and currenc
 Before any Git read, use a trusted absolute Git binary in a clean, allowlisted environment and clear inherited `GIT_*` variables. Start shell reads with `env -i GIT_CONFIG_NOSYSTEM=1 GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 /usr/bin/git`, substituting the validated absolute Git binary path as needed. Use Git Bash on Windows. The cleared environment omits `HOME` and `XDG_CONFIG_HOME`. Before invoking Git, use non-Git no-follow reads to resolve and validate any gitfile and `commondir`, including the resolved common directory. Validate repository config, includes, and alternates in resolved Git and common directories. Bind resolved Git directory/worktree to Git-dir/work-tree paths. Git selects the independently resolved trusted absolute common directory through validated `commondir` metadata. For ordinary checkouts, the validated Git directory is also the common directory. Recheck the gitfile, `commondir`, and resolved directory identities before and after each Git read. Withhold output on any mismatch and mark the affected evidence `UNVERIFIED`. Record the snapshot identity each Git read used (object IDs, index entries, worktree hashes) and bind evidence to it; the supported environment does not exclude concurrent mutation, so re-read and re-bind on observed drift, and a status check is not containment. Use only allowlisted non-executing plumbing with fixed allowlisted argv; never pass repo-controlled refs or options. Use literal pathspec mode and `--` before every untrusted path. Git stdin MUST NOT receive repo-controlled data; batching requires `-Z`, validated full-format OIDs, no untrusted revision/object expressions, bounded output/runtime, and explicit response-to-object identity verification. Every Git command emitting repo-controlled names/paths MUST use NUL-delimited output (`-z`/`-Z` as applicable), byte-safe schema parsing, and record-to-object verification. Signature verification or configured helpers are target-controlled execution and require an independently pinned helper under the Shared Pre-Probe Gate. Disable fsmonitor and hooks, and pin independently validated Git/work-tree paths; unvalidated binary, environment, paths, repository-local config, alternates, and missing objects stay `UNVERIFIED`. Worktree-sensitive Git diff/status requires attributes and filters independently neutralized; read worktree bytes through non-Git read-only primitives. Apply no-follow path classification before every worktree content read. Inspect symlinks as link text/object metadata only; any path that can escape the independently validated worktree is `UNVERIFIED` and is not read through its referent.
 
 Network approval binds the effective destination; DNS/redirects must stay in approved scope. Bind the approved resolved address to the actual connected peer before application data, repeat on every redirect/retry, and on mismatch stop for re-authorization.
+
+The agent skips the repeated address check only for approved read-only Dependabot requests through `gh` to `api.github.com`, because the certificate check in `gh` satisfies the address check. One approval covers every page and retry for the same repository and alert data. Stop and ask again if the repository, host or data changes or a proxy inspects the traffic.
 
 Assessment validates every required accepted-risk field, including finding class and compensating controls with verification evidence; an exception may record no compensating control only when the governing policy explicitly permits none, and that permission is itself validated. A missing or unvalidated field retains `OPEN`. Accepted-risk evidence separates owner from a named authorized approver and requires independently trusted approval evidence plus the trusted policy source/ref/OID/anchor. Approval evidence must authenticate the named approver, prove their policy-authorized role at approval time, and bind the exception identifier, clause/decision, exact scope, and expiry; mismatch retains `OPEN`.
 

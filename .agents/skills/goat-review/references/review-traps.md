@@ -54,6 +54,14 @@ asserted the reported behaviour on purpose.
 test, decision record, or self-test asserts it deliberately, the finding is a design question for the owner, not a
 defect to fix in a review-response pass. Framework incident: `A bot finding that contradicts a passing test is a design question, not a bug`.
 
+### A passing test that never builds the suspected state
+
+**Trap:** Passing tests are treated as refuting a suspicion.
+
+**Reality:** Upgrade suites passed while a confirmed upgrade failed, because none started from the suspected state.
+
+**Fix:** Refute only from a passing test that creates that state and exercises the path. Framework incident: `A passing suite refutes a review suspicion only when a test builds the suspected state`.
+
 ### A guard rewrite needs both builds run, not both sources read
 
 **Trap:** A guard, parser, or classifier is called a regression because the diff moved most of its branches.

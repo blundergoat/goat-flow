@@ -613,7 +613,11 @@ function hasDynamicGitSubcommand(
 ): boolean {
   if (base !== "git") return false;
   let rawSubcommand = normalized;
-  for (const _word of context.globalWords)
+  // With no subcommand left, the last value may supply it: `git -C $(echo . push)` runs a push.
+  const skipped = context.commandWords.length
+    ? context.globalWords
+    : context.globalWords.slice(0, -1);
+  for (const _word of skipped)
     rawSubcommand = dropFirstPolicyShellWord(rawSubcommand);
   const alias = context.aliases.rawExpansions.get(
     (context.commandWords[0] ?? "").toLowerCase(),

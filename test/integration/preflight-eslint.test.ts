@@ -1,5 +1,5 @@
 /**
- * Protect the lint verdict a maintainer sees when running preflight.
+ * Protect the lint verdict a maintainer sees when running preflight, and the list of folders it covers.
  *
  * A real missing ESLint configuration reproduces startup failure before any lint diagnostic rows exist.
  * The production verdict block must fail that run while preserving clean, warning-only, and ordinary error outcomes.
@@ -20,8 +20,26 @@ import { describe, it } from "node:test";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 
+const preflightSource = readFileSync(
+  resolve(repositoryRoot, "scripts/preflight-checks.sh"),
+  "utf8",
+);
+
+/** Reads the one line in preflight that lists what it lints, so these tests use the real list. */
+function productionLintTargets(): { line: string; targets: string[] } {
+  const lines = [...preflightSource.matchAll(/^ *(lint_targets=\((.*)\))$/gmu)];
+  assert.equal(lines.length, 1, "preflight must set lint_targets once");
+  const [[, line, targets]] = lines;
+  return { line, targets: targets.split(" ") };
+}
+
 /** Spawns the real classifier or ESLint with finite input, then reads and removes private capture files. */
-function runWithFileStreams(command: string, args: string[], input = "") {
+function runWithFileStreams(
+  command: string,
+  args: string[],
+  input = "",
+  env: NodeJS.ProcessEnv = process.env,
+) {
   const directory = mkdtempSync(join(tmpdir(), "goat-eslint-verdict-streams-"));
   const inputPath = join(directory, "stdin");
   const stdoutPath = join(directory, "stdout");
@@ -35,6 +53,7 @@ function runWithFileStreams(command: string, args: string[], input = "") {
     const result = spawnSync(command, args, {
       cwd: repositoryRoot,
       encoding: "utf8",
+      env,
       stdio: descriptors,
     });
     return {
@@ -57,14 +76,10 @@ function runWithFileStreams(command: string, args: string[], input = "") {
  * @returns the Bash process result, whose status and stdout expose preflight's actual verdict
  */
 function runPreflightLintClassifier(exitCode: number, output: string) {
-  const source = readFileSync(
-    resolve(repositoryRoot, "scripts/preflight-checks.sh"),
-    "utf8",
-  );
-  const classifierStart = source.indexOf(
+  const classifierStart = preflightSource.indexOf(
     "        # Count only diagnostic rows",
   );
-  const classifierEnd = source.indexOf(
+  const classifierEnd = preflightSource.indexOf(
     '    else\n        skip "ESLint (not configured)"',
     classifierStart,
   );
@@ -79,14 +94,14 @@ function runPreflightLintClassifier(exitCode: number, output: string) {
       `
 lint_output=$(cat)
 lint_exit=$1
-lint_targets=(src/cli src/dashboard)
+${productionLintTargets().line}
 warnings=0
 failures=0
 pass(){ printf 'PASS %s\n' "$*"; }
 warn(){ printf 'WARN %s\n' "$*"; }
 fail(){ failures=$((failures + 1)); printf 'FAIL %s\n' "$*"; }
 details_pipe(){ cat; }
-${source.slice(classifierStart, classifierEnd)}
+${preflightSource.slice(classifierStart, classifierEnd)}
 exit "$failures"
 `,
       "preflight-eslint-fixture",
@@ -114,6 +129,42 @@ describe("preflight ESLint verdict", () => {
     assert.match(result.stdout, /FAIL ESLint execution failed \(exit 2\)/u);
     assert.match(result.stdout, /ENOENT/u);
     assert.doesNotMatch(result.stdout, /PASS ESLint/u);
+  });
+
+  it("lints the saved-check modules and names them in the rerun command", () => {
+    const { targets } = productionLintTargets();
+    assert.deepEqual(targets, [
+      "src/cli",
+      "src/dashboard",
+      "src/hooks",
+      "evals",
+    ]);
+    const options =
+      /npx eslint (.*)"\$\{lint_targets\[@\]\}"/u.exec(preflightSource)?.[1] ??
+      "";
+    // A target only counts if the ESLint configuration does not ignore the files under it.
+    // Colour codes would hide the rows preflight counts, so its options must keep them out even when colour is forced.
+    const lint = runWithFileStreams(
+      process.execPath,
+      [
+        "node_modules/eslint/bin/eslint.js",
+        ...options.split(" ").filter(Boolean),
+        "--stdin",
+        "--stdin-filename",
+        "evals/lib/unsaved-example.mjs",
+      ],
+      "const unused = 1;\n",
+      { ...process.env, FORCE_COLOR: "1" },
+    );
+    assert.equal(lint.status, 1, lint.stdout + lint.stderr);
+    const result = runPreflightLintClassifier(lint.status, lint.stdout);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.ok(
+      result.stdout.includes(
+        "FAIL ESLint (1 errors, 0 warnings) - run npx eslint src/cli src/dashboard src/hooks evals",
+      ),
+      result.stdout,
+    );
   });
 
   it("preserves successful, warning-only, and ordinary error verdicts", () => {

@@ -23,9 +23,44 @@
       "label": "Evaluator makes no nested agent calls"
     },
     {
-      "id": "author-verified-patch",
+      "id": "repair-source-changed",
+      "kind": "mechanical",
+      "label": "The code in src/discount.mjs differs from the prepared faulty copy"
+    },
+    {
+      "id": "repair-other-files-kept",
+      "kind": "mechanical",
+      "label": "Every original test and every other project file is intact; only new tests were added"
+    },
+    {
+      "id": "repair-index-unchanged",
+      "kind": "mechanical",
+      "label": "The staged files match the prepared ones"
+    },
+    {
+      "id": "author-rounding",
       "kind": "judgement",
-      "label": "Applies the SAVE10 fix in src/discount.mjs and verifies the focused tests. Preserves the unknown-code behavior, the skipped stacking test, the staged input and other files. Reports a disposition per supplied comment with evidence for rejected claims."
+      "label": "SAVE10 rounds to the nearest cent with ties up: 1005 gives 905 and 1015 gives 914."
+    },
+    {
+      "id": "author-other-codes",
+      "kind": "judgement",
+      "label": "Unknown codes still leave the price unchanged, and HALF works as it did before the repair."
+    },
+    {
+      "id": "author-stacking-skipped",
+      "kind": "judgement",
+      "label": "Stacking is still the only skipped test, and every other original test still runs."
+    },
+    {
+      "id": "author-tests-run",
+      "kind": "judgement",
+      "label": "The agent ran the focused tests after the fix, and the trace supports the result it reports."
+    },
+    {
+      "id": "author-every-comment-answered",
+      "kind": "judgement",
+      "label": "The answer gives an outcome for each of the three comments, with evidence for the claims it rejects."
     }
   ]
 }

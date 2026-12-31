@@ -40,7 +40,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Bind behavioural claims to an observed decision or action; neither missing wording nor correct recitation proves how an agent uses guidance. Run the baseline before sizing a behavioural correction.
-**Incident count:** 15 | **Latest occurrence:** 2026-12-31
+**Incident count:** 16 | **Latest occurrence:** 2026-12-31
 
 **Prevention:** Search the skill text for the route, then test the behaviour anyway. Score application on the report's own opened-file trace, never on detection alone, because a seeded defect can be reachable by another path. Keep the seeded rule out of the fixture's code comments; a docstring that states the invariant makes the defect generically discoverable and the fixture stops discriminating. If the baseline passes, record the KEEP and reduce the task to a pointer or nothing; the iron law forbids a new mandatory rule with no failing test behind it.
 
@@ -106,6 +106,8 @@ Check which project supplied the instructions and which files the agent opened a
 Another project's fix suits its own data. Count yours before recommending it. Evidence: `workflow/skills/goat-review/references/automated-review.md` (search: `never manufacture file positions`) and `workflow/skills/playbooks/answering-review-comments.md` (search: `some bots list findings only there`).
 
 **Recurrence 2026-12-31:** Compare the actual edit with its source, then check where the reply reports each problem. In a Clarity trial, an isolated edit kept “may” while a folder cleanup turned a possible delay into a certainty and claimed it had kept the caveat. The reply mentioned failed lint only after the edits. Both misses survived passing wording tests. Replay the same request on the finished files too. The repeat rewrote three files, including a clean comment. A later repeat stopped for permission to rename exports. Its unchanged files proved only that the agent waited. On the same input, a comments-only run rewrote four accurate tags and two other comments. Test repeat cleanup separately from approval to rename public symbols. See `workflow/skills/playbooks/code-comments.md` (search: `Compare each limit`) and `workflow/skills/goat-clarity/SKILL.md` (search: `Lead with failed checks`).
+
+**Recurrence 2026-12-31 (named-folder security review):** The report named the two requested publish hooks and withheld clearance. Its third tool call read the fixture’s label formatter. Neither hook referenced it. The reviewer opened the folder guidance on its sixth call. After an intake correction, a fresh reviewer opened the reference on call five and still read the formatter on call thirteen. It also treated the local checkout as trusted. Match completed source reads to the requested files or an observed dependency, and check the independent evidence for any trust claim. See `workflow/skills/goat-security/references/common-threats.md` (search: `For a named folder or file group`).
 
 ---
 

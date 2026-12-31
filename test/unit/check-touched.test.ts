@@ -595,6 +595,28 @@ it("admits only existing files in each tool's owned paths and deduplicates renam
   );
 });
 
+it("formats and lints each changed saved-check module once, without the source-only checks", (t) => {
+  const root = directory(t);
+  const modules = [
+    "evals/fixtures/checkout/build.mjs",
+    "evals/lib/case.mjs",
+    "evals/run.mjs",
+  ];
+  const others = ["evals/README.md", "evals/cases/sample/case.json"];
+  for (const path of [...modules, ...others]) put(root, path, "text\n");
+  const selected = selectChecks(root, [
+    ...[...modules, ...others].map((path) => ({ status: "M", paths: [path] })),
+    { status: "D", paths: ["evals/lib/gone.mjs"] },
+    { status: "R100", paths: ["evals/lib/old.mjs", "evals/lib/case.mjs"] },
+  ]);
+  assert.deepEqual(selected.prettier, modules);
+  assert.deepEqual(selected.eslint, modules);
+  assert.deepEqual(
+    [selected.typecheck, selected.gruff, selected.guidance],
+    [false, false, false],
+  );
+});
+
 it("excludes generated indexes, lockfiles, vendor and scratch bytes from Unicode scans", (t) => {
   const root = directory(t);
   const paths = [

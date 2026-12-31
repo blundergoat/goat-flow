@@ -249,6 +249,8 @@ describe("skill playbook safety and evidence contracts", () => {
         /test-selection\.md/u,
         /only when the user separately asks/u,
         /fails on the vulnerable code/u,
+        /\| Passes before the fix \|.*reach the vulnerable path.*weak assertion.*fixture.*do not report the finding fixed/iu,
+        /\| The test passes on the vulnerable code \|.*enforcement point.*fixture.*assertion/iu,
         /distinct roles and tenants/u,
         /permitted outcome and the denied outcome/u,
         /For CI scanning alone, skip them/u,

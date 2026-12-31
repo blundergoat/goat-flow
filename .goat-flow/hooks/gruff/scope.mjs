@@ -137,8 +137,8 @@ function patchSections(patch) {
 function remainingPaths(paths, patches, root) {
     if (!patches.length)
         return paths;
-    /** Resolve absolute and relative aliases together once the edit directory is known. */
-    const key = (path) => (root ? resolve(root, path) : path);
+    /** Resolve absolute, relative and linked names together once the edit directory is known. */
+    const key = (path) => (root ? movedName(root, path) : path);
     const movedAway = new Set();
     for (const { path, movedFrom } of patches) {
         if (movedFrom)
@@ -147,6 +147,17 @@ function remainingPaths(paths, patches, root) {
         movedAway.delete(key(path));
     }
     return paths.filter((path) => !movedAway.has(key(path)));
+}
+/** Name a file by its real folder, because the file itself may have moved. macOS opens `/var` as `/private/var`. */
+function movedName(directory, path) {
+    const absolute = resolve(directory, path);
+    try {
+        return join(realpathSync.native(dirname(absolute)), basename(absolute));
+    }
+    catch {
+        // The folder may be gone too, so compare the name as written.
+        return absolute;
+    }
 }
 /**
  * Decode the whole provider document; invalid JSON never becomes a partial edit request.

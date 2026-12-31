@@ -90,7 +90,7 @@ function damageCorpus(corpus, kind: string) {
 
 test("the framework corpus declares complete coverage", () => {
   assert.deepEqual(validateCorpus(validatedCorpus), {
-    cases: 3045,
+    cases: 3053,
     policies: 2,
   });
 });
@@ -146,7 +146,7 @@ test("projection repairs missing or stale smoke copies only on request and valid
     assert.equal(readFileSync(path, "utf8"), bytes + " ");
     assert.equal(writeSmokeCopies().status, 0);
     assert.equal(readFileSync(path, "utf8"), bytes);
-    assert.equal(readFixture().rows.length, 3045);
+    assert.equal(readFixture().rows.length, 3053);
   }
   writeFileSync(full, JSON.stringify({ ...validatedCorpus, caseCount: 0 }));
   writeFileSync(mirror, "local");

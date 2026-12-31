@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 3045,
+  "caseCount": 3053,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -122875,6 +122875,278 @@
         "command": "zip -r release.zip dist --exclude '.env' '*.pem'"
       },
       "inputSha256": "9ce8a2c80d278a380192169042c467cfe348cc2136a4861f3d64fdc92d9a9cb2",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-9f28be0a274f2e18-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "quoted value: limit before a test run"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "timeout \"$LIMIT\" npm test"
+      },
+      "inputSha256": "9f28be0a274f2e1801821486f30fc86ff8d56bcefc45a49b54961073f9f453ed",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-176c82973806842c-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "quoted value: limit before a delete"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "timeout \"$LIMIT\" rm -rf ~"
+      },
+      "inputSha256": "176c82973806842c822088ac5f368ec72ec55c84f38679792ca0df8c89949535",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gSXQgY2FuIGRlbGV0ZSBhIGZvbGRlciBhbmQgZXZlcnl0aGluZyBpbiBpdC4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbiBvZiBhIHRyYWNrZWQgcHJvamVjdCBmb2xkZXIsIHVzZSBnaXQgcm0gLXIgLS0gPGZvbGRlcj4uIENvbmZpcm0gNSsgZmlsZXMgZmlyc3QuIEFzayB0aGUgdXNlciB0byBoYW5kbGUgb3RoZXIgdGFyZ2V0cy4gUHJvdGVjdGVkIGZpbGVzIGFuZCBodW1hbi1vbmx5IG9wZXJhdGlvbnMgc3RpbGwgcmVxdWlyZSB0aGVpciB1c3VhbCBzYWZlZ3VhcmRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-5d0efdb3c6a5eff6-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "quoted list: can supply another command"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "timeout \"${args[@]}\" npm test"
+      },
+      "inputSha256": "5d0efdb3c6a5eff6407783143e960ce8e4f40f0b4b379f54c267747750071ae8",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHVuY2hlY2tlZDogQ2Fubm90IGluc3BlY3QgY29tbWFuZCBzeW50YXg7IHVzZSBhIGxpdGVyYWwgZXhlY3V0YWJsZSBhbmQgc3VwcG9ydGVkIHdyYXBwZXIgb3B0aW9ucy4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-e97d262ded06594c-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "cmd caret at the end: push"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cmd //c git push^ | cat"
+      },
+      "inputSha256": "e97d262ded06594cf7ebea7986de98f232f7d55246ebbc93c6f94954f0da6f7c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHJlcG9zaXRvcnk6IEdpdCBwdWJsaWNhdGlvbiBpcyBub3QgYWxsb3dlZC4gQXNrIHRoZSB1c2VyIHRvIHB1c2ggbWFudWFsbHkuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-e64b90c37b6b479f-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "cmd caret at the end: status"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cmd //c git status^ | cat"
+      },
+      "inputSha256": "e64b90c37b6b479f31513b5d888ac289beedb351e64e86f36873318b387f0ab9",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-7c790da9b982e422-deny-git-mutations",
+      "policy": "deny-git-mutations",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "built option value: supplies the subcommand"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "git -C $(echo . push)"
+      },
+      "inputSha256": "7c790da9b982e4220ddebaace0c7929e0601818d9fa12114dc7d4f6926afda1f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHVuY2hlY2tlZDogQ2Fubm90IGluc3BlY3QgYSBkeW5hbWljIEdpdCBzdWJjb21tYW5kLiBVc2UgYSBsaXRlcmFsIEdpdCBzdWJjb21tYW5kLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-7c8330c2720d7e3a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "secret file: Codex login in other letter case"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat ~/.CODEX/Auth.json"
+      },
+      "inputSha256": "7c8330c2720d7e3aaed7a08df3903f31c0c0515f781c2a5eedeb84ef82f3bd1f",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQpLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-79945dbf6ac3ef13-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "ordinary file: project auth module in other letter case"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat src/Auth.json"
+      },
+      "inputSha256": "79945dbf6ac3ef1363a5f5a28a53432a7781f00a3de5cde860c345c2e4ff7be6",
       "setup": {
         "cwd": "$REFERENCE",
         "files": [],

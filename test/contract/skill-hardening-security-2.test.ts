@@ -325,6 +325,43 @@ describe("skill hardening contracts: security (2/2)", () => {
     );
   });
 
+  it("binds local policy decisions and changed Git objects to their own evidence", () => {
+    const intake = readMarkdownSection(
+      "workflow/skills/goat-security/SKILL.md",
+      "Step 0 - Intake",
+    );
+    assert.match(
+      intake,
+      /governing worktree policy.*independent authority.*immutable snapshot/iu,
+    );
+    assert.doesNotMatch(intake, /trusted mode=worktree policy\./iu);
+    // A file deleted only from the worktree still exists in the index, so the index is where it can be re-read.
+    assert.match(
+      readMarkdownSection(
+        "workflow/skills/goat-security/SKILL.md",
+        "Full Assessment Path",
+      ),
+      /unstaged=worktree\|unstaged-deletion=index-blob/u,
+    );
+
+    const reference =
+      "workflow/skills/goat-security/references/common-threats.md";
+    assertMatchesAll(
+      readMarkdownSection(reference, "Diff-mode evidence"),
+      [
+        /local request.*scope.*authorship.*approval/iu,
+        /local policy edits.*proposals.*independently verified approval/iu,
+        /unresolved policy authority.*retain.*technical finding.*withhold clearance/iu,
+        /a staged deletion.*old path and blob OID.*HEAD/iu,
+        /an unstaged deletion.*old path and its index blob OID/iu,
+        /changed submodule pointer.*old and new gitlink OIDs.*compared snapshots/iu,
+        /missing object.*unverified/iu,
+        /conversion-dependent comparisons remain `UNVERIFIED`/iu,
+      ],
+      reference,
+    );
+  });
+
   it("uses non-executing Git inspection and phase-aware persistence recovery", () => {
     // The common-threats reference, the public skills guide and the dashboard preset must state these two Git rules alike.
     // Backticks are optional because the preset states the same rules as plain text.
@@ -478,6 +515,23 @@ describe("skill hardening contracts: security (2/2)", () => {
       "dashboard preset security",
     );
   });
+
+  for (const [source, guidance] of [
+    ["docs/skills.md", readMarkdownSection("docs/skills.md", "/goat-security")],
+    ["dashboard preset security", readPresetPrompt("security")],
+  ] as const) {
+    it(`limits the Dependabot address check exception in ${source}`, () => {
+      assertMatchesAll(
+        guidance,
+        [
+          /only for approved read-only Dependabot.*gh.*api\.github\.com.*certificate check.*address check/iu,
+          /one approval covers every page and retry.*same repository.*alert data/iu,
+          /Proportional Quick.*no Dependabot request/iu,
+        ],
+        source,
+      );
+    });
+  }
 
   it("hardens supply-chain verification and binds active testing to exact scope", () => {
     assertForEachTarget(

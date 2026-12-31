@@ -637,18 +637,20 @@ function simpleCommands({ command = [], cwd = null }) {
   return state.commands;
 }
 
-/** Lists the files that plain `cat` commands printed in full during one recorded call. */
+/**
+ * Lists the files that plain `cat` commands printed in full during one recorded call.
+ * A leading `--` only ends the options. A real option such as `-n` can change the printed bytes, so that command is skipped.
+ */
 function wholeFileReads(record) {
-  return simpleCommands(record)
-    .filter(
-      ({ words: [name, ...operands], plain }) =>
-        plain &&
-        basename(name) === "cat" &&
-        operands.every((operand) => !operand.startsWith("-")),
-    )
-    .flatMap(({ words, cwd }) =>
-      words.slice(1).map((operand) => operandPath(cwd, operand)),
-    );
+  return simpleCommands(record).flatMap(
+    ({ words: [name, ...args], plain, cwd }) => {
+      if (!plain || basename(name) !== "cat") return [];
+      const endsOptions = args[0] === "--";
+      const files = endsOptions ? args.slice(1) : args;
+      if (!endsOptions && files.some((file) => file.startsWith("-"))) return [];
+      return files.map((file) => operandPath(cwd, file));
+    },
+  );
 }
 
 /**

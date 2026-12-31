@@ -376,10 +376,14 @@ function filterNamesCredentialStore(filter: string): boolean {
   });
 }
 
-/** Normalize provider separators before comparing a complete path or search root. */
+/** Normalize separators and letter case before comparing a path or search root. macOS and Windows ignore case in filenames. */
 function normalizeProviderPath(path: string): string {
   return posix
-    .normalize(path.replaceAll("\\", "/").replace(/^[A-Za-z]:/u, ""))
+    .normalize(
+      asciiLowerCase(path)
+        .replaceAll("\\", "/")
+        .replace(/^[a-z]:/u, ""),
+    )
     .replace(/\/$/u, "");
 }
 
@@ -493,6 +497,7 @@ export function isSecretPathTouch(
   const envScan = candidate.includes(".env.example")
     ? maskEnvExamples(candidate)
     : candidate;
+  const storeScan = asciiLowerCase(candidate);
   return (
     /(^|[ \t\r\n\v\f=:/"'])\.[Ee][Nn][Vv][A-Za-z0-9_.-]*([ \t\r\n\v\f]|$|["'])/u.test(
       envScan,
@@ -501,8 +506,8 @@ export function isSecretPathTouch(
       envScan,
     ) ||
     readsEnvWildcard(envScan, commandVerb, input) ||
-    secretStorePatterns.some((pattern) => pattern.test(candidate)) ||
-    shellNamesCredentialFile(candidate) ||
+    secretStorePatterns.some((pattern) => pattern.test(storeScan)) ||
+    shellNamesCredentialFile(storeScan) ||
     keyMaterialPathTouch(input, commandVerb)
   );
 }

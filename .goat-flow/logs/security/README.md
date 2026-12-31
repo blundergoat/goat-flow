@@ -1,6 +1,6 @@
 # Security Review History
 
-Findings from `/goat-security` Persist Gate land here. Written when the user approves persistence after the Phase 6 closing gate.
+`/goat-security` saves findings here only when you approve the destination at the Persist Gate.
 
 Committed:
 

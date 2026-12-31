@@ -1,6 +1,6 @@
 ---
 category: hook-stop-recovery
-last_reviewed: 2026-12-27
+last_reviewed: 2027-01-01
 ---
 
 **Scope:** Stop recovery: whether a registered Stop hook reaches the model past project and hook trust gates, and whether the Stop re-entry guard can keep its state. Runtime delivery, provider result adapters, and policy-module correctness live in [hooks.md](hooks.md); install, launch, registration, and config-drift plumbing in [hook-installation.md](hook-installation.md).
@@ -45,6 +45,8 @@ last_reviewed: 2026-12-27
 **Evidence:** `src/hooks/post-turn-safety.mts` (search: `failedScanStopContext`); `src/hooks/hook-launch.mts` (search: `isRepeatedClaudeStop`); `test/integration/post-turn-launcher-recovery.test.ts` (search: `leaves Codex its own retry`).
 
 **Follow-up on 2026-12-27:** The legacy scanner accepted an eventless session that the launcher could not verify. Reusing its fingerprint let that retry end after a load failure. A missing scanner export caused the opposite error and kept a verified retry blocked. The native fixtures now check both boundaries in `test/integration/post-turn-launcher-recovery.test.ts` (search: `invalidClaudeStopInputs`) and (search: `no callable entry point`).
+
+**Follow-up on 2027-01-01:** A top-level import of one scanner function into `src/hooks/post-turn/controller.mts` made every Stop load the scanner before the scan began. A broken scanner then counted as a startup failure, so a repeated Stop ended the turn instead of blocking. Load scanner code inside the function that needs it, as that file now does (search: `await import("./scanner.mjs")`). The full suite caught this through `test/integration/post-turn-launcher-recovery.test.ts` (search: `keeps blocking Claude when the scanner crashes`).
 
 ## Footgun: Absolute `mkdir -p` under Git Bash on a WSL network path leaves the Stop re-entry guard without state
 

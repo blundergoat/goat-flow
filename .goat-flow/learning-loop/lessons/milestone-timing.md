@@ -29,7 +29,7 @@ last_reviewed: 2026-12-29
 **Decision changed:** Start a timestamped timing receipt before milestone work; never reconstruct Actual from planned task estimates.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 17 | **Latest occurrence:** 2026-12-28
+**Incident count:** 18 | **Latest occurrence:** 2026-12-31
 
 **Prevention:**
 1. Start the receipt before the first in-scope action and tag the segment with its main work. Pause for human input, interruptions, unrelated work, inactive transitions and passive waits expected to exceed about five minutes. Leave the timer running through short machine waits and foreground checks. Restart before collecting or scoring results. Change categories with `plans time stop` followed by `plans time start --category`.
@@ -68,6 +68,8 @@ Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI p
 **Recurrence 2026-12-20:** The owner accepted a milestone and asked for a fixture change in the same message. The agent read the milestone rules and the tool's parser and telemetry source, then amended the plan, all before restarting the clock. Session timestamps bounded the missed span at about 4.5 minutes, so Actual became retrospective with that time added. When a requested change reopens a milestone, restart timing before the first read for it.
 
 **Recurrence 2026-12-28:** I changed the status to `testing-gate` and tried to start proof while the product timer was still running. `startReceipt` in `src/cli/plans-time.ts` rejected the second start. I checked the open segment with `plans time status`, stopped it and started proof at the same recorded second. Changing the milestone status leaves the timer running.
+
+**Recurrence 2026-12-31:** Starting proof while product was still open returned exit 2. Stopping product first preserved its 62 recorded seconds, and proof started at the same recorded second. `src/cli/plans-time.ts` (search: "Timing Receipt already has an open segment.") rejects the second start before writing a segment.
 
 ## Lesson: A running receipt makes a wrong category split look measured
 

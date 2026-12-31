@@ -732,6 +732,7 @@ describe("skill hardening contracts: goat-review (1/3)", () => {
           "Convention from a three-file sample",
           "Regression without a baseline read",
           "A finding that contradicts a passing test",
+          "A passing test that never builds the suspected state",
           "A guard rewrite needs both builds run, not both sources read",
           "An addressed marker is not evidence the fix landed",
           "Mirror bug on a widened or narrowed guard",

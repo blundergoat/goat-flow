@@ -337,6 +337,18 @@ console.log(JSON.stringify({
     });
   }
 
+  it("hides a child repository folder name that could be a credential", () => {
+    withTempController([TEST_API_TOKEN], (root, children) => {
+      installPostTurnHook(root);
+      writeFile(children[TEST_API_TOKEN], "src/key.txt", `${TEST_API_TOKEN}\n`);
+      const { status, stdout, stderr } = launchRegisteredStop(root, "claude");
+      assert.equal(status, 2);
+      assert.ok(!(stdout + stderr).includes(TEST_API_TOKEN));
+      for (const message of [JSON.parse(stdout).systemMessage, stderr])
+        assert.match(message, /\[redacted path\]\/src\/key\.txt/u);
+    });
+  });
+
   it("prefixes a child finding and keeps aggregate coverage complete", () => {
     withTempController(
       ["gruff-go", "gruff-php"],

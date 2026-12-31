@@ -242,9 +242,9 @@ function consumeSegmentQuotedCharacter(scan, char) {
     }
     if (isSegmentEscape(scan, char)) {
         const next = scan.input.charAt(scan.index + 1);
-        // Retain cmd syntax escapes for later passes; spaces and tabs lose the caret too.
+        // Retain cmd syntax escapes for later passes. A caret before a space or tab, or at the end of the text, is dropped as cmd does.
         // Keep line breaks unchanged: inline /c stops there, unlike batch-file continuation.
-        if (scan.escape !== "^" || '&|<>()^"\r\n'.includes(next))
+        if (scan.escape !== "^" || (next !== "" && '&|<>()^"\r\n'.includes(next)))
             scan.current += char;
         scan.escaped = true;
         return true;

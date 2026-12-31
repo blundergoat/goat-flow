@@ -1100,7 +1100,7 @@ export function policyArgvAfter(command: string, count: number): string | null {
     if (rest === "") return argv.join(" ");
     const end = firstPolicyShellWordEnd(rest);
     const raw = end < 0 ? rest : rest.slice(0, end);
-    if (index <= count && hasPolicyShellWordExpansion(raw)) return null;
+    if (index <= count && canAddPolicyShellWords(raw)) return null;
     const words = index < count ? [] : splitPolicyShellWords(raw);
     if (words.length > 1) argv.push(raw);
     else if (words.length === 1)
@@ -1130,6 +1130,18 @@ export function hasPolicyShellWordExpansion(input: string): boolean {
     consumeBoundaryQuote(state, char, isPolicyAnsiQuoteStart(input, index));
   }
   return false;
+}
+
+/**
+ * Whether an expansion in one raw word can become several words and so move the command a wrapper starts.
+ * A double-quoted value stays one word. A list such as `"$@"` or `"${args[@]}"` does not, so a word with `@` counts as a list.
+ */
+function canAddPolicyShellWords(raw: string): boolean {
+  const quotedOnly = /^(?:[^ \t\r\n\v\f$\x60"'\\]|"[^"\x60\\]*"|'[^']*')*$/u;
+  return (
+    hasPolicyShellWordExpansion(raw) &&
+    (raw.includes("@") || !quotedOnly.test(raw))
+  );
 }
 
 /** In-progress decoded shell word and its active quote or escape state. */

@@ -45,6 +45,7 @@ import {
   reviewScopeLabels,
 } from "./review-validate-authority.js";
 import {
+  DISCLOSURE_ONLY_FLAGS,
   validateDegradationFlags,
   validateDegradationEvidence,
   readIntegrityConclusion,
@@ -1007,10 +1008,7 @@ function validateCompactEligibility(
     integrity.conclusion !== "confident" ||
     integrity.refutationsLogged > 0 ||
     hasRefuterWork ||
-    [...integrity.flags].some(
-      (flag) =>
-        !["none", "intent-unstated", "base-fetch-skipped"].includes(flag),
-    )
+    [...integrity.flags].some((flag) => !DISCLOSURE_ONLY_FLAGS.has(flag))
   )
     addViolation(
       violations,

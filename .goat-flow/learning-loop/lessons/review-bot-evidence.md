@@ -1,6 +1,6 @@
 ---
 category: review-bot-evidence
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Weighing an automated reviewer's output - sandbox reruns that reach different conclusions, position-independent ordering findings, an "addressed" marker that proves nothing, and a bot finding that contradicts a passing test. Human and multi-agent critique is [review-feedback.md](review-feedback.md).
@@ -57,12 +57,16 @@ All three were wrong. Locally: `npm run typecheck` exits 0, `npm test` passes 83
 ## Lesson: A bot finding that contradicts a passing test is a design question, not a bug
 
 **Status:** active | **Created:** 2026-08-10 | **Evidence:** ACTUAL_MEASURED
+**Severity:** INTEGRATION
+**Incident count:** 2 | **Latest occurrence:** 2026-12-31
 
 **Prevention:** Before acting on any review finding, grep the test suite and self-test for the behaviour it wants changed. Run the full suite after each guard edit rather than at the end - the 22-failure spike localised both mistakes immediately. Prefer narrowing a fix to the unsafe input (`/dev`, `/proc`, `-`) over removing a whole capability; the codebase usually already owns that predicate. Evidence anchors: `src/hooks/deny-dangerous/patterns-shell.mts` (search: `isShellName`), `workflow/hooks/deny-dangerous/corpus.json` (search: `stdin rcfile before bash script`).
 
 **What happened:** Among 41 automated review comments triaged on PR #58, two Codex findings were mechanically correct about the code yet wrong to act on. Codex reported that the managed hook launcher walks past a nested Git root and adopts an enclosing project's install. The code confirmed it. Applying the suggested reorder (explicit host root before the ancestor walk, walk bounded at the Git root) turned 2 test failures into 22, because `test/unit/hook-registrar.test.ts` (search: `selects Git first, then the nearest complete managed ancestor`) creates a plain `git init` directory inside a managed root and asserts the launcher still resolves the outer install. The reported hazard and the asserted behaviour are the same behaviour. Separately, blanket-rejecting `--rcfile` in the shell exemption to close a real `bash --rcfile /dev/stdin -i script.sh` bypass also broke `printf payload | bash --rcfile scripts/bashrc scripts/import-data.sh`, a legitimate checked-in startup file the self-test already covered.
 
 **What this means:** Verifying the mechanism is only half the triage. A finding can describe real code accurately and still be a proposal to change intended behaviour. The deciding evidence is whether a test, ADR, or self-test case already asserts the current behaviour on purpose - if one does, the finding is a design question for the owner, not a defect to fix in a review-response pass. When a guard's parser skips an option to reach a safe operand, the fix is to validate that option's operand with the checker already in the file (`script_file_word_is_safe`), not to reject the option and lose its valid uses.
+
+**Recurrence 2026-12-31:** A PR summary called a CodeRabbit finding real because a test row expected the verdict the bot disputed. The row was deliberate. In `test/unit/review-validate-integrity.test.ts` (search: `only a whole file was left unopened for context`), `files-not-opened` means full files stayed closed for context, while unread changes also need `chunked-partial`, which already caps the verdict at PARTIAL. The accepted plan asked for exactly that result. The mistake was caught before any edit. Read the commit that added a disputed test row before telling the owner the row is wrong.
 
 ## Lesson: For a guard rewrite, run the base build - reading the base diff cannot tell a message change from a verdict change
 

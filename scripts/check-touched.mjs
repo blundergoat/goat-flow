@@ -163,7 +163,7 @@ function isRegularFile(root, path) {
 
 /** Match the repository's format:check globs, not every Prettier-supported file. */
 function isFormattedPath(path) {
-  return /^(?:src\/.*\.(?:ts|mts|js|html)|test\/.*\.ts|scripts\/.*\.mjs)$/u.test(
+  return /^(?:src\/.*\.(?:ts|mts|js|html)|test\/.*\.ts|(?:scripts|evals)\/.*\.mjs)$/u.test(
     path,
   );
 }
@@ -205,7 +205,9 @@ export function selectChecks(root, changes) {
     paths,
     prettier: files.filter(isFormattedPath),
     eslint: files.filter((path) =>
-      /^src\/(?:cli|dashboard|hooks)\/.*\.(?:ts|mts)$/u.test(path),
+      /^(?:src\/(?:cli|dashboard|hooks)\/.*\.(?:ts|mts)|evals\/.*\.mjs)$/u.test(
+        path,
+      ),
     ),
     typecheck: hasSourceChanges || paths.some((path) => TYPE_INPUTS.has(path)),
     gruff: hasSourceChanges,

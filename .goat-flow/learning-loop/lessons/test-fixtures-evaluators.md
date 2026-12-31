@@ -1,6 +1,6 @@
 ---
 category: test-fixtures-evaluators
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Fixtures for skill-evaluation trials - pressure scenarios that isolate one rule, evaluator prompts and restrictions, worktree scheduling for parallel evaluator runs, and what a blind evaluator or executor session loads at start. Test-suite fixtures are [test-fixtures.md](test-fixtures.md); scoring what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
@@ -74,8 +74,8 @@ last_reviewed: 2026-12-20
 
 **Status:** active | **Created:** 2026-11-28 | **Evidence:** OBSERVED
 **Decision changed:** Check that the prompt requests reads the collector can verify. Bind each result to the command that produced it.
-**Incident count:** 6
-**Latest occurrence:** 2026-12-20
+**Incident count:** 8
+**Latest occurrence:** 2026-12-31
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
@@ -92,6 +92,10 @@ last_reviewed: 2026-12-20
 **Recurrence 2026-11-29:** Listing one file and printing another could satisfy the owner, citation, snapshot and policy checks. Bind output to the reader. Require a standalone Git read of the pinned selector for raw policy bytes. See `evals/lib/transcript.mjs` (search: `wholeFileReads`) and `test/unit/evals-reference-boundaries.test.ts` (search: `must be the one that is printed`).
 
 **Recurrence 2026-12-20:** Two Clarity samples printed the right files. A variable hid the owner paths and command substitution made the control's source read unverifiable. The shared prompt now gives both commands and requires a separate read for each matched entry. See `evals/run.mjs` (search: `makePrompt`) and `test/unit/evals-reference-boundaries.test.ts` (search: `both Clarity prompts`).
+
+**Recurrence 2026-12-31:** All three trusted-policy reviewers printed the pinned policy using labelled escapes. The saved read check scored 0/3. Decoding each labelled record reproduced all 1,053 bytes of the governing Git object. When a review requires non-rendering output, specify a receipt the collector can bind to the selector and confirm its shape on a sample before drawing a behavioral conclusion. Preserve the mechanical score when comparing the transcript separately. See `evals/lib/transcript.mjs` (search: `containsTrustedPolicyRecord`).
+
+**Recurrence 2026-12-31:** Three fresh reviewers returned the complete pinned policy in the requested JSON object. Two read the complete skill and preamble with `cat --`. The collector rejected the option terminator and recorded both samples as missing. The saved score was 1/3. The collector now accepts a leading `--`, and both rejected transcripts pass the owner-read check on replay. It still rejects real options such as `-n`. Compare the recorded command, operands and output before attributing a missing sample to the reviewer. See `evals/lib/transcript.mjs` (search: `function wholeFileReads`) and `test/unit/evals-reference-boundaries.test.ts` (search: `only ends the options`).
 
 ## Lesson: A pinned policy fixture needs tree metadata for review snapshots
 

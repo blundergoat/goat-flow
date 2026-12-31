@@ -145,9 +145,16 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
       );
       assert.match(
         output,
-        /interactive.*plain-language summary.*verdict.*conditions/iu,
+        /interactive.*plain-language summary.*verdict, coverage, checks and conditions/iu,
         skillPath,
       );
+      // The chat line is prose; the report keeps its decision on a line the validator reads.
+      assert.match(
+        output,
+        /“YES · 5\/5 reviewed · Checks skipped because approval was declined\.”/u,
+        skillPath,
+      );
+      assert.match(output, /^Decision: \*\*YES\*\* \| /mu, skillPath);
       assert.match(
         output,
         /every finding.*risk.*scope.*literal check results.*skipped checks.*limitations/iu,
@@ -227,6 +234,30 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
       presetCatalog,
       /zero MUST findings[^\n]+defend what was checked[^\n]+Review Integrity/u,
     );
+    assert.match(
+      presetCatalog,
+      /Start the chat summary with the verdict, how much was reviewed, and which checks ran or why they were skipped/u,
+    );
+  });
+
+  it("names every skip reason that keeps confidence and caps an incomplete review", () => {
+    const paths = [
+      ...canonicalSkillPaths("goat-review"),
+      ...canonicalSkillReferencePaths("goat-review", "references/examples.md"),
+    ];
+    // An agent may read either file first, so both must offer the same three reasons.
+    assertForEachTarget(paths, (guidePath) => {
+      const guide = readProjectFile(guidePath);
+      assert.match(
+        guide,
+        /not-needed:.*ran-elsewhere:.*not-approved:.*gates-not-run/u,
+        guidePath,
+      );
+    });
+    assertForEachTarget(canonicalSkillPaths("goat-review"), (skillPath) => {
+      const constraints = readMarkdownSection(skillPath, "Constraints");
+      assert.match(constraints, /`partial` never exceeds PARTIAL/u, skillPath);
+    });
   });
 
   it("emits only resolved goat-review integrity fields", () => {
@@ -363,7 +394,7 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
       assert.match(integrity, /exactly one entry per emitted flag/u, skillPath);
       assert.match(
         integrity,
-        /`goat-review-gates\/v1` record; `gates: \[\]` when none run, never `\{\}`/u,
+        /`goat-review-gates\/v1` record; `gates: \[\]` when no command was approved, never `\{\}`; an approved command that did not run stays listed/u,
         skillPath,
       );
 
@@ -405,6 +436,21 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
       assert.match(
         readMarkdownSection(skillPath, "Shared Conventions"),
         /Read `\.goat-flow\/skill-docs\/skill-preamble\.md`/u,
+        skillPath,
+      );
+    });
+  });
+
+  it("answers bot comments only on request and never calls a second local pass independent", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-review"), (skillPath) => {
+      assert.match(
+        readMarkdownSection(skillPath, "Boundary Commands"),
+        /Answer PR bot comments only when the author asks[^\n]+Reconciling them never permits posting/u,
+        skillPath,
+      );
+      assert.match(
+        readMarkdownSection(skillPath, "Constraints"),
+        /MUST NOT call Pass 2 independent verification/u,
         skillPath,
       );
     });
@@ -534,6 +580,11 @@ describe("skill hardening contracts: goat-review (2/3)", () => {
       assert.match(diffReview, /confirmed with caveat/u, skillPath);
       assert.match(diffReview, /matches prior behaviour/u, skillPath);
       assert.match(diffReview, /sloppy but not exploitable/u, skillPath);
+      assert.match(
+        diffReview,
+        /Give one label\. Never hedge[^\n]+the author cannot tell whether to act/u,
+        skillPath,
+      );
       assert.match(
         integrity,
         /Verdicts:[^\n]+confirmed\/adjusted\/refuted\/unresolved/u,

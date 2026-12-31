@@ -1713,8 +1713,9 @@ if [[ -f tsconfig.json ]]; then
 
     # Without npx or a project configuration, record ESLint as skipped.
     if command -v npx >/dev/null 2>&1 && [[ -f eslint.config.mjs ]]; then
-        lint_targets=(src/cli src/dashboard src/hooks)
-        lint_output=$(npx eslint "${lint_targets[@]}" 2>&1) && lint_exit=0 || lint_exit=$?
+        lint_targets=(src/cli src/dashboard src/hooks evals)
+        # Colour codes would hide the diagnostic rows counted below.
+        lint_output=$(npx eslint --no-color "${lint_targets[@]}" 2>&1) && lint_exit=0 || lint_exit=$?
         # Count only diagnostic rows, not ESLint's summary/fixability footer.
         lint_errors=$(echo "$lint_output" | grep -Ec '^[[:space:]]*[0-9]+:[0-9]+[[:space:]]+error[[:space:]]' || true)
         lint_warnings=$(echo "$lint_output" | grep -Ec '^[[:space:]]*[0-9]+:[0-9]+[[:space:]]+warning[[:space:]]' || true)

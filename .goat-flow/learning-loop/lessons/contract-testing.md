@@ -1,6 +1,6 @@
 ---
 category: contract-testing
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-31
 ---
 
 **Scope:** Tests that pin a contract rather than behaviour - exact wording, path semantics, word budgets, and user-visible serialization. Changing text that a test already pins, and searching for the pin first, is [contract-pinned-wording.md](contract-pinned-wording.md). When the thing under test is a hook, dashboard surface, or fixture, use the bucket that owns it.
@@ -17,9 +17,9 @@ Related evidence moved intact to [instruction-word-budgets.md](instruction-word-
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Incident count:** 23
+**Incident count:** 24
 
-**Latest occurrence:** 2026-12-24
+**Latest occurrence:** 2026-12-31
 
 **Prevention:** Search indexes, contracts, and tracked semantic-anchor references before changing headings or compacting prose; run focused contracts and `stats --check`; repair anchors together. Before moving entries, search the source bucket path as well as each heading; citations can target text inside an entry. Never head-cap or single-line that sweep: the pinned citation listed thirteenth, or split across a line break, is the one that breaks.
 
@@ -74,6 +74,7 @@ Preserve applicability when consolidating procedures; test relocated fields thro
 - **Recurrence 2026-12-12:** Rewording final validation in `docs/skills.md` broke `test/contract/skill-hardening-shared-1.test.ts` (search: `keeps public skill workflows aligned`). Search for the guide's path across all contracts. The review tests alone missed the shared check.
 - **Recurrence 2026-12-12:** The short dispatcher path in `docs/skills.md` only resolved inside an agent's skills directory. Link to the source from the guide and check the installed paths separately. `scripts/check-path-integrity.sh` (search: `Resolve relative to doc dir, then repo root`) checks both locations for a literal path.
 - **Recurrence 2026-12-24:** Trimming `workflow/skills/goat-critique/SKILL.md` dropped a pinned sentence that a search for `A/B/C/D` had reported as unpinned, because the test's regex writes it as `A\/B\/C\/D`. Search for a slash-free part of the phrase before cutting. The same change's first failing run also counted a test that had stopped on a missing import: read each failure message before accepting it as the expected failure. `test/contract/skill-hardening-skills-2.test.ts` (search: `keeps goat-critique host-owned so human gates cannot auto-convert`).
+- **Recurrence 2026-12-31:** Trimming `workflow/skills/goat-review/SKILL.md` broke seven pinned rules. The five planned contract files caught six. The seventh sat in a shared file outside that list, and a search for its heading missed it because the test's regex escapes the slash. Run every file in `test/contract` after each trim, not a chosen list. `test/contract/skill-hardening-shared-2.test.ts` (search: `keeps direction audits advisory, grounded, and separate from defect verdicts`).
 - **Recurrence 2026-12-12:** The focused playbook tests missed two edits that broke four lesson citations. `stats --check` caught both a rewording in `.goat-flow/skill-docs/playbooks/naming-and-placement.md` (search: `Reconcile work using one unit per equation`) and a capitalisation change in `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` (search: `report only current-run counts`). Check quoted phrases with their original case before editing.
 
 **Root cause:** Edited prose carried both durable anchors and conditions that token checks did not fully protect.

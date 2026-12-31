@@ -15,6 +15,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -473,35 +474,38 @@ describe("gruff-code-quality hook (gruff.hook.v1 contract)", () => {
     );
   });
 
-  it("uses explicit lines for a shell-wrapped move even when the provider names the old path", () => {
-    const root = makeEditedGruffContractProject(
-      FINDING_GRUFF_CONTRACT_ENVELOPE,
-    );
-    initGit(root);
-    const patch = movePatch("old.ts", "src/sample.ts", "@@\n-old\n+c");
-    const run = runMigratedHook(
-      root,
-      {
-        tool_name: "Bash",
-        tool_input: {
-          command: `apply_patch <<'PATCH'\n${patch}\nPATCH`,
-          file_path: join(root, "old.ts"),
-          changed_ranges: [{ line: 3 }],
+  // macOS opens its temporary folder through a link, so a provider can spell the old path either way.
+  for (const folder of [".", "alias"])
+    it(`uses explicit lines for a shell-wrapped move even when the provider names the old path through ${folder}`, () => {
+      const root = makeEditedGruffContractProject(
+        FINDING_GRUFF_CONTRACT_ENVELOPE,
+      );
+      initGit(root);
+      symlinkSync(root, join(root, "alias"), "junction");
+      const patch = movePatch("old.ts", "src/sample.ts", "@@\n-old\n+c");
+      const run = runMigratedHook(
+        root,
+        {
+          tool_name: "Bash",
+          tool_input: {
+            command: `apply_patch <<'PATCH'\n${patch}\nPATCH`,
+            file_path: join(root, folder, "old.ts"),
+            changed_ranges: [{ line: 3 }],
+          },
         },
-      },
-      "/usr/bin:/bin",
-    );
-    const reply = readMigratedGruffResult(run);
-    assert.match(String(run.stderr), /src\/sample\.ts edit-ranges=3-3\b/u);
-    assert.deepEqual(reply.coverage, {
-      status: "complete",
-      attemptedUnits: 1,
-      completedUnits: 1,
-      skippedUnits: 0,
+        "/usr/bin:/bin",
+      );
+      const reply = readMigratedGruffResult(run);
+      assert.match(String(run.stderr), /src\/sample\.ts edit-ranges=3-3\b/u);
+      assert.deepEqual(reply.coverage, {
+        status: "complete",
+        attemptedUnits: 1,
+        completedUnits: 1,
+        skippedUnits: 0,
+      });
+      assert.match(JSON.stringify(reply.findings), /src\/sample\.ts:3/u);
+      assert.doesNotMatch(JSON.stringify(reply.findings), /whole.file/u);
     });
-    assert.match(JSON.stringify(reply.findings), /src\/sample\.ts:3/u);
-    assert.doesNotMatch(JSON.stringify(reply.findings), /whole.file/u);
-  });
 
   // Writes a nested install and runs separate analyzers. Only the destination reports the line-three finding.
   it("checks a moved file under its new owner and respects ignored and disabled destinations", () => {

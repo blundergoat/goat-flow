@@ -23,6 +23,7 @@ import type { ReviewAuthoritySnapshot } from "../../src/cli/review-validate-auth
 import {
   createReviewedProject,
   validReview,
+  violationMessages,
   withIntegrityFields,
   cleanReview,
   fullCleanReview,
@@ -30,6 +31,7 @@ import {
   report,
   assertReviewResult,
   fixtureGate,
+  withNoSelectedGates,
 } from "../unit/review-validate.helpers.js";
 
 describe("review integrity through the CLI and recorded gates", () => {
@@ -237,7 +239,99 @@ describe("review integrity through the CLI and recorded gates", () => {
     }).replace("Decision: **YES**", "Decision: **YES WITH CONDITIONS**");
     assertReviewResult(root, infrastructure, "pass");
   });
+
+  it("drops the gates-not-run limit only for an empty list with a recognised reason", (test) => {
+    const root = createReviewedProject(test);
+    const full = fullCleanReview(cleanReview(root));
+    // Each recognised reason describes a choice about checks, so it cannot carry the flag as well.
+    for (const reason of [
+      "not-needed: the change only edits prose",
+      "ran-elsewhere: the author ran the suite in CI",
+      "not-approved: approval was declined",
+    ]) {
+      const explained = withNoSelectedGates(full, `skipped (${reason})`);
+      assertReviewResult(root, explained, "pass");
+      assertReviewResult(root, withGatesNotRun(explained), "gate-state");
+    }
+    // Anything else means the evidence is missing, so hiding the limit fails and disclosing it passes.
+    for (const summary of [
+      "skipped (nested repository prevents the workspace fingerprint)",
+      "skipped (nested-repository: the workspace has no fingerprint)",
+      "skipped (not-needed)",
+      "skipped (not-needed:)",
+      "skipped (not-needed: )",
+      "skipped (was not-needed: prose only)",
+      "unavailable",
+    ]) {
+      const unexplained = withNoSelectedGates(full, summary);
+      assertReviewResult(root, unexplained, "gate-state");
+      // A reviewer with an honest reason in their own words needs the accepted wording, not only a refusal.
+      assert.match(
+        violationMessages(unexplained, root),
+        /gates-not-run must agree.*not-needed:.*ran-elsewhere:.*not-approved:/u,
+      );
+      assertReviewResult(root, withGatesNotRun(unexplained), "pass");
+    }
+    assertReviewResult(root, withNoSelectedGates(full, "run"), "gate-state");
+  });
+
+  // Runs one harmless failing command to get a real record, then marks it not run, alone or beside a passing one.
+  it("keeps the gates-not-run limit when a selected command did not run", (test) => {
+    const root = createReviewedProject(test);
+    const full = fullCleanReview(cleanReview(root));
+    const snapshot: ReviewAuthoritySnapshot = JSON.parse(
+      full.match(/^- Authority snapshot: (.*)$/mu)![1]!,
+    );
+    const gates = JSON.parse(full.match(/^- Gate authority: (.*)$/mu)![1]!);
+    const executed = gates.gates[0];
+    const executedInstruction = gates.hostInstructions[0];
+    const unrun = fixtureGate(root, snapshot, 1);
+    const instruction = {
+      reference: unrun.origin.reference,
+      sha256: unrun.origin.sha256,
+    };
+    const measured = unrun.attempts;
+    const staleAttempt = { ...measured[0]!, reviewBefore: null };
+    unrun.outcome = "skipped";
+    // The reason in the summary must not excuse a command that the reviewer had already selected.
+    for (const [selected, attempts, reason, summary, passes] of [
+      [[unrun], [], "The command was not started.", "skipped", 0],
+      [[executed, unrun], [], "The command was not started.", "unavailable", 1],
+      [[unrun], [staleAttempt], "selected-state-mismatch", "skipped", 0],
+    ] as const) {
+      unrun.attempts = [...attempts] as typeof measured;
+      unrun.reason = reason;
+      const instructions =
+        selected.length > 1
+          ? [executedInstruction, instruction]
+          : [instruction];
+      const report = withIntegrityFields(full, {
+        "Gate authority": canonicalReviewJson({
+          ...gates,
+          hostInstructions: instructions,
+          gates: selected,
+        }),
+        Gates:
+          summary === "skipped"
+            ? "skipped (not-approved: approval was declined)"
+            : summary,
+        "Gate evidence": `pass=${passes}, changed-code=0, pre-existing=0, infrastructure=0, unresolved=0`,
+      });
+      assertReviewResult(root, report, "gate-state");
+      assertReviewResult(root, withGatesNotRun(report), "pass");
+    }
+  });
 });
+
+/** Disclose the missing execution and lower a clean control's confidence and verdict to match. */
+function withGatesNotRun(text: string): string {
+  return withIntegrityFields(text, {
+    "Degradation flags": "gates-not-run",
+    "Degradation evidence":
+      '{"gates-not-run":"No command result is available."}',
+    Conclusion: "coverage-degraded",
+  }).replace("Decision: **YES**", "Decision: **YES WITH CONDITIONS**");
+}
 
 /** Capture a complete no-execution report before introducing contradictory gate totals in a disposable project. */
 function validSkippedReport(root: string): string {

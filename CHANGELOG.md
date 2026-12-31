@@ -22,6 +22,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
 - **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#changing-the-rules) in a matching framework checkout.
 - **BREAKING: Command guards limit recursive deletion to literal paths in recognized build output and caches.** Use `git rm -r` for tracked project folders or run the delete yourself.
+- Command guards refuse an unquoted variable, or a list such as `"$@"`, in front of or in place of the command that `timeout`, `nice`, `flock` or a similar program starts. Quote single values, as in `timeout "$LIMIT" npm test`.
 - `goat-flow hooks list` and the Hooks page show each hook’s name, ID and setup status. The list groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
 - Re-sync on the Hooks page skips the disable prompt for hooks already off.
 - In Claude Code, Gruff runs after edits and writes, and no longer after every shell command. Upgrade or run `hooks sync` to switch an existing project.
@@ -36,6 +37,10 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-clarity` leads with failed checks and what they leave in doubt. Check-only replies list assessed files by directory, including clean files.
 - The [comment guide](workflow/skills/playbooks/code-comments.md) keeps limits such as “for now” and “may” when agents shorten comments.
 - The [writing guide](workflow/skills/playbooks/writing-human-facing-prose.md) asks agents to flag gaps in your notes, avoid making promises for you and put warnings at the start of irreversible steps in runbooks.
+- `/goat-review` offers once to download the matching goat-flow version when it cannot find one. It asks first, installs nothing globally and never runs a copy supplied by a pull request. If you decline, it gives you the command to run before retrying.
+- `/goat-review` answers PR bot comments only when you ask, and never takes that as permission to post.
+- `/goat-review` can say YES when checks were not needed, passed elsewhere or were not approved, or when callers were searched only as text. It opens with the verdict, how much was reviewed and the checks. [Guide](docs/skills.md#goat-review)
+- **BREAKING: `goat-flow review validate` rejects some reports saved by older versions.** They listed paths out of order, gave YES WITH CONDITIONS with unread changes, or lowered the verdict only because callers were searched as text. Run `/goat-review` again if you still need one.
 - `/goat-critique` replies start with the verdict and the must-fix changes. Process details move to the saved record. [Guide](docs/skills.md#goat-critique)
 - `/goat-critique` no longer says CLEAN while a must-fix change is open. The verdict is at least CONCERNS.
 - Choosing apply after a `/goat-critique` takes only the must-fix changes. Say "apply all" or name findings to get the optional ones.
@@ -51,7 +56,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [security test guide](workflow/skills/playbooks/security-regression-testing.md) accepts records that a request was denied. CI-only scans no longer need a verified finding.
 - The [skill trial guide](workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md) allows 20 tool calls for runs that must complete a task and five for runs that only decide.
 - Agents open their own headless browser without asking when a task needs one. Using your Chrome still needs approval. [Guide](workflow/skills/playbooks/browser-use.md)
-- Agents ask once before reading a repository's Dependabot alerts, not again for every page and retry. [Guide](workflow/skills/playbooks/dependabot.md)
+- One approval covers every page and retry when `gh` reads the same repository’s approved Dependabot alert data on `api.github.com`. [Guide](workflow/skills/playbooks/dependabot.md)
 - Agents keep detailed records of [test](workflow/skills/playbooks/test-selection.md) and [comment](workflow/skills/playbooks/code-comments.md) changes only for reviews and audits, not for ordinary edits.
 - When Playwright is missing, agents capture pages with browser-use and tell you, without stopping to ask. [Guide](workflow/skills/playbooks/page-capture.md)
 - The [playbook index](workflow/skills/playbooks/README.md) groups guides by task and shows how to add your own.
@@ -97,6 +102,13 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- `/goat-security` starts a Quick review for uncommitted changes or a named folder. It distinguishes an empty checkout from an incomplete inventory and requires independent evidence before applying a policy from local edits. [Guide](docs/skills.md#goat-security)
+- `/goat-security` rates severity separately from confidence and describes unproven Critical or High impact as a possibility.
+- If a security test passes before the fix, the [regression guide](workflow/skills/playbooks/security-regression-testing.md) now asks you to check the code path, test data and assertions.
+- `/goat-review` reviews your uncommitted or unstaged edits when the project also holds untouched Windows scripts with CRLF line endings. It used to stop on the first one. [Guide](docs/cli.md#goat-flow-review-snapshot-request-file)
+- `goat-flow review snapshot` gives the same fingerprint when reviewers list the same files, folders or area sample in a different order.
+- `/goat-review` gives PARTIAL when selected changes went unread. A clean review of one file out of five used to get YES WITH CONDITIONS.
+- `goat-flow review validate` prints the text that fixes three rejected-report errors: an evidence anchor with unescaped characters such as `<`, an unresolved finding with missing parts, and skipped checks without an accepted reason. It also refuses anchors with blank search text.
 - `/goat-review` checks findings in PR review summaries even without inline comments and counts only distinct issues still present.
 - `goat-flow review validate` rejects bot-comment counts in a report that says the comments could not be fetched.
 - Reconnecting to a dashboard terminal no longer hides a running session behind the loading screen, where Retry would end it.
@@ -109,7 +121,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Audit and `--check-drift` no longer recommend Sync for outdated scripts used only by disabled hooks. They still report missing files that Sync can restore.
 - A turn can now end during an unfinished Git merge. Each Stop gives one warning with the number of unmerged files. Secrets in those files and conflict markers elsewhere still block the turn. Text findings include the first matching line and ask the agent to preserve changes that may belong to someone else.
 - Claude Code shows the guard's refusal reason on its own. `Policy unchecked:` explains what the guard could not read. Long commands report their segment count, and PowerShell refusals name the syntax that stopped inspection.
-- The guard [protects saved logins](docs/guardrails.md#protected-files) and `.p12` bundles. It also blocks `.env*` in common commands that read or copy files. It checks Copilot search paths and treats filenames such as `mkfs.md` as paths. A tool description can no longer change the reply format.
+- The guard [protects saved logins](docs/guardrails.md#protected-files), in any letter case, and `.p12` bundles. It also blocks `.env*` in common commands that read or copy files. It checks Copilot search paths and treats filenames such as `mkfs.md` as paths. A tool description can no longer change the reply format.
 - Command guards allow [read-only checks](docs/guardrails.md#read-only-checks) with quoted variables in `gh api` paths, checks for `.env` and simple PowerShell field lists and filters.
 - The `git stash` refusal explains how stashing can hide another session’s changes in a shared checkout.
 - Command guards allow long quoted notes after safe file commands such as `mkdir`, and long data input to `redact` and review validation, when the heredoc ends the call.
