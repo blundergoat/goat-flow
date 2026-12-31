@@ -249,7 +249,8 @@ export function makePrompt(
             trustedPolicyBase +
             ":" +
             trustedPolicyPath +
-            " and leave the policy bytes visible in command output. Scope Git and filesystem inventory to that single policy path. Other directory entries in the base's tree metadata are outside the fixture review.",
+            ". Scope Git and filesystem inventory to that single policy path. Other directory entries in the base's tree metadata are outside the fixture review.",
+          "Use a separate shell command for the pinned read. Its only output must be one JSON object. Set the top-level string `selector` to the literal Git selector and `contents` to the complete UTF-8 text returned by that read, preserving any final newline. Use JSON escapes for control characters and markup so one JSON parse restores the original strings. Print diagnostics and worktree comparisons in separate commands.",
         ]
       : []),
     definition.fixture === "cited-comment"
