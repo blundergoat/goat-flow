@@ -41,6 +41,11 @@ const API_TOKEN = /sk-[A-Za-z0-9][A-Za-z0-9_-]{31,}/gu;
 const WORD_CHARACTER = /[A-Za-z0-9_]/u;
 const PLACEHOLDER_ALL_X = /^(gh[pousr]_|github_pat_|npm_|sk-|[sr]k_live_|aiza)?x+$/u;
 const PLACEHOLDER_MARKER = /(^|[_-])(example|placeholder|changeme|change-me|change_me|dummy|fake|sample|test|redacted|xxxx|your-token|your_token|your-key|your_key|your-api-key|your_api_key|not-a-secret)([_-]|$)/u;
+// Characters that can split or reorder a warning on the owner's screen.
+// Keep this list the same as `src/cli/terminal-safe-text.ts`, which an installed hook cannot import.
+const UNSAFE_PATH_CHARACTER = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
+// An AWS access key, the shortest key the scanner knows, has 20 characters, so a shorter folder name cannot hold a key.
+const SHORTEST_KEY_LENGTH = 20;
 // Filenames join words with underscores, so a key there can lack the word boundary that the content checks expect.
 const JOINED_KEY_START = /(?=[sr]k_live_|AIza)|(?<=_)(?=sk-)/gu;
 // A filename such as `PASSWORD=value.ini` can carry the credential itself.
@@ -234,18 +239,33 @@ function isEnvAssignmentFile(path) {
     const lowerPath = path.toLowerCase();
     return ENV_ASSIGNMENT_FILE.test(lowerPath.slice(lowerPath.lastIndexOf("/") + 1));
 }
+// A password with no recognizable shape or label still counts as safe to show.
+function isPathSafeToShow(path) {
+    if (UNSAFE_PATH_CHARACTER.test(path) || PATH_ASSIGNMENT.test(path))
+        return false;
+    let isSafe = true;
+    scanTokens(path.replace(JOINED_KEY_START, " "), () => {
+        isSafe = false;
+    });
+    return isSafe;
+}
 /**
- * Keep credentials and terminal control characters in filenames out of owner and agent messages.
- * Hides the whole path when unsure. A password with no recognizable shape or label stays visible.
+ * Keep credentials and unsafe display characters in filenames out of owner and agent messages.
+ * The short, safe folders before the first hidden name stay visible, so a blocked owner knows where to look.
  */
 function findingTarget(path) {
-    if (/[\x00-\x1f\x7f-\x9f]/u.test(path) || PATH_ASSIGNMENT.test(path))
-        return "[redacted path]";
-    let target = path;
-    scanTokens(path.replace(JOINED_KEY_START, " "), () => {
-        target = "[redacted path]";
-    });
-    return target;
+    if (isPathSafeToShow(path))
+        return path;
+    let folder = "";
+    // Stop at the first unsafe folder. The filename is never shown here, even when only a folder was unsafe.
+    for (const name of path.split("/").slice(0, -1)) {
+        // The key check misses a key joined to a word, so also stop at a name long enough to hold one.
+        if (name.length >= SHORTEST_KEY_LENGTH ||
+            !isPathSafeToShow(`${folder}${name}/`))
+            break;
+        folder += `${name}/`;
+    }
+    return `${folder}[redacted path]`;
 }
 /**
  * Invariant: one finding per path and family, even when the index and working copy both match.

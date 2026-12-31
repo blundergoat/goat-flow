@@ -7,7 +7,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Added
 
 - The end-of-turn check now blocks Stripe live secret and restricted keys, Google API keys and passwords in database connection URLs.
-- When the end-of-turn check finds a possible credential, Claude Code and interactive Codex sessions tell you which file to check and to revoke or rotate it. Filenames that appear to contain a credential show as `[redacted path]`.
+- When the end-of-turn check finds a possible credential, Claude Code and interactive Codex sessions tell you which file to check and to revoke or rotate it. A file or folder name that appears to contain a credential, or hidden characters that could scramble the warning, shows as `[redacted path]` after the folders above it.
 - `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
 - The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
 - The [UI/UX design playbook](workflow/skills/playbooks/ui-ux-design.md) guides web UI work.
@@ -72,7 +72,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-qa` pauses a review with a short reply covering the biggest testing gaps, what could break, the most useful check and what ran. Ask for the full evidence when you want it.
 - `/goat-qa` manual test results open with Failed, Incomplete or Passed, and separate what to fix before shipping from what can wait. You can approve test scenarios from the chat reply. [Guide](docs/skills.md#goat-qa)
 - `/goat-qa` screenshots and GIFs keep the window size the check used, so a layout that breaks at one size shows in the evidence. Without a tested size, screenshots use a desktop size of at least 1280×800.
-- `/goat-qa` remembers captures you ask for when approving, such as `S2 with a GIF`. Files sit beside the results in `evidence/r1/`, `evidence/r2/` and so on. [Guide](docs/skills.md#goat-qa)
+- `/goat-qa` remembers captures you ask for when approving, such as `S2 with a GIF`. Files sit beside the results in `evidence/r1/`, `evidence/r2/` and so on. Two sessions testing the same scenarios each take their own round, so their evidence never mixes. [Guide](docs/skills.md#goat-qa)
 - `/goat-qa` numbers the evidence on screenshots of failed scenarios and of passing ones you ask for. A footer gives the result, what was expected and what was seen. Without Python Playwright, the notes go in the report. [Guide](docs/skills.md#goat-qa)
 - The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) can save a still from the same run as the clip, so the test never runs twice for evidence. A passing check saves one only if you ask.
 - `/goat-plan` checks each promised file before handoff. A request to verify an existing file needs no edit.

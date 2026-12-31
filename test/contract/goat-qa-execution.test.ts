@@ -643,6 +643,7 @@ describe("goat-qa browser checks, fix replay and screenshots", () => {
           // A tester opens evidence beside the results it belongs to, so each round keeps its own folder.
           /For approved scenarios outside a named plan, save under `evidence\/r<N>\/screenshots\/` beside the results file/u,
           /Put a GIF in `recordings\/` beside that `screenshots\/` folder/u,
+          /Create a folder only when it will hold a file, except the round folder claimed before testing/u,
           /Link each kept file from the chat reply/u,
           /A results file made for pasting names the attachment instead, with its sanitized page URL and `Shows:` caption/u,
           /If a capture fails, keep the observation, and say which evidence is missing and why/u,
@@ -928,6 +929,8 @@ describe("goat-qa scenario files", () => {
           // An interrupted round leaves only its folder, so a run without captures must skip that round too.
           /Before testing, pick the lowest round whose results file and `evidence\/r<N>\/` folder are both free\. Use it for both, even when no capture is planned\./u,
           /In a named plan, the round names only the results file; captures use the plan folder in Screenshot Evidence rule 1/u,
+          // Two sessions can test one plan at once. Plain mkdir lets only one of them take a round, so their evidence never mixes.
+          /Otherwise claim the round first: create `evidence\/`, then run `mkdir evidence\/r<N>` without `-p`\. If that folder exists, pick again\./u,
           /Write the results file for the round picked in step 2/u,
         ],
         path,

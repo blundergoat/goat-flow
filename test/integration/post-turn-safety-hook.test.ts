@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -23,6 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
+import { UNSAFE_SINGLE_LINE_CHARACTER } from "../../src/cli/terminal-safe-text.js";
 import {
   buildStopPayload,
   BINARY_GLB_HEADER,
@@ -131,27 +133,69 @@ describe("registered Stop credential warning", () => {
   }
 
   // A credential can sit beside an underscore or an assignment in a filename, where the content rules expect a word boundary or a config line.
-  for (const [name, path, hidden] of [
-    ["a token", `src/${TEST_AWS_ACCESS_KEY}.mjs`, TEST_AWS_ACCESS_KEY],
+  // The folders before it stay visible, because a blocked owner still has to find the file.
+  for (const [name, path, hidden, shownTarget] of [
+    [
+      "a token",
+      `src/${TEST_AWS_ACCESS_KEY}.mjs`,
+      TEST_AWS_ACCESS_KEY,
+      "src/[redacted path]",
+    ],
+    [
+      "a token in a folder name",
+      `backups/old/${TEST_AWS_ACCESS_KEY}/till.mjs`,
+      TEST_AWS_ACCESS_KEY,
+      "backups/old/[redacted path]",
+    ],
+    // The key check misses a key joined to a word, so a folder name long enough to hold one stays hidden too.
+    [
+      "a key joined to a word in a folder above an unsafe filename",
+      `backups/old${TEST_API_TOKEN}/PASSWORD=${TEST_INI_PASSWORD}.ini`,
+      TEST_API_TOKEN,
+      "backups/[redacted path]",
+    ],
+    [
+      "a token with no folder",
+      `${TEST_AWS_ACCESS_KEY}.mjs`,
+      TEST_AWS_ACCESS_KEY,
+      "[redacted path]",
+    ],
     [
       "an API key after an underscore",
       `backups/prefix_${TEST_API_TOKEN}.mjs`,
       TEST_API_TOKEN,
+      "backups/[redacted path]",
     ],
     [
       "a Stripe key after an underscore",
       `backups/old_${TEST_STRIPE_KEY}.mjs`,
       TEST_STRIPE_KEY,
+      "backups/[redacted path]",
     ],
     [
       "a password assignment",
       `settings/PASSWORD=${TEST_INI_PASSWORD}.ini`,
       TEST_INI_PASSWORD,
+      "settings/[redacted path]",
+    ],
+    // This character makes a terminal draw the rest of the warning right to left.
+    [
+      "a text-direction character",
+      "src/till\u202esjm.exe",
+      "\u202e",
+      "src/[redacted path]",
     ],
     // Windows cannot create a filename that contains a control character.
     ...(process.platform === "win32"
       ? []
-      : [["a bell character", "src/alert\u0007.mjs", "\u0007"] as const]),
+      : [
+          [
+            "a bell character",
+            "src/alert\u0007.mjs",
+            "\u0007",
+            "src/[redacted path]",
+          ] as const,
+        ]),
   ] as const) {
     it(`redacts a path holding ${name} from both sides of a blocking Stop`, () => {
       withTempRepo((root) => {
@@ -164,11 +208,20 @@ describe("registered Stop credential warning", () => {
           const reply = JSON.parse(stdout);
           const shown = `${stdout}${stderr}${reply.systemMessage}${reply.reason}`;
           assert.ok(!shown.includes(hidden));
-          assert.match(stdout, /\[redacted path\]/u);
+          assert.ok(shown.includes(` ${shownTarget}`), shown);
         }
       });
     });
   }
+
+  // Installed hooks cannot import the CLI's list, so this fails when the hook's own copy drifts from it.
+  it("hides the same unsafe characters that the CLI hides", () => {
+    assert.ok(
+      readFileSync("src/hooks/post-turn/scanner.mts", "utf8").includes(
+        `UNSAFE_PATH_CHARACTER =\n  /${UNSAFE_SINGLE_LINE_CHARACTER.source}/u;`,
+      ),
+    );
+  });
 
   it("redacts a token in the path of a file it could not scan", () => {
     withTempRepo((root) => {
@@ -182,7 +235,10 @@ describe("registered Stop credential warning", () => {
       for (const provider of ["claude", "codex"] as const) {
         const { stdout, stderr } = launchRegisteredStop(root, provider);
         assert.ok(!(stdout + stderr).includes(TEST_AWS_ACCESS_KEY));
-        assert.match(stdout + stderr, /oversized .*\[redacted path\]/u);
+        assert.match(
+          stdout + stderr,
+          /oversized .* in logs\/\[redacted path\]/u,
+        );
       }
     });
   });
