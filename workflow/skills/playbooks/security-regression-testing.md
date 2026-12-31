@@ -71,7 +71,7 @@ Missing deployment or retest evidence leaves the deployed fix open. Request sani
 | Result | Meaning |
 |---|---|
 | Fails before the fix, passes after, and the permitted case passes both times | The proof-of-fix is recorded, and the finding can be reported fixed at this level |
-| Passes before the fix | The test does not reach the vulnerable path. Fix the test, and do not report the finding fixed |
+| Passes before the fix | A test can reach the vulnerable path and still miss the defect because of a weak assertion or an unsuitable fixture. Correct the test and rerun it. Do not report the finding fixed |
 | Fails after the fix | The fix is incomplete, or the test encodes the wrong expectation. Return to the finding |
 | The permitted case fails after the fix | The fix over-blocks and needs another change before it ships |
 
@@ -89,7 +89,7 @@ Before reporting a local fix, check the following. For a deployed fix, also veri
 
 | Symptom | Cause and next step |
 |---|---|
-| The test passes on the vulnerable code | It calls a mock or a different code path. Call the real enforcement point |
+| The test passes on the vulnerable code | Check that the test calls the real enforcement point, the fixture triggers the defect and the assertion detects the wrong outcome |
 | Two tenants are expensive to set up | Use the project's existing factories. A request-level test with two seeded tenants is still cheaper than a browser test |
 | The refusal differs between environments | Assert the project's documented refusal and that no data came back, not one exact message |
 | The fix needs a change the user did not ask for | Stop and report it. This playbook never widens a fix |

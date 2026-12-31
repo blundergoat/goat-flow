@@ -54,7 +54,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [security test guide](workflow/skills/playbooks/security-regression-testing.md) accepts records that a request was denied. CI-only scans no longer need a verified finding.
 - The [skill trial guide](workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md) allows 20 tool calls for runs that must complete a task and five for runs that only decide.
 - Agents open their own headless browser without asking when a task needs one. Using your Chrome still needs approval. [Guide](workflow/skills/playbooks/browser-use.md)
-- Agents ask once before reading a repository's Dependabot alerts, not again for every page and retry. [Guide](workflow/skills/playbooks/dependabot.md)
+- One approval covers every page and retry when `gh` reads the same repository’s approved Dependabot alert data on `api.github.com`. [Guide](workflow/skills/playbooks/dependabot.md)
 - Agents keep detailed records of [test](workflow/skills/playbooks/test-selection.md) and [comment](workflow/skills/playbooks/code-comments.md) changes only for reviews and audits, not for ordinary edits.
 - When Playwright is missing, agents capture pages with browser-use and tell you, without stopping to ask. [Guide](workflow/skills/playbooks/page-capture.md)
 - The [playbook index](workflow/skills/playbooks/README.md) groups guides by task and shows how to add your own.
@@ -100,6 +100,9 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- `/goat-security` starts a Quick review for uncommitted changes or a named folder. It distinguishes an empty checkout from an incomplete inventory and requires independent evidence before applying a policy from local edits. [Guide](docs/skills.md#goat-security)
+- `/goat-security` rates severity separately from confidence and describes unproven Critical or High impact as a possibility.
+- If a security test passes before the fix, the [regression guide](workflow/skills/playbooks/security-regression-testing.md) now asks you to check the code path, test data and assertions.
 - `/goat-review` reviews your uncommitted or unstaged edits when the project also holds untouched Windows scripts with CRLF line endings. It used to stop on the first one. [Guide](docs/cli.md#goat-flow-review-snapshot-request-file)
 - `goat-flow review snapshot` gives the same fingerprint when reviewers list the same files, folders or area sample in a different order. Validating an older saved report whose list was not sorted now reports `authority-drift`.
 - `/goat-review` gives PARTIAL when selected changes went unread. A clean review of one file out of five used to get YES WITH CONDITIONS. Validating an older saved report with that verdict now fails.

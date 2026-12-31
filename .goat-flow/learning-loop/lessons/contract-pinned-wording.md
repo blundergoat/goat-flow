@@ -9,12 +9,14 @@ last_reviewed: 2026-12-31
 
 **Status:** active | **Created:** 2026-04-25 | **Evidence:** OBSERVED
 **Severity:** INTEGRATION
-**Incident count:** 41 | **Latest occurrence:** 2026-12-31
+**Incident count:** 42 | **Latest occurrence:** 2026-12-31
 **Merged:** 2026-10-11 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split to recover its headroom.
 
 **Prevention:** Before changing prose, a path, or an adjacent command, search the tests and durable semantic anchors for the exact old text; sibling parity proves agreement, not preservation of downstream contracts. Keep fixtures inside their consuming subtest. When fixture size feeds a derived assertion, recompute it with the production formula after every fixture edit. Update a contract only when product semantics change. Before drafting in a near-cap skill, measure the current word budget and pay for additions from unpinned text; before quoting a budget or score outcome, measure the exact sizes with the function the gate uses and state the margin.
 
 Read Markdown helper signatures before calling them; a setup exception is not evidence that the intended contract is missing.
+
+- **Recurrence 2026-12-31:** Shortening the local Quick intake removed the instruction to cite the index blob for staged changes and the working file for unstaged changes. The Git delta contract failed. Restoring the sentence preserved that distinction and passed the skill word limit. `test/contract/skill-hardening-security-1.test.ts` (search: "covers versioned application and agentic threats plus every Git delta state"). During the folder retry, the policy contract also caught a shortened condition for an unresolved trusted base. Restoring its wording brought the same 112 tests back to green within the word limit. See the same test file (search: "binds goat-security policy exceptions and scanners to trusted authorities").
 
 - **Recurrence 2026-12-31:** The focused guidance tests passed after I shortened the Clarity selector heading, but the full suite failed because `test/unit/quality-report-contract.test.ts` (search: "goat-clarity target forms must stay parseable") extracts the supported targets after `Accept one target form:`. Search the full test tree before trimming headings and keep parsed labels intact.
 

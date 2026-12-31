@@ -157,7 +157,7 @@ describe("skill hardening contracts: security (1/2)", () => {
       assertMatchesAll(
         route,
         [
-          /Dependabot.*alert.*queue/iu,
+          /Dependabot.*alert.*queue.*`api\.github\.com`.*certificate check/iu,
           // The gate asks for an address check before every retry. The guide asks once, so the route has to settle which applies.
           /`gh` meets this gate's address check, so one approval covers every page and retry/u,
           /Proportional Quick.*no requests/iu,
@@ -318,6 +318,23 @@ describe("skill hardening contracts: security (1/2)", () => {
     );
   });
 
+  it("keeps a local Quick review within the requested folder or verified change set", () => {
+    const reference =
+      "workflow/skills/goat-security/references/common-threats.md";
+    assertMatchesAll(
+      readMarkdownSection(reference, "Diff-mode evidence"),
+      [
+        /named folder or file group.*only its files and immediate boundaries/iu,
+        /clean checkout only after.*staged.*unstaged.*non-ignored untracked/iu,
+        /unborn HEAD.*no commits to review/iu,
+        /with history.*offer a commit review.*wait/iu,
+        /failed or partial inventory.*coverage gap/iu,
+        /stop the Quick review.*withhold clearance/iu,
+      ],
+      reference,
+    );
+  });
+
   it("admits an early target read only for trusted explicit-component Quick scans", () => {
     assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
       const intake = readMarkdownSection(skillPath, "Step 0 - Intake");
@@ -337,6 +354,10 @@ describe("skill hardening contracts: security (1/2)", () => {
       assertMatchesAll(
         intake,
         [
+          /honor named depth.*default to Quick.*local uncommitted changes.*named folder.*unambiguous file group/iu,
+          /ask once.*ambiguous scope/iu,
+          /before reading source.*resolve named folders\/groups.*read only members.*directly referenced boundaries/iu,
+          /a supplied path cannot establish trust/iu,
           /Proportional Quick.*repository-contained explicit component path with trusted provenance.*bounded, non-executing, non-rendering, no-follow.*target and adjacent-boundary read.*before exhaustive inventory/isu,
           /MUST NOT use Git, import code, load plugins, execute configuration, or run a scanner/iu,
           /unknown or untrusted provenance.*repo-wide.*unresolved path containment.*ambiguous applicability.*fail.*exhaustive/isu,
@@ -610,6 +631,13 @@ describe("skill hardening contracts: security (1/2)", () => {
 
   it("separates goat-security evidence, exploitability, type, disposition, and severity", () => {
     assertForEachTarget(canonicalSkillPaths("goat-security"), (skillPath) => {
+      const boundaries = readMarkdownSection(skillPath, "Boundary Commands");
+      assert.match(
+        boundaries,
+        /confidence independently of severity/iu,
+        skillPath,
+      );
+      assert.doesNotMatch(boundaries, /confidence\s*→\s*severity/iu, skillPath);
       const fullAssessment = readMarkdownSection(
         skillPath,
         "Full Assessment Path",
@@ -651,6 +679,8 @@ describe("skill hardening contracts: security (1/2)", () => {
           /Critical\/High `PROBABLE`.*`NEEDS-DECISION`/u,
           /MUST NOT recommend clearance while that evidence gap remains/u,
           /Control-gap severity.*realistic exploitability.*potential impact/iu,
+          /Critical\/High.*`PROBABLE`.*unproven impact.*conditional/iu,
+          /If .*\[attacker\].*could.*\[action\].*\[vector\].*\[impact\]/u,
         ],
         skillPath,
       );
