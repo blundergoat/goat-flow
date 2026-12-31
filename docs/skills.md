@@ -424,7 +424,7 @@ Before any Git read, use a trusted absolute Git binary in a clean, allowlisted e
 
 Network approval binds the effective destination; DNS/redirects must stay in approved scope. Bind the approved resolved address to the actual connected peer before application data, repeat on every redirect/retry, and on mismatch stop for re-authorization.
 
-The exception applies only for approved read-only Dependabot requests through `gh` to `api.github.com`. The certificate check in `gh` satisfies the address check. One approval covers every page and retry for the same repository and alert data. Stop and ask again if the repository, host or data changes or a proxy inspects the traffic.
+The agent skips the repeated address check only for approved read-only Dependabot requests through `gh` to `api.github.com`, because the certificate check in `gh` satisfies the address check. One approval covers every page and retry for the same repository and alert data. Stop and ask again if the repository, host or data changes or a proxy inspects the traffic.
 
 Assessment validates every required accepted-risk field, including finding class and compensating controls with verification evidence; an exception may record no compensating control only when the governing policy explicitly permits none, and that permission is itself validated. A missing or unvalidated field retains `OPEN`. Accepted-risk evidence separates owner from a named authorized approver and requires independently trusted approval evidence plus the trusted policy source/ref/OID/anchor. Approval evidence must authenticate the named approver, prove their policy-authorized role at approval time, and bind the exception identifier, clause/decision, exact scope, and expiry; mismatch retains `OPEN`.
 

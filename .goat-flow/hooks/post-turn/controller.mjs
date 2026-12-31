@@ -741,10 +741,13 @@ export async function runControllerProgram(options) {
         scanUnits.push(scanUnit);
     }
     const childResults = [];
+    // Every Stop loads this controller, so load the scanner only here. A broken scanner must still fail as a scan.
+    const { findingTarget } = await import("./scanner.mjs");
     // Preserve declared repository order while giving every root a result or coverage failure.
     for (const scanUnit of scanUnits)
         childResults.push({
-            name: scanUnit.name,
+            // A repository folder name can hold a credential, so show it as carefully as any other path.
+            name: findingTarget(scanUnit.name),
             result: await scanControllerChild(settings, scanUnit),
         });
     const aggregate = aggregateResult(childResults, settings);

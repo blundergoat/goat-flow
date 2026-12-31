@@ -65,6 +65,7 @@ describe("payment keys, Google keys and connection passwords", () => {
       "demo.test",
       "index.invalid",
     ].map((host) => address(password, host)),
+    "redis://:$REDIS_PASSWORD@cache.acme.org",
   ];
   const findings = [
     ["Stripe secret", "sk_live_" + stripeBody, "Stripe live key", stripeBody],
@@ -91,6 +92,12 @@ describe("payment keys, Google keys and connection passwords", () => {
     [
       "short database",
       ["redis://u:", "q7", "@db.co"].join(""),
+      "database password",
+      "q7",
+    ],
+    [
+      "password without a username",
+      ["redis://:", "q7", "@db.co"].join(""),
       "database password",
       "q7",
     ],

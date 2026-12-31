@@ -126,12 +126,14 @@ it("protects credential paths and retains sample and application controls", () =
     [["cat ~/.config/gh/hosts.yml"], true],
     [["cat ~/.claude/.credentials.json"], true],
     [["cat ~/.codex/auth.json"], true],
+    [["cat ~/.CODEX/Auth.json"], true],
     [["cat ~/.gemini/oauth_creds.json"], true],
     [["cat ~/.config/github-copilot/apps.json"], true],
     [["cat ~/.config/github-copilot/hosts.json"], true],
     [["cat ~/.azure/msal_token_cache.json"], true],
     [["cat ~/.terraform.d/credentials.tfrc.json"], true],
     [["cat src/auth.json"], false],
+    [["cat src/Auth.json"], false],
     [["cat ~/.claude/settings.json"], false],
     [["cat ~/.codex/config.toml"], false],
     [["cat ~/.config/github-copilot/apps.json.example"], false],
@@ -155,6 +157,11 @@ it("protects credential paths and retains sample and application controls", () =
       `${JSON.stringify(args)}`,
     );
   }
+  // A file tool sends one literal path, and Windows and macOS open it in any letter case.
+  assert.equal(
+    isSecretPathTouch({ path: "C:\\Users\\me\\.SSH\\config" }),
+    true,
+  );
 });
 
 it("keeps quoted form delimiters inside their values", () => {

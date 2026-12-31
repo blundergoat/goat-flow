@@ -25,6 +25,8 @@ import { fileURLToPath } from "node:url";
 
 const hooks = new URL("../../workflow/hooks/", import.meta.url);
 const launchUrl = new URL("hook-launch.mjs", hooks).href;
+/** Long enough for Node to start and print before a hung hook is stopped. A busy macOS runner needed more than 400 ms. */
+const hangLimitMs = 1_500;
 const codexStop = "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
 const antigravityPolicy =
   "antigravity:policy:goat-flow.hook-result.v1:pre-tool:1:25000";
@@ -412,7 +414,7 @@ test("Antigravity Stop preserves invalid input, bounded-reentry-ended, launcher 
     root,
     hangBody,
     validInitial,
-    400,
+    hangLimitMs,
   );
   assert.equal(initialTimeout.status, 0);
   assert.equal(initialTimeout.stderr, "child-timeout-diag\n");
@@ -424,7 +426,12 @@ test("Antigravity Stop preserves invalid input, bounded-reentry-ended, launcher 
   );
 
   // Suppressed retry launcher timeout ends with allow + continuation-limit-reached + UNAVAILABLE.
-  const retryTimeout = executeAntigravityStop(root, hangBody, validRetry, 400);
+  const retryTimeout = executeAntigravityStop(
+    root,
+    hangBody,
+    validRetry,
+    hangLimitMs,
+  );
   assert.equal(retryTimeout.status, 0);
   assert.deepEqual(JSON.parse(retryTimeout.stdout), { decision: "allow" });
   assert.match(retryTimeout.stderr, /child-timeout-diag/u);
@@ -623,7 +630,7 @@ test("Antigravity Gruff preserves original failure causes on PreInvocation while
     "hang-pre.mjs",
     hangBody,
     preInvocationInput,
-    400,
+    hangLimitMs,
   );
   assert.equal(preTimeout.status, 0);
   const preTimeoutMsg =
@@ -641,7 +648,7 @@ test("Antigravity Gruff preserves original failure causes on PreInvocation while
     "hang-post.mjs",
     hangBody,
     postToolInput,
-    400,
+    hangLimitMs,
   );
   assert.equal(postTimeout.status, 0);
   assert.deepEqual(JSON.parse(postTimeout.stdout), {});
@@ -666,7 +673,7 @@ test("Antigravity Gruff preserves original failure causes on PreInvocation while
       "hang-unknown.mjs",
       hangBody,
       badInput,
-      400,
+      hangLimitMs,
     );
     assert.equal(unknownTimeout.status, 0, label);
     assert.equal(unknownTimeout.stdout, "", label);

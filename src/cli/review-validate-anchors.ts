@@ -126,16 +126,17 @@ export function validateAnchor(
 
   try {
     const bytes = authority.readAnchor(filePath, side);
-    // A finding is evidence only when its nonempty literal occurs in the selected raw bytes.
-    if (
-      searchText.length === 0 ||
-      !bytes.includes(Buffer.from(searchText, "utf8"))
-    ) {
+    // Blank text would match any indentation. A quoted HTML comment is blank here, because the report's comments are masked first.
+    const isBlank = !isLocatorText(searchText);
+    // A finding is evidence only when its literal occurs in the selected raw bytes.
+    if (isBlank || !bytes.includes(Buffer.from(searchText, "utf8"))) {
       addViolation(
         violations,
         "anchor-unresolved",
         line,
-        `search text not found on the selected side of ${filePath}: ${searchText}`,
+        isBlank
+          ? `search text for ${filePath} is blank; put an HTML comment in backticks, not double quotes`
+          : `search text not found on the selected side of ${filePath}: ${searchText}`,
       );
     }
   } catch (error) {

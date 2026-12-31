@@ -1,6 +1,6 @@
 ---
 category: instruction-word-budgets
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-01
 ---
 
 **Scope:** Word and line budgets for instruction and reference edits; preserve contract wording while restoring headroom. General guidance remains in [contract-testing.md](contract-testing.md).
@@ -15,9 +15,9 @@ last_reviewed: 2026-12-26
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Incident count:** 36 | **Corrected:** 2026-11-30 - raised from 33 to 34 because commit `3db68ef5` recorded the 2026-08-02 PR #57 CI failure below without counting it.
+**Incident count:** 37 | **Corrected:** 2026-11-30 - raised from 33 to 34 because commit `3db68ef5` recorded the 2026-08-02 PR #57 CI failure below without counting it.
 
-**Latest occurrence:** 2026-12-26
+**Latest occurrence:** 2027-01-01
 
 **Prevention:** Run `node --import tsx --test test/contract/skill-hardening-contracts.test.ts` immediately after each edit, before aggregate suites; compact before expanding scope. Check bucket headroom first; several sit within tens of bytes of the 40,000-byte gate.
 
@@ -67,6 +67,8 @@ last_reviewed: 2026-12-26
 **Recurrence 2026-12-20:** A paragraph about TypeScript module eligibility brought both Gruff playbook copies to 3,030 words. The existing “Silent scan” row in `workflow/skills/playbooks/gruff-code-quality.md` could carry the same guidance within the cap. The focused budget contract passed after that edit.
 
 **Recurrence 2026-12-26:** Updating two feedback rows in `workflow/skills/playbooks/gruff-code-quality.md` (search: `edited-file-unreadable`) took both copies from 2,996 to 3,024 words. `npm run check:touched` caught the overrun. Shortening the rows kept the read-access advice and brought each copy to 2,986 words.
+
+**Recurrence 2027-01-01:** Rewording one bullet in `workflow/skills/playbooks/page-capture.md` (search: `Each run saves screenshots in a git-ignored`) took both copies to 3,005 words. The budget contract first ran in the full suite. Dropping the sentence about moving files brought both copies back under the cap.
 
 **Root cause:** Treated capped prose as tiny.
 

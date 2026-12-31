@@ -158,8 +158,12 @@ describe("review snapshot with an untouched Windows script", () => {
       converting: "run.ps1 has working-tree-encoding=UTF-16LE",
     },
     {
-      name: "core.autocrlf=true",
-      edit: (root) => git(root, ["config", "core.autocrlf", "true"]),
+      // The setting refuses the whole project, so it is named before any one file, even a file that would refuse by itself.
+      name: "core.autocrlf=true beside an edited CRLF script",
+      edit: (root) => {
+        git(root, ["config", "core.autocrlf", "true"]);
+        writeFileSync(join(root, "run.ps1"), "first\r\nchanged\r\n");
+      },
       converting: "core.autocrlf=true",
     },
   ];

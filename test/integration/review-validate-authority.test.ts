@@ -781,6 +781,13 @@ describe("review authority across real repository state", () => {
       assertReviewResult(root, malformed, "anchor-format");
       assert.doesNotMatch(violationMessages(malformed, root), /anchor=\{/u);
     }
+    // A comment quoted in an ordinary anchor is blanked too. This one is not in the file, but it is as long as the indent.
+    const quoted = control.replaceAll(
+      `anchor=${spelling}`,
+      () => `\`${path}\` (search: "<!-- absent evidence -->")`,
+    );
+    assertReviewResult(root, quoted, "anchor-unresolved");
+    assert.match(violationMessages(quoted, root), /is blank.*backticks/u);
   });
 
   it("supports unborn staged state and SHA-256 repositories without fake commit IDs", (test) => {

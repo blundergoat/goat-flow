@@ -221,20 +221,8 @@ export function requireRawComparison(
 ): Map<string, FileState> {
   // A repository with nothing tracked yet, such as one reviewed before its first `git add`, has no bytes Git could convert.
   if (paths.length === 0) return new Map();
-  const untouched = requireUntouchedConversions(
-    context,
-    activeAttributeRecords(
-      nulRecords(
-        readGit(
-          context.root,
-          ["check-attr", "-z", "--stdin", ...CONVERTING_ATTRS],
-          `${paths.join("\0")}\0`,
-        ),
-      ),
-    ),
-    before,
-  );
-  // Read the setting Git actually uses, so a local `false` wins over a global `true` the reviewer has already overridden.
+  // This setting refuses every live review, so check it before starting a Git process for each converted file.
+  // Read the value Git actually uses, so a local `false` wins over a global `true` the reviewer has already overridden.
   const autocrlf = readGit(context.root, [
     "config",
     "--default",
@@ -267,5 +255,17 @@ export function requireRawComparison(
     `live comparison requires unsupported content conversion: core.autocrlf=${autocrlf}; select staged or explicit raw paths`,
     "authority-unsupported",
   );
-  return untouched;
+  return requireUntouchedConversions(
+    context,
+    activeAttributeRecords(
+      nulRecords(
+        readGit(
+          context.root,
+          ["check-attr", "-z", "--stdin", ...CONVERTING_ATTRS],
+          `${paths.join("\0")}\0`,
+        ),
+      ),
+    ),
+    before,
+  );
 }

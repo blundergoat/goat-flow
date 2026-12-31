@@ -199,8 +199,8 @@ function remainingPaths(
   root?: string,
 ): string[] {
   if (!patches.length) return paths;
-  /** Resolve absolute and relative aliases together once the edit directory is known. */
-  const key = (path: string) => (root ? resolve(root, path) : path);
+  /** Resolve absolute, relative and linked names together once the edit directory is known. */
+  const key = (path: string) => (root ? movedName(root, path) : path);
   const movedAway = new Set<string>();
   for (const { path, movedFrom } of patches) {
     if (movedFrom) movedAway.add(key(movedFrom));
@@ -208,6 +208,17 @@ function remainingPaths(
     movedAway.delete(key(path));
   }
   return paths.filter((path) => !movedAway.has(key(path)));
+}
+
+/** Name a file by its real folder, because the file itself may have moved. macOS opens `/var` as `/private/var`. */
+function movedName(directory: string, path: string): string {
+  const absolute = resolve(directory, path);
+  try {
+    return join(realpathSync.native(dirname(absolute)), basename(absolute));
+  } catch {
+    // The folder may be gone too, so compare the name as written.
+    return absolute;
+  }
 }
 
 /**

@@ -351,6 +351,46 @@ assert {p: p.read_bytes() for p in (profile, login, bashrc)} == after
     },
   );
 
+  // Root can write a read-only file, so only an ordinary user sees this failure.
+  it(
+    "finishes past a read-only startup file and never writes through a linked folder",
+    { skip: process.platform === "win32" || process.getuid?.() === 0 },
+    (t) => {
+      const { stderr } = exercise(
+        t,
+        `
+tools.args.shell_config = True
+os.environ["SHELL"] = "/usr/bin/fish"
+dotfiles = tools.HOME / "dotfiles"
+(dotfiles / "fish").mkdir(parents=True)
+(tools.HOME / ".config").symlink_to(dotfiles)
+profile, bashrc = tools.HOME / ".profile", tools.HOME / ".bashrc"
+profile.write_text("# mine\\n")
+profile.chmod(0o444)
+bashrc.write_text("# mine\\n")
+tools.main()
+assert profile.read_text() == "# mine\\n"
+assert tools.BLOCK[0] in bashrc.read_text()
+assert not any((dotfiles / "fish").iterdir())
+import contextlib, io
+(dotfiles / "fish/conf.d").mkdir()
+(dotfiles / "fish/conf.d/browser-tools-path.fish").write_text(tools.startup_block(tools.bindir, "fish"))
+with contextlib.redirect_stderr(io.StringIO()) as again:
+    tools.main()
+assert "browser-tools-path.fish" not in again.getvalue(), again.getvalue()
+`,
+      );
+      assert.match(
+        stderr,
+        /\.profile unchanged \(PermissionError\)\. Add these lines/u,
+      );
+      assert.match(
+        stderr,
+        /browser-tools-path\.fish unchanged because its folder leads somewhere else/u,
+      );
+    },
+  );
+
   it(
     "quotes custom folders, follows the user's shell and leaves files it must not edit unchanged",
     { skip: process.platform === "win32" },

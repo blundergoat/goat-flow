@@ -29,7 +29,8 @@ const SLACK_TOKEN = /xox[baprs]-[A-Za-z0-9-]{20,}/gu;
 const STRIPE_LIVE_KEY = /\b[sr]k_live_[A-Za-z0-9]{24,}/gu;
 const GOOGLE_API_KEY = /\bAIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/gu;
 // Bound the scheme, user, password and host so they fit together in the binary reader's 4,096-character overlap.
-const CONNECTION_URL = /[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/([^:/?#@"'\x00-\x20]{1,255}):([^/?#@"'<>{}\[\]\x00-\x20]{1,2048})@([A-Za-z0-9._-]{1,253})(?![A-Za-z0-9._-])/gu;
+// The user can be empty, as in a Redis URL that has only a password.
+const CONNECTION_URL = /[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/([^:/?#@"'\x00-\x20]{0,255}):([^/?#@"'<>{}\[\]\x00-\x20]{1,2048})@([A-Za-z0-9._-]{1,253})(?![A-Za-z0-9._-])/gu;
 // A subdomain of example.org is a sample. An unrelated domain can also have a host named "example".
 const SAMPLE_HOST = /^(127\.0\.0\.1|host\.docker\.internal)$|(^|\.)example\.[^.]+$|\.(test|invalid)$/iu;
 // Documentation names a password (`your_password`, `db_password`), masks it (`***`, `...`) or leaves a value to fill in (`$NAME`, `\$NAME`,
@@ -253,7 +254,7 @@ function isPathSafeToShow(path) {
  * Keep credentials and unsafe display characters in filenames out of owner and agent messages.
  * The short, safe folders before the first hidden name stay visible, so a blocked owner knows where to look.
  */
-function findingTarget(path) {
+export function findingTarget(path) {
     if (isPathSafeToShow(path))
         return path;
     let folder = "";
