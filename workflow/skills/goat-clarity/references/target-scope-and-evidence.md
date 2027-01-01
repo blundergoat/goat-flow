@@ -13,6 +13,21 @@ Read `Protect originals` before displaying file content. Start with the accepted
 Read `Placement Decision` for a placement candidate, `Test Source` for selected tests and
 `Text in Data Files` when the request covers text in a data file or table.
 
+## Draft from Another Skill
+
+Use this when another goat skill hands over text the user has not seen, such as questions or a final
+reply. The text is not a file, so skip the inventory, snapshot, undo copies, formatter, Gruff and receipt.
+
+1. Treat the text as human documentation you may edit. Load `writing-human-facing-prose.md`, and
+   `writing-diagnostics.md` when its trigger is met. Apply every prose rule: the text is a report, even
+   when it is sent as a reply.
+2. Fix only concrete problems for the reader: unexplained terms or codes, repeated points, sentences
+   that hide who acts and an unclear next step.
+3. Keep every fact, number, path, quotation, decision and limit. Keep the calling skill's order,
+   headings, option labels and word limits.
+4. Return only the revised text to the calling skill. Write no file and print no summary. If a fact
+   looks wrong, tell the calling skill instead of changing it.
+
 ## Selector Inventory
 
 Resolve the repository root from the invocation working directory. Canonicalize without following a

@@ -499,7 +499,10 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
     ];
 
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
-      const synthesis = readMarkdownSection(skillPath, "Phase 5 - Synthesise");
+      const synthesis = readMarkdownSection(
+        skillPath,
+        "Phase 5 - Write the Report",
+      );
       assert.match(
         synthesis,
         /reference pack's complete Meta-audit rubric/u,
@@ -578,7 +581,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
       const comparison = readMarkdownSection(
         skillPath,
-        "Phase 2 - Compare and Verify",
+        "Phase 2 - Check the Findings",
       );
       assertMatchesAll(
         comparison,
@@ -628,7 +631,10 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
   // The meta-agent grades a packet it is handed; every rule it applies has to travel inside that packet.
   it("makes the goat-critique meta packet carry the rules it grades against", () => {
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
-      const synthesis = readMarkdownSection(skillPath, "Phase 5 - Synthesise");
+      const synthesis = readMarkdownSection(
+        skillPath,
+        "Phase 5 - Write the Report",
+      );
       assertMatchesAll(
         synthesis,
         [
@@ -658,6 +664,8 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
             /otherwise CLEAN/u,
             /\*\*Must fix and Optional:\*\*[^\n]*every CRITICAL and HIGH[^\n]*any MEDIUM that would break a promised result or waste the work/u,
             /incomplete inspection is not an artifact defect/iu,
+            // The reply leaves out IDs on purpose, so the check looks only for a reply that disagrees with its report.
+            /\*\*Reply:\*\*[^\n]*without IDs or codes[^\n]*check 6[^\n]*against the report/u,
             /Recommended action.*required only when.*warrants/isu,
             /omission.*does not fail check 2/iu,
           ],
@@ -690,6 +698,9 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
             /check count, Auto-Detected Issues and How This Was Checked[^\n]*audit wrapper[^\n]*excluded from the payload/u,
             /spelling or punctuation fix advances `report_revision`, is disclosed and leaves the count attributed to the audited draft/u,
             /If its effect on meaning is uncertain, treat it as a content change/u,
+            // The report path is known only after the audit, so adding it must not cancel the check of the reply.
+            /payload is the complete final report content, `## Reply` included/u,
+            /audit wrapper, with the reply's last line/u,
             /recheck within that same allowance or present the revision as unaudited/u,
           ],
           referencePath,
@@ -706,7 +717,10 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
   // Show users the highest supported severity and the coverage gaps separately so they can judge what CLEAN establishes.
   it("derives goat-critique risk level and CLEAN from surviving findings", () => {
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
-      const synthesis = readMarkdownSection(skillPath, "Phase 5 - Synthesise");
+      const synthesis = readMarkdownSection(
+        skillPath,
+        "Phase 5 - Write the Report",
+      );
       assertMatchesAll(
         synthesis,
         [
@@ -718,7 +732,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         skillPath,
       );
       assert.match(
-        readMarkdownSection(skillPath, "Phase 3 - Cross-Examine"),
+        readMarkdownSection(skillPath, "Phase 3 - Settle Disagreements"),
         /No findings require cross-examination/u,
         skillPath,
       );
@@ -736,7 +750,10 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
   // A critique that passes all nine checks must still show the audit result, using a clean attestation when it found no issues.
   it("renders truthful goat-critique meta-audit issues for clean results", () => {
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
-      const synthesis = readMarkdownSection(skillPath, "Phase 5 - Synthesise");
+      const synthesis = readMarkdownSection(
+        skillPath,
+        "Phase 5 - Write the Report",
+      );
       const outputFormat = readMarkdownSection(skillPath, "Output Format");
 
       assert.match(
@@ -803,7 +820,10 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
     assert.match(publicSkills, /3 critique agents \(always\)/);
     assert.match(publicSkills, /up to 3 cross-exam agents \(conditional\)/);
     assert.match(publicSkills, /1 meta-agent \(always\)/);
-    assert.match(publicSkills, /5\.5: Meta-audit; 5\.6: Outcome capture/);
+    assert.match(
+      publicSkills,
+      /\| 5\.5 \| Check the Report \(meta-audit\) \|[\s\S]+\| 5\.6 \| Record the Decision \(outcome capture\) \|/,
+    );
     assert.match(
       publicSkills,
       /any HIGH or other must-fix change is CONCERNS[^\n]+CLEAN means no surviving HIGH or CRITICAL finding and no must-fix change/,
@@ -822,8 +842,14 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
 
   it("keeps goat-critique host-owned so human gates cannot auto-convert", () => {
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
-      const intake = readMarkdownSection(skillPath, "Step 0 - Intake");
-      const synthesis = readMarkdownSection(skillPath, "Phase 5 - Synthesise");
+      const intake = readMarkdownSection(
+        skillPath,
+        "Step 0 - Confirm the Target",
+      );
+      const synthesis = readMarkdownSection(
+        skillPath,
+        "Phase 5 - Write the Report",
+      );
 
       assertMatchesAll(
         intake,
@@ -867,7 +893,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         "Saved records and recovery",
       );
       assert.match(
-        readMarkdownSection(skillPath, "Phase 4 - Clarify"),
+        readMarkdownSection(skillPath, "Phase 4 - Ask the User"),
         /keep.*Phase 1-3.*in memory.*fresh `pre-clarification` record.*Saved records and recovery.*Phase 3 early exit/isu,
         skillPath,
       );

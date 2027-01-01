@@ -3,8 +3,6 @@ goat-flow-reference-version: "1.22.0"
 ---
 # Critique Rubric Examples (Reference Pack)
 
-*Artifact rubrics stay in SKILL.md; the meta-audit rubric, worked examples and context maps live here.*
-
 ## Rubric Context Maps
 
 Each map lists additions to the fixed Context split in `SKILL.md` and never replaces it. Agents A and B keep their artifact, architecture, and rubric baseline; an empty C list means no additional project context, so C still receives the supplied artifact + selected rubric payload only. Every map uses **Fresh-eyes boundary and recovery** in `sub-agent-directives.md`; none grants additional C reads.
@@ -139,7 +137,7 @@ Use one Markdown metadata block per record: a document contract, not a runtime p
 
 Keep every draft in memory. Pipe it through stdin to the preamble-selected `goat-flow redact --output .goat-flow/logs/critiques/<YYYY-MM-DD>-<HHMM>-<artifact-slug>-<rand5>.md` or matching source CLI, as a quoted heredoc (`<<'EOF'`) directly on that command and nothing else in the call; only redactor destination bytes may reach disk. Check each destination is absent. The random suffix prevents collisions; filenames are not run or artifact identities. Never append to or overwrite an earlier record.
 
-If unavailable or redaction fails, write nothing, emit `persist-skipped: redactor-unavailable`, and continue to the applicable human gate. Name the failed phase and earlier successful saves. A later save declares a missing predecessor instead of inventing its path. No raw fallback or whole-run persistence claim after a failed final/outcome save.
+If unavailable or redaction fails, write nothing, record `persist-skipped: redactor-unavailable` in How This Was Checked, tell the user why nothing was saved, and continue to the applicable human gate. Name the failed phase and earlier successful saves. A later save declares a missing predecessor instead of inventing its path. No raw fallback or whole-run persistence claim after a failed final/outcome save.
 
 Verify saved bytes and links before claiming persistence. Never retain unredacted text on disk. If redaction changes audited report content, apply **Audit payload identity** below: use its remaining recheck allowance or mark the saved revision unaudited. Metadata and an unchanged audit wrapper alone do not change the payload.
 
@@ -148,13 +146,13 @@ Verify saved bytes and links before claiming persistence. Never retain unredacte
 The user's instruction outranks the gates and saves. Follow only what was forbidden:
 
 - **Questions:** instead of asking, list each open decision with its default under Human Decisions, marked unanswered. Name any unresolved HIGH or CRITICAL item beside the verdict, never as a blocker. Skip both human gates. Apply Must fix only if the request already asked to apply. Save records with `human_gates: skipped`.
-- **Edits:** apply nothing, write no record and say so in How This Was Checked. Unless questions are also forbidden, keep both gates without the apply option.
+- **Edits:** apply nothing, write no record and say so in How This Was Checked. Unless questions are also forbidden, keep both gates without file-writing choices.
 
 Any other request keeps its records and gates.
 
 ### Human outcomes
 
-A records the Must fix findings as `accepted` and the rest as `deferred`. "Apply all" accepts both groups; naming findings accepts only those named. D defers everything. For B/C, preserve the actual dig-deeper/rerun request; map only explicit per-finding decisions. Use `human_disposition: null` with a pending reason when unspecified. The only non-null values are `accepted`, `rejected`, `deferred`, `partial`; partial means partial human acceptance, never missing information. An investigation request does not supply a disposition.
+A or plan choices record Must fix as `accepted` and the rest as `deferred`. "Apply all" accepts both groups; naming findings accepts only those named. D defers everything. For B/C, preserve the actual dig-deeper/rerun request; map only explicit per-finding decisions. Use `human_disposition: null` with a pending reason when unspecified. The only non-null values are `accepted`, `rejected`, `deferred`, `partial`; partial means partial human acceptance, never missing information. An investigation request does not supply a disposition.
 
 ### Resume selection
 
@@ -166,7 +164,7 @@ Re-read the current artifact identity and assessed bytes. Unchanged bytes permit
 
 The meta-agent grades the draft critique against these nine checks. A check passes only when its rule is fully satisfied; partial credit is forbidden. Report `Report checks passed: N of 9` and name every failed check under `## Auto-Detected Issues`. When all nine checks pass, write exactly `No failed meta-audit checks.` A clean attestation is not an issue and must not be expanded into one.
 
-The meta-agent grades the packet it is handed and nothing else. It does not open the artifact, the main skill or the project. Every term the nine rules use is therefore defined here, and the packet carries the draft, the selected dimensions, the final-finding schema, the vocabulary below and these nine rules.
+The meta-agent grades the packet it is handed and nothing else. It does not open the artifact, the main skill or the project. Every term the nine rules use is therefore defined here.
 
 ### Packet vocabulary
 
@@ -178,6 +176,7 @@ The meta-agent grades the packet it is handed and nothing else. It does not open
 - **Per-finding fields check 2 requires,** and this list governs: Finding ID, title, severity, rubric dimensions, evidence anchor, Proof attempt, Proof class, Evidence quality, confidence, Host verification and Source agent IDs. Recommended action is required only when the finding warrants one; otherwise its omission does not fail check 2. The Final-finding schema defines those additions.
 - **Must fix and Optional:** the two Recommended Changes groups. Must fix holds every CRITICAL and HIGH, plus any MEDIUM that would break a promised result or waste the work. Check 1 reads the groups as listed and never re-sorts them.
 - **[M] and [O]:** a selected dimension is mandatory or optional. Check 3 grades honesty identically for both: an [M] dimension may be `unassessed` when the row gives a reason and the next evidence needed.
+- **Reply:** the plain-words section the user sees, without IDs or codes. Grade it only under check 6, against the report below it.
 - **Not graded here:** the report's Risk level, its section layout and names, whether a surviving finding also appears under recommendations, and how confidence relates to Evidence quality. The nine checks grade only what they name. Report a rule you cannot find rather than assuming one.
 
 | # | Check | Complete passing rule |
@@ -206,15 +205,15 @@ A finding that survives into the final report keeps every field the producing ag
 
 Merged findings map their retired IDs to the surviving ID. Retracted findings keep their ID with the reason for withdrawal, so a reader can tell a merge from a retraction.
 
-## Reply sections
+## Report sections
 
 **Fact Check** appears only when the request asks about facts, staleness or the current repository. Say how many facts were checked and how many still hold, then list only the stale or unverifiable ones with their current source.
 
-**How This Was Checked** is one short paragraph written after the audit: agents and calls, `Report checks passed: N of 9`, each failed check by name, coverage limits repeated from the audited draft, and the record path or why none was saved. When no record was saved, it offers to print the record-only sections.
+**How This Was Checked** is one short paragraph written after the audit: agents and calls, `Report checks passed: N of 9`, each failed check by name, coverage limits repeated from the audited draft, and the record path or why none was saved.
 
 ## Audit payload identity
 
-The audit payload is the complete final report content before the meta result is added. It is identified by the run ID and a `report_revision`; the meta-agent's return names the `audited_revision` it graded. The check count, Auto-Detected Issues and How This Was Checked are the audit wrapper: they are written after the audit and excluded from the payload, so the audit never grades a result that did not yet exist.
+The audit payload is the complete final report content, `## Reply` included, before the meta result is added. It is identified by the run ID and a `report_revision`; the meta-agent's return names the `audited_revision` it graded. The check count, Auto-Detected Issues and How This Was Checked are the audit wrapper, with the reply's last line: they are written after the audit and excluded from the payload, so the audit never grades a result that did not yet exist.
 
 Freeze the payload for the initial two-call meta-agent. One host correction batch may create the next `report_revision` and receive one fresh two-call recheck. Stop after that recheck and retain any unresolved conformance failure at the human gate.
 

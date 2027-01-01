@@ -53,7 +53,7 @@ describe("goat-critique planning intake", () => {
       );
       // Every sub-agent, forked or not, hands the critique lifecycle back to the host before Phase 1.
       assertMatchesAll(
-        readMarkdownSection(skillPath, "Step 0 - Intake"),
+        readMarkdownSection(skillPath, "Step 0 - Confirm the Target"),
         [
           /goat-critique runs only full delegated mode/iu,
           /Any sub-agent, including a forked sub-agent, returns control before Phase 1/iu,

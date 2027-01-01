@@ -1,6 +1,6 @@
 ---
 category: skill-guidance
-last_reviewed: 2026-12-28
+last_reviewed: 2027-01-01
 ---
 
 **Scope:** Editing shipped skill and playbook guidance: behavioural wording, authority alignment, contract caps, and load-budget signals. Skill candidacy and runtime authoring traps live in [skill-authoring.md](skill-authoring.md); mirror sync lives in [skills.md](skills.md). Review records and snapshots live in [review-evidence.md](review-evidence.md).
@@ -29,7 +29,7 @@ last_reviewed: 2026-12-28
 **Decision changed:** Measure the body budget and inventory phrase-pinning contracts, vocabulary consumers, and reconciliation owners before adding or compressing shipped skill guidance.
 **Trigger phase:** READ
 **Caught at:** ACT
-**Incident count:** 17 | **Latest occurrence:** 2026-12-28
+**Incident count:** 18 | **Latest occurrence:** 2027-01-01
 
 **Prevention:** Before editing a playbook or skill, measure its body word count, read its actual cap from `test/contract/skill-hardening-contracts.test.ts` rather than assuming the ADR-023 tier, and grep the contract tests for its filename to list the pinned phrases:
 
@@ -65,6 +65,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 - **Recurrence 2026-12-24:** A rewrite of `workflow/skills/playbooks/release-notes.md` passed 147 owning tests, then `goat-flow stats --check` failed on a `stale-ref`. The rewrite had cut the sentence saying that halving a draft diagnoses wordiness and is not a target, which `.goat-flow/learning-loop/lessons/skill-trial-evidence.md` (search: `A release-notes rule was proposed on two things`) cites as a deliberate rule. The sentence was restored verbatim.
 - **Recurrence 2026-12-24 (heading names):** Shortening `workflow/skills/playbooks/ai-image-creation.md` renamed `## Visual Quality Gate`. The checklist stayed, but the quality scorer reported `no evidence gate`, because `src/cli/quality/skill-quality-metrics.ts` (search: `function hasEvidenceRequirement`) finds a gate by its heading. The heading was restored. Run `test/unit/skill-quality/reference-scoring.test.ts` after renaming a playbook heading.
 - **Recurrence 2026-12-28:** Shortening “If rendering is unavailable” to “Without a renderer” in `workflow/skills/playbooks/ui-ux-design.md` (search: "If rendering is unavailable") dropped the score from 80/80 to 78/80. Restoring the original condition recovered both points. When editing a fallback, check `src/cli/quality/skill-quality-metrics.ts` (search: "const toolDependencyHandling"). It recognises “fallback” or “if” followed by “unavailable” on the same line.
+- **Recurrence 2027-01-01:** Merging the browser rule in `workflow/skills/reference/skill-preamble.md` into a playbook-index line dropped the word “localhost”. `goat-flow stats --check` then failed on a `stale-ref`, because `.goat-flow/learning-loop/lessons/skill-trial-evidence.md` (search: `the shared preamble's localhost rule`) credits that word with getting an agent to the browser. The trigger went back in at 1,499 words against the 1,500 cap.
 
 ## Footgun: Adjective-shaped style rules in shipped guidance do not constrain another agent's output
 
@@ -100,7 +101,7 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Decision changed:** Put the scope condition inside the sentence that adds a write, and trial one case where an existing rule should block that write.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-12-24
+**Incident count:** 3 | **Latest occurrence:** 2027-01-01
 
 **Prevention:** When guidance tells an agent to create or save something, name in the same sentence where it applies, such as which plans or modes. Then find the rules that already limit writes in that skill and run at least one isolated trial where one of them should win. Contract tests that only check the new phrase exists cannot catch this. When you add an exception, search the skill for every other name for the exempted thing and update each rule that still refuses it. Build the trial from the recorded failure: use the names it used and copy the request word for word. If a reference limits the exception, name that section where `SKILL.md` grants it.
 
@@ -109,6 +110,8 @@ For a closed vocabulary or reconciliation equation, also grep every label and to
 **Evidence:** `workflow/skills/goat-plan/SKILL.md` (search: `Writable bug-fix plans with`) now carries the condition, and `workflow/skills/playbooks/github-bug-issues.md` (search: `gets one only when the user asks to adopt that layout`) repeats it where the save procedure starts. `test/contract/skill-hardening-plan-2.test.ts` (search: `adoption must stay an explicit request`) pins both.
 
 **Recurrence 2026-12-24:** goat-clarity gained permission to reword text in data files. The first draft updated the rule against changing persisted data, but a later rule still sent every serialized field to goat-plan, so the same request would have been refused. `SKILL.md` also granted the exception without naming the reference section that protects values code matches on. Independent wording reviews caught both gaps before release. Six trial runs then passed on a folder that never called its JSON file a manifest, although the recorded refusal had quoted the rule on machine-readable manifests. That rule, and the rule that the strictest class wins, still blocked the original request until the exception named manifests. `workflow/skills/goat-clarity/SKILL.md` (search: `even in a machine-readable`) carries the fix and `test/contract/skill-hardening-clarity.test.ts` (search: `rewords requested data-file text`) pins it.
+
+**Recurrence 2027-01-01:** goat-critique's "Start the plan" choice was widened from plans the critique had just written to any plan that covers the fixes. The rest of the rule still started the plan's next milestone, which in an older plan can be other work. `SKILL.md` limits that choice to the must-fix changes (search: `authorizing only that group`). The tests for the wider condition passed, and a second code review caught the gap. When you widen when a choice appears, reread what the choice then does. `workflow/skills/goat-critique/references/interactive-intake.md` (search: `only the milestones that cover those changes`) carries the fix, and `test/contract/goat-critique-protocol.test.ts` (search: `only the milestones that cover those changes`) pins it.
 
 ---
 

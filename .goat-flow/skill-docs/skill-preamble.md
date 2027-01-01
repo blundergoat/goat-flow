@@ -36,6 +36,7 @@ Order by severity, not discovery order.
 ## Engineering Standards
 
 - NEVER suppress linter warnings or bypass types without a same-line `-- rationale` naming the load-bearing reason
+- Before changing, reviewing or testing a file, or using a tool, open any matching playbook listed in `.goat-flow/skill-docs/playbooks/README.md`, even if unrequested. URLs, localhost and other browser-visible work use `browser-use.md`
 - Read surrounding files; keep edits surgical, idiomatic, and convention-aligned
 - Before editing a budgeted file (`line_target`, `line-limits`), state its count/threshold; if over, name the gap before adding content
 - Human-read reports, `ISSUE.md`, milestone and testing-plan narrative, decisions, learning entries, releases, and changelog text follow `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md`; fixed schema fields, exact paths, commands, approved requirements and acceptance/proof/verification/exit criteria, task/proof checklists, tables, catalogues, and deliberate control repetition stay exempt
@@ -43,7 +44,6 @@ Order by severity, not discovery order.
 ## Evidence Standard
 
 - Live findings and durable learning artifacts MUST cite `file` plus a grep-friendly semantic anchor (`(search: "pattern")`, function, or unique string); never line numbers.
-- For URL, local HTML, localhost, screenshot, rendered UI, or browser-visible work, read `.goat-flow/skill-docs/playbooks/browser-use.md` and run `command -v browser-use || command -v browser-use-python` before declaring automation unavailable.
 - Never fabricate paths, symbols, or content; re-read each cited file and anchor before presenting findings.
 - Tag evidence quality: **OBSERVED** (verified) | **INFERRED** (name missing proof) | **UNVERIFIED** (cannot re-read) | **HUMAN-PENDING: \<what needs checking\>**.
 - Cross-skill codes (e.g. S-03, Q2, A.F3) include the source path on first use.
@@ -141,7 +141,7 @@ After five Step 0 reads, checkpoint. Planning/interview questions: load `skill-c
 
 ## Availability Check
 
-Before external tools, check installation/authentication with `command -v <tool>`, `gh auth status`, browser diagnostics, or the relevant audit.
+Before external tools, check installation/authentication with the playbook's Availability Check, `command -v <tool>`, or `gh auth status`.
 
 If unavailable, ask before installing, use manual evidence, or record `<tool>-unavailable`. Never claim uncaptured output.
 

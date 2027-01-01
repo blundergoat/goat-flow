@@ -41,7 +41,14 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-review` answers PR bot comments only when you ask, and never takes that as permission to post.
 - `/goat-review` can say YES when checks were not needed, passed elsewhere or were not approved, or when callers were searched only as text. It opens with the verdict, how much was reviewed and the checks. [Guide](docs/skills.md#goat-review)
 - **BREAKING: `goat-flow review validate` rejects some reports saved by older versions.** They listed paths out of order, gave YES WITH CONDITIONS with unread changes, or lowered the verdict only because callers were searched as text. Run `/goat-review` again if you still need one.
-- `/goat-critique` replies start with the verdict and the must-fix changes. Process details move to the saved record. [Guide](docs/skills.md#goat-critique)
+- `/goat-critique` replies say what happened, every must-fix change and what you need to do, usually in 200 words or fewer. The evidence is in the saved report. [Guide](docs/skills.md#goat-critique)
+- `/goat-critique` follows a reply format you ask for, such as ten bullets, then adds anything not checked, the next step and the report path.
+- `/goat-critique` offers to plan the fixes in stages with `/goat-plan` when there are more than five.
+- `/goat-critique` lets you choose "Show the full report" when it could not save one, so the findings are not lost.
+- `/goat-critique` offers "Start the plan" when a plan already covers the must-fix changes, so the same work is not done twice.
+- `/goat-critique` asks every question as clickable multiple choice when your app supports it, including in planning interviews. For open choices, pick an alternative, Both, Neither or Skip, or type your own answer. Both and Neither appear only when they make sense.
+- `/goat-critique` runs `/goat-clarity` on its questions and final reply before you see them.
+- `/goat-critique` leaves phase numbers, gate names and status codes out of chat.
 - `/goat-critique` no longer says CLEAN while a must-fix change is open. The verdict is at least CONCERNS.
 - Choosing apply after a `/goat-critique` takes only the must-fix changes. Say "apply all" or name findings to get the optional ones.
 - `/goat-critique` checks a serious finding against the source again when its evidence fails, before listing it as an open question.
@@ -60,6 +67,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Agents keep detailed records of [test](workflow/skills/playbooks/test-selection.md) and [comment](workflow/skills/playbooks/code-comments.md) changes only for reviews and audits, not for ordinary edits.
 - When Playwright is missing, agents capture pages with browser-use and tell you, without stopping to ask. [Guide](workflow/skills/playbooks/page-capture.md)
 - The [playbook index](workflow/skills/playbooks/README.md) groups guides by task and shows how to add your own.
+- All `/goat-*` skills are told to check the playbook index for guides that match the files and tools in use, even when you do not name one.
 - The [hooks README](workflow/hooks/README.md) is less than half as long. It starts with what each hook blocks, how to check it and how to turn it off. [Delivery history](workflow/hooks/delivery-history.md) has its own page.
 - The [hook policy guide](workflow/skills/playbooks/hook-policy-testing.md) starts with why a command was blocked and what you can do about it.
 - One [writing diagnostics guide](workflow/skills/playbooks/writing-diagnostics.md) replaces two. Upgrades delete unedited old copies and list instruction files that still name them.

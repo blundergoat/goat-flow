@@ -27,7 +27,7 @@ describe("goat-critique evidence and dispute rules", () => {
     assertForEachTarget(CRITIQUE_ROOTS, (root) => {
       const skillPath = `${root}/SKILL.md`;
       assertMatchesAll(
-        readMarkdownSection(skillPath, "Phase 2 - Compare and Verify"),
+        readMarkdownSection(skillPath, "Phase 2 - Check the Findings"),
         [
           /Settle every failed or unsupported claim here using \*\*Evidence routing\*\* in `references\/sub-agent-directives\.md`, then reclassify \(step 2\) from surviving sources/u,
           /first match wins: \*\*Split\*\*[^\n]*any two agents ≥2 severity levels apart, or explicit reject vs blocking[^\n]*\*\*Consensus\*\*[^\n]*\*\*Unique\*\*/u,
@@ -59,7 +59,7 @@ describe("goat-critique evidence and dispute rules", () => {
       const skillPath = `${root}/SKILL.md`;
       const crossExamination = readMarkdownSection(
         skillPath,
-        "Phase 3 - Cross-Examine",
+        "Phase 3 - Settle Disagreements",
       );
       assertMatchesAll(
         crossExamination,
@@ -98,7 +98,7 @@ describe("goat-critique evidence and dispute rules", () => {
     assertForEachTarget(CRITIQUE_ROOTS, (root) => {
       const skillPath = `${root}/SKILL.md`;
       assertMatchesAll(
-        readMarkdownSection(skillPath, "Phase 3 - Cross-Examine"),
+        readMarkdownSection(skillPath, "Phase 3 - Settle Disagreements"),
         [
           /Examiner failure, timeout or missing evidence leaves the item `STILL DISPUTED` for Phase 4/u,
           /Only surviving evidenced defects set the gate/u,
@@ -129,7 +129,7 @@ describe("goat-critique evidence and dispute rules", () => {
     assertForEachTarget(CRITIQUE_ROOTS, (root) => {
       const skillPath = `${root}/SKILL.md`;
       assert.match(
-        readMarkdownSection(skillPath, "Phase 2 - Compare and Verify"),
+        readMarkdownSection(skillPath, "Phase 2 - Check the Findings"),
         /refresh affected rows whenever findings change/u,
         skillPath,
       );
@@ -256,7 +256,7 @@ describe("goat-critique limits set by the user", () => {
     assertForEachTarget(CRITIQUE_ROOTS, (root) => {
       const skillPath = `${root}/SKILL.md`;
       assert.match(
-        readMarkdownSection(skillPath, "Phase 2 - Compare and Verify"),
+        readMarkdownSection(skillPath, "Phase 2 - Check the Findings"),
         /`references\/sub-agent-directives\.md`[^\n]*If the request asks about facts, run \*\*Fact Check\*\* there first/u,
         skillPath,
       );
@@ -285,12 +285,12 @@ describe("goat-critique limits set by the user", () => {
     assertForEachTarget(CRITIQUE_ROOTS, (root) => {
       const skillPath = `${root}/SKILL.md`;
       assert.match(
-        readMarkdownSection(skillPath, "Phase 4 - Clarify"),
+        readMarkdownSection(skillPath, "Phase 4 - Ask the User"),
         /If the request forbids questions or edits, follow \*\*Requests that forbid questions or edits\*\* in `references\/rubric-examples\.md` here and in Phase 5/u,
         skillPath,
       );
       assert.match(
-        readMarkdownSection(skillPath, "Phase 5 - Synthesise"),
+        readMarkdownSection(skillPath, "Phase 5 - Write the Report"),
         /Unless edits are forbidden, save the audited report/u,
         skillPath,
       );
@@ -304,10 +304,225 @@ describe("goat-critique limits set by the user", () => {
           /unresolved HIGH or CRITICAL item beside the verdict, never as a blocker/u,
           /\*\*Questions:\*\*[^\n]*Skip both human gates\. Apply Must fix only if the request already asked to apply/u,
           /\*\*Edits:\*\* apply nothing, write no record and say so in How This Was Checked/u,
-          /\*\*Edits:\*\*[^\n]*Unless questions are also forbidden, keep both gates without the apply option/u,
+          /\*\*Edits:\*\*[^\n]*Unless questions are also forbidden, keep both gates without file-writing choices/u,
           /Any other request keeps its records and gates/u,
         ],
         rubricPath,
+      );
+    });
+  });
+
+  // Users could not follow a dense table of open choices, so each choice is a short clickable question instead.
+  it("asks open choices as short clickable questions", () => {
+    assertForEachTarget(CRITIQUE_ROOTS, (root) => {
+      const skillPath = `${root}/SKILL.md`;
+      const phase = readMarkdownSection(skillPath, "Phase 4 - Ask the User");
+      assertMatchesAll(
+        phase,
+        [
+          /BLOCKING GATE - STOP for the human/u,
+          /\*\*Questions During a Critique\*\* in `references\/interactive-intake\.md`/u,
+        ],
+        skillPath,
+      );
+      assert.doesNotMatch(
+        phase,
+        /Option A \(default\)|default approval|numbered overrides/u,
+        skillPath,
+      );
+      const questionsPath = `${root}/references/interactive-intake.md`;
+      assertMatchesAll(
+        readMarkdownSection(questionsPath, "Questions During a Critique"),
+        [
+          /only choices where another answer would change a recommended edit/u,
+          /clickable options and room for a typed answer/u,
+          /25 words or fewer/u,
+          /two realistic alternatives, then Both, Neither and Skip/u,
+          /Both or Neither would make no sense[^\n]*reword the question[^\n]*leave that option out/u,
+          /Vary which alternative comes first[^\n]*mark none as recommended/u,
+          /limits options[^\n]*choices that did not fit[^\n]*limits questions, send batches/u,
+          /A correction replaces the earlier answer/u,
+          /have in common and any answer that breaks the pattern/u,
+          /Without a question tool, ask one choice per message/u,
+          /"Make the must-fix changes" \(A\)[^\n]*"Leave it as is" \(D\)/u,
+        ],
+        questionsPath,
+      );
+    });
+  });
+
+  // A question printed as text makes the user type an answer, so every question, including the planning interview, uses the clickable tool.
+  it("asks every question as clickable multiple choice", () => {
+    assertForEachTarget(CRITIQUE_ROOTS, (root) => {
+      const skillPath = `${root}/SKILL.md`;
+      assert.match(
+        readMarkdownSection(skillPath, "Boundary Commands"),
+        /Ask every question as clickable multiple choice through the app's own question tool, loading it first if needed\. Without one, ask in chat/u,
+        skillPath,
+      );
+      const intakePath = `${root}/references/interactive-intake.md`;
+      assertMatchesAll(
+        readMarkdownSection(intakePath, "Ask"),
+        [
+          /ask with clickable options through the app's own question tool/u,
+          /Without a question tool, ask the batch in chat/u,
+        ],
+        intakePath,
+      );
+    });
+  });
+
+  // Users could not tell what happened or what to do after a 4,000-word reply, so the reply answers those questions and nothing else.
+  it("tells the user what happened, what needs fixing and what to do", () => {
+    assertForEachTarget(CRITIQUE_ROOTS, (root) => {
+      const skillPath = `${root}/SKILL.md`;
+      assert.match(
+        readMarkdownSection(skillPath, "Phase 5 - Write the Report"),
+        /\*\*Write the reply:\*\* Follow \*\*Final Reply\*\* in `references\/interactive-intake\.md`/u,
+        skillPath,
+      );
+      const replyPath = `${root}/references/interactive-intake.md`;
+      const finalReply = readMarkdownSection(replyPath, "Final Reply");
+      assertMatchesAll(
+        finalReply,
+        [
+          /200 words or fewer/u,
+          /\*\*What happened:\*\*[^]*\*\*What needs fixing:\*\*[^]*\*\*What you need to do:\*\*[^]*path to the full report/u,
+          /If the request asked a question[^\n]*answer it first/u,
+          /which files changed, or that nothing has changed/u,
+          /every must-fix change, most serious first/u,
+          /25 words or fewer/u,
+          /more than five, use 12 words or fewer[^\n]*may take the reply past 200 words[^\n]*Never drop one to fit/u,
+          /more than five must-fix changes, recommend `\/goat-plan`/u,
+          /request set its own format or length[^\n]*replaces parts 1 and 2[^\n]*What you need to do[^\n]*last line[^\n]*serious point that is unresolved and any part that was not checked/u,
+          /Leave out finding IDs, severity and proof labels, reviewer names, call counts and hashes/u,
+          /serious point is unresolved[^\n]*name it/u,
+          /Nothing was saved[^\n]*offer to print the full report/u,
+          /forbade questions[^\n]*each open choice with what you assumed/u,
+          /asked about facts[^\n]*do not count towards the 200 words/u,
+          /plan already covers the fixes[^\n]*recommend starting it/u,
+        ],
+        replyPath,
+      );
+      assert.match(
+        readMarkdownSection(replyPath, "Questions During a Critique"),
+        /If edits are allowed and a plan already covers the must-fix changes, whoever wrote it[^\n]*"Start the plan" \(A\)[^\n]*only the milestones that cover those changes[^\n]*instead of making the changes separately[^\n]*other milestones must come first[^\n]*ask before starting them/u,
+        replyPath,
+      );
+    });
+  });
+
+  // The last question approves edits, so it has to show what the user has not read and keep unsaved findings one click away.
+  it("keeps unread and unsaved findings visible in the final question", () => {
+    assertForEachTarget(CRITIQUE_ROOTS, (root) => {
+      const questionPath = `${root}/references/interactive-intake.md`;
+      assertMatchesAll(
+        readMarkdownSection(questionPath, "Questions During a Critique"),
+        [
+          /"apply all"[^\n]*optional changes[^\n]*described only in the full report/u,
+          /if edits are allowed and more than five changes must be fixed[^\n]*"Plan the fixes"[^\n]*writes plan files only/u,
+          /Leave out the first when nothing must be fixed or edits are forbidden/u,
+          /nothing was saved[^\n]*"Show the full report"[^\n]*ask the final question again/u,
+          /limits options[^\n]*"Run it again" first, then "Look deeper"/u,
+        ],
+        questionPath,
+      );
+    });
+  });
+
+  // Agents copy the example's shape, so an example that breaks the limits would teach the long reply again.
+  it("keeps the example reply inside its own limits", () => {
+    assertForEachTarget(CRITIQUE_ROOTS, (root) => {
+      const replyPath = `${root}/references/interactive-intake.md`;
+      const example = /```text\n(\*\*What happened\*\*[^]*?)```/u.exec(
+        readMarkdownSection(replyPath, "Final Reply"),
+      )?.[1];
+      assert.ok(example, `${replyPath}: example reply missing`);
+      const wordCount = example.trim().split(/\s+/u).length;
+      assert.ok(
+        wordCount <= 200,
+        `${replyPath}: example is ${wordCount} words`,
+      );
+      const fixes = [...example.matchAll(/^\d+\. (.+)$/gmu)].map(
+        ([, fix]) => fix,
+      );
+      const promisedCount = /(\d+) things need fixing/u.exec(example)?.[1];
+      assert.equal(
+        fixes.length,
+        Number(promisedCount),
+        `${replyPath}: example must list every fix it counts`,
+      );
+      const wordLimit = fixes.length > 5 ? 12 : 25;
+      for (const fix of fixes) {
+        const fixWords = fix.split(/\s+/u).length;
+        assert.ok(
+          fixWords <= wordLimit,
+          `${replyPath}: ${fixWords} words: ${fix}`,
+        );
+      }
+      assert.doesNotMatch(
+        example,
+        /\bF-?\d|CRITICAL|HIGH|MEDIUM|STATIC|RUNTIME|CONCERNS|Phase \d/u,
+        replyPath,
+      );
+    });
+  });
+
+  // The wording check runs before the report check, so the text that passed the report check is the text the user reads.
+  it("runs goat-clarity on questions and the reply before the user sees them", () => {
+    assertForEachTarget(CRITIQUE_ROOTS, (root) => {
+      const skillPath = `${root}/SKILL.md`;
+      assert.match(
+        readMarkdownSection(skillPath, "Phase 5 - Write the Report"),
+        /\*\*Write the reply:\*\*[^\n]*\*\*Check the Wording\*\*[^]*\*\*Phase 5\.5/u,
+        skillPath,
+      );
+      const replyPath = `${root}/references/interactive-intake.md`;
+      assertMatchesAll(
+        readMarkdownSection(replyPath, "Check the Wording"),
+        [
+          /Before the user sees a batch of questions or the final reply, run `goat-clarity` on that text/u,
+          /\*\*Draft from Another Skill\*\* rule/u,
+          /Keep its summary out of chat/u,
+          /changes a fact, choice or limit[^\n]*keep your wording/u,
+          // The report check looks only for contradictions, so a fix missing from the reply would otherwise go unnoticed.
+          /compare the final reply with the report[^\n]*every must-fix change, every serious unresolved point and every part that was not checked[^\n]*before the report check/iu,
+        ],
+        replyPath,
+      );
+      for (const askingSection of ["Ask", "Questions During a Critique"]) {
+        assert.match(
+          readMarkdownSection(replyPath, askingSection),
+          /\*\*Check the Wording\*\*/u,
+          `${replyPath}: ${askingSection}`,
+        );
+      }
+    });
+  });
+
+  // Gate names, phase numbers and codes are instructions to the agent; printed in chat, they hide what the user needs to do.
+  it("keeps internal labels out of messages to the user", () => {
+    assertForEachTarget(CRITIQUE_ROOTS, (root) => {
+      const skillPath = `${root}/SKILL.md`;
+      const outputFormat = readMarkdownSection(skillPath, "Output Format");
+      assertMatchesAll(
+        outputFormat,
+        [
+          /\*\*Plain words:\*\*[^\n]*every progress update, question and reply/u,
+          /Phase numbers, gate names, agent letters[^\n]*belong in the saved record/u,
+          /progress update to one sentence/u,
+        ],
+        skillPath,
+      );
+      assert.doesNotMatch(
+        outputFormat,
+        /Gates[^\n]*retain full detail/u,
+        skillPath,
+      );
+      assert.match(
+        readMarkdownSection(skillPath, "Phase 5 - Write the Report"),
+        /Open each finding with two or three plain sentences: what is wrong and where, why it matters, how it was checked/u,
+        skillPath,
       );
     });
   });
@@ -334,7 +549,7 @@ describe("goat-critique limits set by the user", () => {
     assertForEachTarget(CRITIQUE_ROOTS, (root) => {
       const skillPath = `${root}/SKILL.md`;
       assert.match(
-        readMarkdownSection(skillPath, "Phase 5 - Synthesise"),
+        readMarkdownSection(skillPath, "Phase 5 - Write the Report"),
         /Ask First boundaries still need their own approval/u,
         skillPath,
       );
