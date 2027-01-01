@@ -74,7 +74,7 @@ Router Table row:
 
 | Resource | Path |
 |----------|------|
-| Tool playbooks (README index; tools e.g. browser-use, page-capture; disciplines e.g. changelog, release notes, prose style) | `.goat-flow/skill-docs/playbooks/` - read when a request names one, and BEFORE declaring a tool unavailable |
+| Tool playbooks (README index; tools e.g. browser-use, page-capture; disciplines e.g. changelog, release notes, prose style) | `.goat-flow/skill-docs/playbooks/` - read when a tool or discipline is named or its surface touched, and BEFORE declaring a tool unavailable |
 
 ## Optional: project infrastructure
 

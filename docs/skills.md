@@ -39,7 +39,7 @@ flowchart LR
 | [/goat-debug](#goat-debug) | Diagnosis-first debugging + investigate mode + browser evidence | No fixes until human reviews diagnosis | Bug or test failure, UI issues, exploring unfamiliar code |
 | [/goat-plan](#goat-plan) | Milestone planning with claim-based Proof | Human approval closes every milestone and the final plan | Create, update, reconcile or resume plans |
 | [/goat-review](#goat-review) | Structured code review + quality audit | Negative verification before presenting findings | Before merging, quality audits |
-| [/goat-critique](#goat-critique) | Multi-perspective critique of any artifact; planning interviews | Critique runs only with delegated sub-agents; blocks on unresolved disputes before synthesis | High-stakes decisions, plans, assessments |
+| [/goat-critique](#goat-critique) | Multi-perspective critique of any artifact; planning interviews | Critique runs only with delegated sub-agents; asks you everything once, after the report | High-stakes decisions, plans, assessments |
 | [/goat-security](#goat-security) | Threat-model-driven security assessment | MUST re-check framework/tooling mitigations before flagging findings | Before releases, after dependency changes, during audits |
 | [/goat-qa](#goat-qa) | Testing gap analysis, existing-test runs, browser checks, fix replay and manual scenario lists | Runs existing checks, prioritizes browser journeys, explains skips and replays fixes. On request, writes a ranked list of manual test scenarios to approve and a results file. Reports testing gaps and plans without writing tests. | After a milestone or 30-60 min of coding |
 | [/goat-clarity](#goat-clarity) | Bounded comment, documentation, naming, and private-placement remediation | Freezes writable paths before editing; an enumerated public-name rename set needs a second Scope v2 approval | When selected source code needs a clarity pass without behaviour changes |
@@ -300,17 +300,66 @@ Pass 3 is optional and requires explicit informed approval. An uncited or unreso
 
 Multi-perspective critique for a concrete artifact (plan, security assessment, debug hypothesis set, review findings, architecture proposal). goat-critique runs in one mode: full delegated, with Phases 1-5 plus mandatory meta-audit (5.5) and outcome capture (5.6). The host/root owns the lifecycle and human gates; spawned agents perform bounded critique, cross-exam, or meta-audit roles. Rationale: `.goat-flow/learning-loop/decisions/ADR-021-goat-critique-full-mode-only.md`.
 
-**Planning intake** is a separate entry that runs no critique. Ask to be interviewed for a plan and it asks only the open choices that would change the plan, three to five at a time, each with three short options and a recommendation; then it hands your answers, and any choice still open, to `/goat-plan`. Point it at an existing plan and it first checks the plan's cited paths and search anchors against the current code, recomputes its totals from their parts and compares its dates and dependencies with today and the plan folder, then asks about what is out of date. Intake spawns no critics and gives no critique verdict. For read-only work, `/goat-plan` reconciles an existing plan in Mode R or presents a new plan inline in Mode 2. A plan-only request ends with the plan, and an existing plan changes only when you ask for the update or approve it in your reply.
+**Planning intake** is a separate entry that runs no critique. Ask to be interviewed for a plan and it asks only the open choices that would change the plan, three to five at a time as clickable questions, each with three short options and a recommendation; then it hands your answers, and any choice still open, to `/goat-plan`. Point it at an existing plan and it first checks the plan's cited paths and search anchors against the current code, recomputes its totals from their parts and compares its dates and dependencies with today and the plan folder, then asks about what is out of date. Intake spawns no critics and gives no critique verdict. For read-only work, `/goat-plan` reconciles an existing plan in Mode R or presents a new plan inline in Mode 2. A plan-only request ends with the plan, and an existing plan changes only when you ask for the update or approve it in your reply.
 
-| Delegation | Phases |
-|------------|--------|
-| 3 critique agents (always), up to 3 cross-exam agents (conditional), 1 meta-agent (always) | 1-5: Generate → Compare → Cross-Examine → Clarify → Synthesise; 5.5: Meta-audit; 5.6: Outcome capture |
+**Agents:** 3 critique agents (always), up to 3 cross-exam agents (conditional), 1 meta-agent (always).
 
-**What you read:** The reply gives the verdict, the must-fix and optional changes, the findings behind them and what was not critiqued, then a short note on how the report was checked. Process details, such as the comparison matrix and tool-call counts, are kept in the saved record under `.goat-flow/logs/critiques/`. Choosing apply takes only the must-fix changes. Say "apply all" for the rest, or name the findings you want.
+| Phase | Name | What happens |
+|-------|------|--------------|
+| Step 0 | Confirm the Target | Works out what to critique and picks the closest criteria. Asks you only if the target is unclear |
+| 1 | Get Three Reviews | Three agents review it separately |
+| 2 | Check the Findings | Compares the three reviews and checks their claims against the source |
+| 3 | Settle Disagreements | Rechecks points the reviewers disagree on, and serious findings with thin support |
+| 4 | List the Open Choices | Notes each choice only you can make, and what the report assumes for it |
+| 5 | Write the Report | Writes the full report and the short reply you read |
+| 5.5 | Check the Report (meta-audit) | A separate agent checks the report before you see it |
+| 5.6 | Record the Decision (outcome capture) | Saves your answers, which changes you chose and whether each was made |
+
+**Starting:** The agent picks the criteria and tells you which ones it chose. It compares the result with the latest matching critique from the last 30 days. Before the reviews, it asks only if the target or the saved critique to resume is unclear, or the files have changed. For a file the critique fixed, it checks the version after the fix. Undoing that fix counts as a change.
+
+**Questions:** The agent finishes the report first, then asks everything in one sitting: each open choice, then what to do next. Each open choice offers two alternatives, Neither and Skip, and you can type your own answer. To combine the alternatives, tick both, or choose Both if your app allows only one answer. If your app shows too few options, type the missing one. A question where Both or Neither makes no sense is reworded, or leaves that option out. Without a question tool, the agent asks one choice per message. `/goat-clarity` checks the wording of the questions before you see them.
+
+The reply says what the report assumed for each open choice. If you skip a choice, the agent makes no edit that depends on it. Your answers are saved in their own record, and the checked report stays as it is. If you said no edits, you get the assumptions and only the last question. If the report was saved and there is nothing to change or decide, you get no questions.
+
+**What you read:** By default, the reply explains what happened, lists every must-fix change in order of importance, names optional changes and recommends a next step. It ends with the path to the full report. The 200-word limit excludes assumptions, small fixes, optional changes and notes on protected files. The reply can also run longer for fact checks or more than five must-fix changes. Before you see the reply, `/goat-clarity` checks the wording and the agent checks for missing changes, serious open points and unchecked parts.
+
+If you specify a format or length, it applies to the whole reply. If you ask for JSON only, you get JSON with no extra text or questions. The full report keeps the details that did not fit.
+
+The full report is saved under `.goat-flow/logs/critiques/`. It holds the verdict, every finding with its evidence, the optional changes, what was not critiqued and how the report was checked. If that report could not be saved, the reply says why and you can choose "Show the full report".
+
+**Asking for the fixes too:** Add "then fix it" to your request, and the agent makes the small changes before it replies. The reply lists them and names the files that changed. Everything else waits for your answer. A change counts as small only when all of these are true:
+
+- The fix itself was checked against the source.
+- It changes wording or a few lines in one file that the critique read and nobody has changed since.
+- It corrects or clarifies, without changing the scope, order, requirements or behaviour.
+- It does not depend on an open choice.
+- Your project does not protect the file, and does not need to approve that many changes together.
+
+If you also say "no questions", the agent makes every must-fix change that needs no approval, because it cannot ask you first. The reply lists what it changed and what it left.
+
+**What you choose:** The last question is clickable. It shows the choices below that fit the result, as many as your app allows:
+
+| Choice | What it does |
+|--------|--------------|
+| Make every change | Makes the must-fix and optional changes |
+| Make the must-fix changes | Leaves the optional ones |
+| Make the optional changes | Appears when nothing must be fixed |
+| Make the edits my answers need | Appears when no change is listed but a choice is open |
+| Plan the fixes | Writes a plan with `/goat-plan` and edits nothing else. Appears with more than five must-fix changes |
+| Start the plan | Replaces the three choices that fix or plan the must-fix changes when a plan already covers them. It starts only the milestones that cover them, and asks you first if others have to come before |
+| Look deeper at [subject] | Looks again at the part it names. No file changes |
+| Leave it as is | Changes nothing more |
+
+You can type any choice that does not fit, such as "make every change". You can also name the changes you want or type "run it again" for a new critique. A letter alone cannot approve edits. Your answers can narrow the changes you choose. If you skip a choice, any change that depends on it stays deferred, even when you approve the rest as a group or ask for a plan. If you said no edits, none of the choices change files or write a plan.
+
+**Protected files:** If a change touches a file your project protects, the reply names it, what was checked and how to undo the change. Your click then approves it. If the reply left any of that out, the agent asks you again before the edit.
+
+**After you choose:** The agent makes the edits and reads each one again. It then tells you what changed, what could not be changed, what is left and what to do next.
 
 **Example requests:**
 
-- "Critique this plan" runs the full critique.
+- "Critique this plan" runs the full critique and changes nothing until you choose.
+- "Critique this plan, then fix it" also makes the small fixes, then asks about the rest.
 - "Check this plan for stale facts" runs planning intake. Add "and any bad ideas" to get a critique that includes a fact check.
 - "Interview me before we write the plan" runs planning intake.
 - "Critique this plan, no questions, no edits" lists each open decision with a default and writes no file.
@@ -319,24 +368,24 @@ Multi-perspective critique for a concrete artifact (plan, security assessment, d
 
 ```mermaid
 flowchart TD
-    S0["Step 0\nConfirm artifact"] --> P1
+    S0["Step 0\nConfirm the Target"] --> P1
 
-    subgraph Generate["Phase 1: Generate"]
+    subgraph Generate["Phase 1: Get Three Reviews"]
         A["Agent A (Risk Focus)\nSKEPTIC/ANALYST/STRATEGIST\n+ footguns + lessons"]
         B["Agent B (Alternatives Focus)\nSKEPTIC/ANALYST/STRATEGIST\n+ git history + config"]
         C["Agent C (Fresh Eyes)\nArtifact + evaluation criteria ONLY\nNo project context"]
     end
 
     P1 --> Generate
-    Generate --> P2["Phase 2: Compare & Verify\nConsensus / Split / Unique"]
-    P2 --> P3["Phase 3: Cross-Examine\nSplits and weakly supported serious findings\nget checked against the source"]
-    P3 --> P4["Phase 4: Clarify\nPresent disputes to human"]
-    P4 -->|"BLOCKING GATE when questions exist"| P5["Phase 5: Synthesise\nConsensus + Resolved + Verified + Retracted\n+ Open Questions + What Wasn't Critiqued"]
-    P5 --> P55["Phase 5.5: Meta-audit\n1 isolated meta-agent"]
-    P55 -->|"BLOCKING GATE"| P56["Phase 5.6: Outcome capture\naccepted / rejected / deferred / partial"]
+    Generate --> P2["Phase 2: Check the Findings\nConsensus / Split / Unique"]
+    P2 --> P3["Phase 3: Settle Disagreements\nSplits and weakly supported serious findings\nget checked against the source"]
+    P3 --> P4["Phase 4: List the Open Choices\nWhat the report assumes for each"]
+    P4 --> P5["Phase 5: Write the Report\nConsensus + Resolved + Verified + Retracted\n+ Open Questions + What Wasn't Critiqued"]
+    P5 --> P55["Phase 5.5: Check the Report\n1 isolated meta-agent"]
+    P55 -->|"You answer everything in one sitting"| P56["Phase 5.6: Record the Decision\naccepted / rejected / deferred / partial"]
 ```
 
-**Key constraints:** MUST use real delegated sub-agent calls, not inline role-play. MUST run the meta-audit before the synthesis gate and capture outcomes only after the human responds. MUST restrict the fresh-eyes pass to artifact + evaluation criteria only (no project context). MUST include "What Wasn't Critiqued" with actual limits or a supported `none identified` statement within a declared scope; never leave it empty or invent a limit. MUST put low-confidence recommendation candidates under Open Questions until evidence supports them.
+**Key constraints:** MUST use real delegated sub-agent calls, not inline role-play. MUST run the meta-audit before asking the user anything and capture outcomes only after the human responds. MUST restrict the fresh-eyes pass to artifact + evaluation criteria only (no project context). MUST include "What Wasn't Critiqued" with actual limits or a supported `none identified` statement within a declared scope; never leave it empty or invent a limit. MUST put low-confidence recommendation candidates under Open Questions until evidence supports them.
 
 ---
 
@@ -520,6 +569,7 @@ Bounded cleanup for code comments, docstrings, human documentation, local/privat
 - **Recovering drafts:** When the last commit or staged version matches your file exactly, you can recover it from Git. Otherwise, including in folders without Git, `/goat-clarity` copies each file to a temporary folder before it changes the file, then tells you where the copies are. It gives you that location before editing too. Only permitted private undo copies can go outside the project. If it cannot save and verify a copy, it skips the file and explains why. Read-only checks make no copies.
 - **Credentials:** Obvious samples such as `your_api_key` do not stop it. If it finds any other credential, it leaves the whole file untouched, skips the undo copy and tells the owner where to look and what to rotate without showing the value. It names any dependent edits and formatters it skipped and says whether it verified masking from the first read onward.
 - **Data files and tables:** Say which text to reword, such as the closing reasons. You do not need to name the file, and it can be a manifest a tool reads. Only that text changes. IDs, codes, links, spacing and everything else in the file stay exactly as they were. It leaves a value alone and tells you when code or another service matches on it. Schemas, agent files (instructions, plans and configuration), package manifests, lockfiles and test fixtures stay read-only.
+- **Drafts from other skills:** `/goat-critique` hands its questions and final reply to `/goat-clarity` before you see them. It fixes unclear wording and keeps every fact and choice. It writes no file and adds no summary to the chat.
 - **Safety boundaries:** Never edits agent-control files (instructions, skills, playbooks, plans, or anything in a manifest beyond the text you ask to reword), generated or binary files, symlinks, or paths outside the selected target. Git state and GitHub state stay strictly read-only. If a PR URL does not match the local checkout and commit, `/goat-clarity` runs in a remote report-only lane from GitHub evidence without touching local files. If a formatter is configured for modified paths, it runs the repository's own formatter check before and after edits.
 - **Scope expansion and public renames (Scope v2):** Moving a private symbol inside one writable file is permitted only when you name the symbol and destination. Any broader move, extra file path, or enumerated public/exported identifier rename plus mechanical reference updates requires a second explicit approval listing every identifier, exact affected paths, and per-identifier compatibility impact (plus explicit user acceptance of any compatibility break). Public parameters in languages with named arguments, serialized fields or keys, and broader refactors go to `/goat-plan`. Scope v2 stays a blocking human gate even in delegated sub-agent runs.
 

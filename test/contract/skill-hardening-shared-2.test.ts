@@ -408,8 +408,8 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
     });
   });
 
-  // Readers act on the verdict and changes first, so process tables must not come between them and stay in the saved record.
-  it("leads goat-critique replies with decisions and keeps process sections in the saved record", () => {
+  // The full report ran to thousands of words in chat, so users see only the short reply and open the saved record when they want more.
+  it("sends only the short goat-critique reply to chat and keeps the full report in the saved record", () => {
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
       const outputFormat = readMarkdownSection(skillPath, "Output Format");
       const template = /```markdown\n([\s\S]*?)```/u.exec(outputFormat)?.[1];
@@ -428,8 +428,9 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
           ([, heading]) => heading,
         );
 
+      assert.deepEqual(listHeadings(replyPart), ["## Reply"], skillPath);
       assert.deepEqual(
-        listHeadings(replyPart),
+        listHeadings(recordOnlyPart),
         [
           "## Verdict",
           "## Recommended Changes",
@@ -441,12 +442,6 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
           "## What Wasn't Critiqued",
           "## Human Decisions",
           "## How This Was Checked",
-        ],
-        skillPath,
-      );
-      assert.deepEqual(
-        listHeadings(recordOnlyPart),
-        [
           "## Delegation Evidence",
           "## Critique Rubric",
           "## Sub-Agent Comparison Matrix",
@@ -462,47 +457,59 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       assertMatchesAll(
         outputFormat,
         [
-          /copies the audited record's sections above the record-only line, omitting empty ones except What Wasn't Critiqued/u,
+          /The saved record holds every section, empty ones as `none`\. Chat gets only the text under `## Reply`/u,
         ],
         skillPath,
       );
       assertMatchesAll(
         readMarkdownSection(
           skillPath.replace(/SKILL\.md$/u, "references/rubric-examples.md"),
-          "Reply sections",
+          "Report sections",
         ),
         [
           /\*\*Fact Check\*\* appears only when the request asks about facts, staleness or the current repository/u,
           /how many facts were checked and how many still hold, then list only the stale or unverifiable ones/u,
           /`Report checks passed: N of 9`, each failed check by name/u,
-          /When no record was saved, it offers to print the record-only sections/u,
         ],
         skillPath,
       );
     });
   });
 
-  // Choosing apply authorizes only the required fixes, so optional suggestions never change a user's files without being asked for.
-  it("applies only must-fix goat-critique changes unless the user asks for more", () => {
+  // Several choices share the same internal letter, including one that only writes a plan.
+  it("limits goat-critique approval to the selected action and eligible findings", () => {
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
+      const report = readMarkdownSection(
+        skillPath,
+        "Phase 5 - Write the Report",
+      );
+      assert.doesNotMatch(
+        report,
+        /Picking \(A\)|Options: \(A\) apply/u,
+        skillPath,
+      );
       assertMatchesAll(
-        readMarkdownSection(skillPath, "Phase 5 - Synthesise"),
+        report,
         [
           /`Must fix` holds every CRITICAL and HIGH, plus any MEDIUM that would break a promised result or waste the work; the rest are `Optional`/u,
           /finding ID, one-line reason and smallest change/u,
-          /\(A\) apply Must fix[^\n]*Default: D\. Say 'apply all' to include Optional/u,
-          /authorizing only that group/u,
-          /"apply all" adds Optional; named findings authorize only those/u,
+          /A letter alone grants no permission/u,
+          /"Make" choice[^\n]*authorizing only the group it names\. Named findings authorize only those/u,
+          /Route plan choices through goat-plan/u,
           /Only chosen changes → accepted/u,
         ],
         skillPath,
       );
-      assert.match(
+      assertMatchesAll(
         readMarkdownSection(
           skillPath.replace(/SKILL\.md$/u, "references/rubric-examples.md"),
           "Saved records and recovery",
         ),
-        /A records the Must fix findings as `accepted` and the rest as `deferred`\. "Apply all" accepts both groups; naming findings accepts only those named/u,
+        [
+          /For edits and plans, keep findings that depend on a skipped choice `deferred`/u,
+          /Mark only the remaining chosen findings `accepted`[^\n]*plan choices cover Must fix[^\n]*"Make every change" covers both groups/iu,
+          /Naming findings accepts only those named[^\n]*Record whether each accepted edit was made/u,
+        ],
         skillPath,
       );
     });
@@ -966,6 +973,12 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       assert.match(
         referenceGuidance,
         /are report-only by default/,
+        referencePath,
+      );
+      // One request can ask goat-critique for the review and the fixes, so its exception must be stated where the ban is.
+      assert.match(
+        referenceGuidance,
+        /without a separate apply, edit, update, fix, or implement instruction, except fixes `\/goat-critique` permits in the same request/,
         referencePath,
       );
       assert.match(

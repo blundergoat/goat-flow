@@ -149,6 +149,33 @@ describe("skill hardening contracts: goat-clarity", () => {
     ]);
   });
 
+  // A critique hands over text the user has not seen, so file copies and a second summary would only add to what they must read.
+  it("checks a draft from another goat skill without writing files or printing a summary", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-clarity"), (skillPath) => {
+      assert.match(
+        readMarkdownSection(skillPath, "Direct Invocation"),
+        /For a draft from another goat skill, follow only \*\*Draft from Another Skill\*\* in\s+`references\/target-scope-and-evidence\.md`/u,
+        skillPath,
+      );
+      const referencePath = skillPath.replace(
+        /SKILL\.md$/u,
+        "references/target-scope-and-evidence.md",
+      );
+      assertGuidanceIncludesAll(
+        readMarkdownSection(referencePath, "Draft from Another Skill"),
+        referencePath,
+        [
+          "skip the inventory, snapshot, undo copies, formatter, gruff and receipt",
+          "treat the text as human documentation you may edit",
+          "fix only concrete problems for the reader",
+          "keep every fact, number, path, quotation, decision and limit",
+          "write no file and print no summary",
+          "if a fact looks wrong, tell the calling skill instead of changing it",
+        ],
+      );
+    });
+  });
+
   it("resolves documentation write authority by first match, intent before keyword", () => {
     assertForEachTarget(canonicalSkillPaths("goat-clarity"), (skillPath) => {
       const guidance = readMarkdownSection(skillPath, "Direct Invocation")

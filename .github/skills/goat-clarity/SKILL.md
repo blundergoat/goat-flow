@@ -20,6 +20,9 @@ Accept one target form:
 Listed paths form one inventory; a PR URL or `uncommitted files` cannot be combined with paths. Ask
 for a target when none is supplied; refuse an ambiguous or combined selector.
 
+For a draft from another goat skill, follow only **Draft from Another Skill** in
+`references/target-scope-and-evidence.md`.
+
 Resolve write authority by first match. "Check and shorten" or "review and fix" the same files is an edit request. "Check and suggest" is not.
 Otherwise an explicit report/review/check request makes source code, test source and human documentation read-only. Diagnose and report without asking for edit permission.
 
@@ -152,7 +155,7 @@ Before a rename, name the incumbent's concrete false, missing, or misleading cla
 A preference for different synonyms is insufficient. If the name is accurate, keep its bytes.
 
 A local or private rename needs every reference inside writable paths. Reject cryptic/overstated
-names and preserve a compliant incumbent. Route placement through the reference’s Placement Decision;
+names. Route placement through the reference’s Placement Decision;
 public/exported, cross-file, or uncertain findings require Scope v2, never compensating prose.
 
 ### 2. Diagnose comments and documentation
@@ -176,8 +179,8 @@ a failing test, broken invariant, or reproduced bug), not an unupdated comment a
 incoming rename. When the incoming diff changes a flag, symbol, or value in code and leaves an
 in-scope comment citing the old name, update the stale in-scope comment while leaving still-valid uses
 of the old name intact, and report any stale mention in unselected files with path and semantic anchor
-without editing them. Before rewriting a block governed by multiple rules, state its
-expected final shape and check every applicable rule against that shape.
+without editing them. Before rewriting a block governed by multiple rules, check its
+expected final shape against every applicable rule.
 
 Describe the current contract. Follow `code-comments.md`: keep history only for a current compatibility obligation or a checkable removal trigger.
 Never cite gitignored paths, local state, or removed symbols. Keep other provenance only when it supplies the durable contract, removal trigger, or
@@ -282,7 +285,7 @@ Summary: <paste-ready pull-request summary when requested or needed for headless
 
 Complete the reference's formatter-capability record: `READY` requires baseline and final results; `NOT_FOUND` requires discovery evidence; `AMBIGUOUS` blocks mutation. Only the no-eligible-unit exit or an established read-only lane may omit it, with a reason.
 
-With no diagnosed findings, use a compact summary. Never combine unlike units.
+With no diagnosed findings, use a compact summary.
 
 ## Routing
 
@@ -292,4 +295,4 @@ With no diagnosed findings, use a compact summary. Never combine unlike units.
 - Send security assessment to `goat-security`.
 - Send compatibility, public migration, or broader refactoring plans to `goat-plan`.
 
-Routing records deferred work; it never expands writes or invokes another workflow silently.
+Routing never expands writes or invokes another workflow silently.

@@ -11,7 +11,7 @@ For shared meta-references inherited by goat-* skills (preamble on every invocat
 
 ## How to use this index
 
-1. Find the row for the tool you were asked to use or the file you are about to change. The request does not have to name it. Editing `CHANGELOG.md`, a README, a test or a GitHub Actions workflow is enough.
+1. Find the row for the tool you were asked to use or the file you are about to change, review or test. The request does not have to name it. Editing `CHANGELOG.md`, a README, a test or a GitHub Actions workflow is enough.
 2. Open the playbook and follow its **Availability Check** first.
 3. Call a tool unavailable only after that check and the playbook's fallback have both failed. Do not rely on the harness tool list alone. Many of these tools are ordinary commands, sometimes in `~/.local/bin/`.
 
@@ -38,7 +38,7 @@ For skill testing and hardening, load `skill-quality-testing.md` beside this REA
 | [`answering-review-comments.md`](./answering-review-comments.md) | You deal with automated review comments on your own pull request | Optional `gh` |
 | [`ticket-notes.md`](./ticket-notes.md) | You write ticket notes: kick-off (KO), developer update, walk-through (WT), post-deploy plan or result, or a review comment that sums up a saved review | Nothing |
 | [`changelog.md`](./changelog.md) | You write or edit `CHANGELOG.md` | Nothing |
-| [`release-notes.md`](./release-notes.md) | Writing or reviewing release notes for end users (GitHub release body, blog post, email, in-app banner, social): GitHub release template, one-line highlights, breaking changes, upgrade steps, draft check, multi-surface consistency. Derives from `changelog.md` | n/a (release-notes discipline) |
+| [`release-notes.md`](./release-notes.md) | You write or review release notes: a GitHub release, blog post, email, in-app banner or social post | Nothing |
 | [`actionlint.md`](./actionlint.md) | You edit or review a GitHub Actions workflow (`.github/workflows/*.yml` or `.github/workflows/*.yaml`), or the request names actionlint. Other YAML is out of scope | Optional `actionlint` CLI |
 
 ### Code

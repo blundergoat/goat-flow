@@ -113,7 +113,7 @@ Before editing an artifact, read its directory's `README.md` for the format. Cha
 |----------|------|
 | Learning loop | `.goat-flow/learning-loop/footguns/`, `.goat-flow/learning-loop/lessons/`, `.goat-flow/learning-loop/patterns/`, `.goat-flow/learning-loop/decisions/` |
 | Skill reference (meta) | `.goat-flow/skill-docs/` (skill-preamble.md on every skill invocation; skill-conventions.md on full-depth) |
-| Skill playbooks (tools) | `.goat-flow/skill-docs/playbooks/` (README index; read for named tool/discipline asks and before declaring unavailable) |
+| Skill playbooks (tools) | `.goat-flow/skill-docs/playbooks/` (README index; read when a tool or discipline is named or its surface touched, and before declaring unavailable) |
 | Orientation | `.goat-flow/architecture.md`, `.goat-flow/code-map.md`, `.goat-flow/glossary.md` |
 | Installed skills (runtime mirror) | `.agents/skills/` |
 | Workflow | `workflow/skills/` (canonical), `workflow/setup/`, `workflow/evaluation/` and packaged scanner rules in `workflow/security/` |
