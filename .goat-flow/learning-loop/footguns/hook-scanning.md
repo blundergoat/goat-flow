@@ -1,6 +1,6 @@
 ---
 category: hook-scanning
-last_reviewed: 2026-12-28
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** What a hook-driven scanner can and cannot see: changed-file enumeration, diff and rename detection, gitignore and gitattribute interactions, and language or block parsing. Hook registration, launcher runtime, and policy-module behaviour live in `hooks.md`; execution cost lives in `hook-performance.md`; installation and per-agent config live in `hook-installation.md`.
@@ -93,7 +93,7 @@ To check the hidden lines, ask Git for them with `--text`, and only for content 
 
 **Evidence:** `src/hooks/post-turn/scanner.mts` (search: `recordBinaryPaths`) builds its inventory from `git diff --numstat`; `.gitattributes` (search: `package-lock.json`) previously carried `binary`, so numstat emitted `-\t-\tpackage-lock.json` while `file` reported JSON text with zero NUL bytes. Switching to `text -diff` did not fix it; only removing `-diff` restored `2\t2\tpackage-lock.json`. Current Node owner: `src/hooks/post-turn/scanner.mts` (search: `recordBinaryPaths`).
 
-On 2026-12-22, Stop released a staged merge conflict and a literal password in a `-diff` file whose working copy was binary. `src/hooks/post-turn/scanner.mts` (search: `scanHiddenStagedText`) now checks those lines. Review of the first version found that a failed Git lookup read as "no committed copy" and still ended with "No action required". See `test/integration/post-turn-safety-binary-gap.test.ts` (search: `blocks clean hidden text when Git cannot`).
+On 2026-12-22, Stop released a staged merge conflict and a literal password in a `-diff` file whose working copy was binary. `src/hooks/post-turn/scanner.mts` (search: `scanHiddenText`) now checks those lines. Since 2027-01-02 it checks working text the same way. Before that, clean text blocked every Stop after a `-diff` lock file update or after an edit removed a NUL byte. Review of the first version found that a failed Git lookup read as "no committed copy" and still ended with "No action required". See `test/integration/post-turn-safety-binary-gap.test.ts` (search: `blocks clean hidden text when Git cannot`).
 
 A bare copy does not escape it: Git 2.43 reads a bare repository's attributes from HEAD. With `* -diff` or `* binary` committed, real Gitleaks 8.30.1 scanning goat-flow's history copy exited 0 with no leads. Writing `* diff` to the copy's `info/attributes`, which outranks committed files, restored every change, binary files included. Owner: `src/cli/security/git-history.ts` (search: `COPY_ATTRIBUTES`).
 
@@ -135,6 +135,8 @@ Git left an unmerged image out of the diff while its working copy matched `HEAD`
 Stop also blocked on a submodule conflict because it tried to read a commit as a file. Keep mode `160000` entries in the index comparison and skip them when reading file contents. See `src/hooks/post-turn/scanner.mts` (search: "distinctBlobs") and `test/integration/post-turn-safety-binary-gap.test.ts` (search: "warns once for a submodule conflict").
 
 **Verification:** Recheck working files after the staged reads. A change during that interval previously produced a “No action required” warning. See `test/integration/post-turn-safety-binary-gap.test.ts` (search: `blocks a working file changed`). When testing the diagnostic cap, use separate gaps. Grouped binary files count as one row per repository. See `test/integration/post-turn-safety-controller.test.ts` (search: `keeps a deciding later-child finding`).
+
+On 2027-01-02 a test changed a staged binary while its working file was unreadable. Stop reported only the read failure and missed the change to the index. Skip the working file's identity check only. Always compare the staged versions again before allowing a repeated Stop to end. See `test/integration/post-turn-safety-binary-gap.test.ts` (search: "rechecks a staged binary") and `src/hooks/post-turn/scanner.mts` (search: "scanBinaryCopies").
 
 After regenerating the Stop hook, `test/integration/hook-provider-captures.test.ts` (search: `reports the December Claude Stop deliveries`) identified four more changed runtime files. Check the exact list against the generated files. Keep those captures labelled as earlier builds until a new capture verifies delivery.
 

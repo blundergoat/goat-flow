@@ -196,7 +196,10 @@ describe("setup --apply installer upgrade migrations", () => {
         [
           'import { readFileSync } from "node:fs";',
           'const payload = JSON.parse(readFileSync(0, "utf8"));',
-          'if (payload.tool_input.command === "git push origin main") { process.stderr.write("BLOCKED: Policy fixture: prior Git protection\\n"); process.exit(2); }',
+          'const blocked = payload.tool_input.command === "git push origin main";',
+          'if (blocked) process.stderr.write("BLOCKED: Policy fixture: prior Git protection\\n");',
+          // The launcher refuses a guard without this line, because an emptied or cut-off file would allow every command.
+          "process.exitCode = await Promise.resolve(blocked ? 2 : 0);",
           "",
         ].join("\n"),
       );

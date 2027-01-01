@@ -9,7 +9,7 @@ import { relative, resolve } from "node:path";
 import { HOOK_STDERR_RETENTION_LIMIT_BYTES } from "../hook-output.mjs";
 import { analyzerTarget, isTypeScriptModule, object, ownerRoot, ownerSettings, variant, } from "./scope.mjs";
 import { changedRanges } from "./ranges.mjs";
-import { capabilities, discoverAnalyzer, invokeAnalyzer, parseReply, rerunAnalyzer, timeoutSeconds, } from "./analyzer.mjs";
+import { capabilities, capabilityKey, discoverAnalyzer, invokeAnalyzer, parseReply, rerunAnalyzer, scanCapabilities, timeoutSeconds, } from "./analyzer.mjs";
 /** Last line of a findings report, pointing the agent at the triage playbook. */
 export const footer = "For triage: consult .goat-flow/skill-docs/playbooks/gruff-code-quality.md";
 /**
@@ -431,6 +431,10 @@ function failedAnalysis(ctx, detail, args) {
         : new TextDecoder().decode(bytes.subarray(0, HOOK_STDERR_RETENTION_LIMIT_BYTES - 3), { stream: true }) + "…";
     return failure(ctx, "analyzer-failed", `${rerunAnalyzer(ctx.command, args, ctx.target)}\n${excerpt}`);
 }
+/** Say how long the analyzer had before the hook stopped its scan. */
+function scanTimeoutMessage(binary) {
+    return `${binary} exceeded ${timeoutSeconds(binary)}s while checking this edit`;
+}
 /**
  * Choose the process failure before reading diagnostic fields from the result.
  *
@@ -443,7 +447,7 @@ function failedAnalysis(ctx, detail, args) {
  */
 function contractFailure(reply, output, ctx, version, args) {
     if (reply.timedOut)
-        return failure(ctx, "analyzer-timeout", `${ctx.binary} exceeded ${timeoutSeconds(ctx.binary)}s while checking this edit`, "execution-timeout", 70);
+        return failure(ctx, "analyzer-timeout", scanTimeoutMessage(ctx.binary), "execution-timeout", 70);
     const statuses = version === "gruff.hook.v1" ? [0] : [0, 1, 2];
     if (!statuses.includes(reply.status ?? -1))
         return failedAnalysis(ctx, reply.stderr ||
@@ -525,20 +529,28 @@ function addDiagnostics(fileResult, output, ctx) {
     fileResult.omittedFindings += Math.max(0, fileResult.findings.length - 20);
     fileResult.findings = fileResult.findings.slice(0, 20);
 }
-/**
- * Run the negotiated hook contract and preserve failures that prevent trusting its findings.
- *
- * @param ctx - resolved analyzer, requested file and its scope
- * @param version - protocol revision advertised by the analyzer
- * @param changedRangesFlag - optional native flag for the current edit's changed lines
- * @returns the verified file outcome or a diagnostic that explains missing coverage
- */
-async function contractResult(ctx, version, changedRangesFlag) {
+/** Start the analyzer on this file, sending the edited lines only when a flag is given. */
+async function runScan(ctx, changedRangesFlag) {
     const args = ["hook", "--format", "json"];
     if (changedRangesFlag)
         args.push(changedRangesFlag, ctx.ranges);
     args.push(ctx.operand);
     const reply = await invokeAnalyzer(ctx.command, args, ctx.target, ctx.binary, ctx.deadlineMs);
+    return { args, changedRangesFlag, reply };
+}
+/**
+ * Apply the negotiated hook contract and preserve failures that prevent trusting its findings.
+ *
+ * @param ctx - resolved analyzer, requested file and its scope
+ * @param version - protocol revision advertised by the analyzer
+ * @param changedRangesFlag - optional native flag for the current edit's changed lines
+ * @param earlier - scan that already ran for this file, reused when it sent the same flag
+ * @returns the verified file outcome or a diagnostic that explains missing coverage
+ */
+async function contractResult(ctx, version, changedRangesFlag, earlier) {
+    const { args, reply } = earlier && earlier.changedRangesFlag === changedRangesFlag
+        ? earlier
+        : await runScan(ctx, changedRangesFlag);
     const output = parseReply(reply.stdout);
     const failed = contractFailure(reply, output, ctx, version, args);
     if (failed)
@@ -595,7 +607,7 @@ function prepareFile(root, path) {
     if (!target && isTypeScriptModule(path))
         return null;
     if (!target)
-        return setupFailure(path, owner, "analyzer-config-missing", `No .${binary}.yaml or .${binary}.yml config owns this edited file. Add .${binary}.yaml in the analyzer's project, or opt this folder out in its nested .goat-flow/config.yaml with hooks.gruff-code-quality.enabled: false.`);
+        return setupFailure(path, owner, "analyzer-config-missing", `No .${binary}.yaml or .${binary}.yml config owns this edited file, so Gruff cannot check it. Add .${binary}.yaml in the analyzer's project to check this language. Later edits may not repeat this notice.`);
     if ("ambiguousRoot" in target)
         return setupFailure(path, target.ambiguousRoot, "analyzer-config-ambiguous", `Both .${binary}.yaml and .${binary}.yml exist in ${relative(root, target.ambiguousRoot) || "."}. Keep a single analyzer config there.`);
     const found = discoverAnalyzer(root, owner, target.root, binary);
@@ -654,6 +666,40 @@ function supportsTypeScriptModules(caps) {
     const release = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/u.exec(caps.analyzerVersion);
     return !!release && (Number(release[1]) > 0 || Number(release[2]) >= 7);
 }
+/**
+ * Try the first file before starting a separate capability probe. Later files share the result for this analyzer and config root.
+ * A timeout consumes the file's budget. Probe only when the reply lacks information needed to trust the scan or decide module support.
+ *
+ * @param ctx - edited file and the analyzer selected for it
+ * @param ranges - edited lines, sent only when Claude's own event supplied them
+ * @param unscanned - pending range diagnostic, or null to scan now. Only a supported TypeScript module should report a pending diagnostic.
+ * @param cache - answers already learned during this hook run
+ * @returns the capabilities or failure, plus any completed scan the caller can reuse when its range flag matches
+ */
+async function identifyAnalyzer(ctx, ranges, unscanned, cache) {
+    const { command, target, binary, deadlineMs } = ctx;
+    const key = capabilityKey(command, target);
+    let scan;
+    if (!unscanned && !cache.has(key)) {
+        const flag = ranges.fromClaudeEvent ? "--changed-ranges" : undefined;
+        scan = await runScan(ctx, flag);
+        // A hanging scan has used this file's time, so the analyzer is not started again.
+        if (scan.reply.timedOut) {
+            const message = scanTimeoutMessage(binary);
+            return { probe: { error: "analyzer-timeout", message } };
+        }
+        const answer = scanCapabilities(scan.reply, flag);
+        if (answer) {
+            // A .ts edit can use a versionless scan, but caching it would silently exclude a later .mts or .cts file.
+            if (answer.analyzerName !== "gruff-ts" || answer.analyzerVersion)
+                cache.set(key, answer);
+            else if (!isTypeScriptModule(ctx.path))
+                return { probe: answer, scan };
+        }
+    }
+    const probe = await capabilities(command, target, binary, cache, deadlineMs);
+    return scan ? { probe, scan } : { probe };
+}
 /** Explain a whole-file scan on stderr so clean edits leave provider replies quiet. */
 function explainWholeFileScan(path, status) {
     if (status === "whole-file")
@@ -700,18 +746,18 @@ export async function inspectFile(request, root, path, count, allowCached, manag
         ranges: ranges.text,
         managed,
     };
-    const probe = await capabilities(command, target.root, binary, cache, deadlineMs);
+    const { probe, scan } = await identifyAnalyzer(ctx, ranges, unscanned, cache);
     const caps = checkCapabilities(ctx, probe, selected.setting);
     if (!caps || "outcome" in caps)
         return caps;
-    return scanEligibleFile(ctx, caps, ranges, unscanned);
+    return scanEligibleFile(ctx, caps, ranges, unscanned, scan);
 }
 /** Contract: only eligible files report range failures. Label every verified finding from a whole-file move. */
-async function scanEligibleFile(ctx, caps, ranges, unscanned) {
+async function scanEligibleFile(ctx, caps, ranges, unscanned, scan) {
     if (unscanned)
         return unscanned;
     explainWholeFileScan(ctx.path, ranges.status);
-    const checked = await contractResult(ctx, caps.version, ranges.fromClaudeEvent ? caps.changedRangesFlag : undefined);
+    const checked = await contractResult(ctx, caps.version, ranges.fromClaudeEvent ? caps.changedRangesFlag : undefined, scan);
     if (ranges.status === "whole-file-move" && checked.verified) {
         for (const finding of checked.findings)
             finding.message = `Whole-file scan after move. ${finding.message}`;

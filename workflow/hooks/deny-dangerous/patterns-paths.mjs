@@ -4,7 +4,7 @@
 import { posix } from "node:path";
 import { asciiLowerCase, policyFileFilterMaySelect, } from "../policy-input.mjs";
 import { splitPolicyTopLevelPipelineStages, } from "../policy-segments.mjs";
-import { normalizePolicyCommandCandidate, stripPolicyShellRedirections, } from "../policy-syntax.mjs";
+import { normalizePolicyCommandCandidate, stripPolicyShellRedirections, syntaxRefusal, } from "../policy-syntax.mjs";
 import { inspectGitCommand, normalizeGitPolicyCandidate, } from "./git-command.mjs";
 import { ghSkipOptionsIndex } from "./github-command.mjs";
 import { joinPolicyShellWords, splitPolicyShellWords, stripPolicyShellQuotesForPathScan, } from "../policy-words.mjs";
@@ -201,7 +201,15 @@ function lastTarBundleValue(words, start) {
     const bundle = words[start] ?? "";
     if (bundle.startsWith("-"))
         return -1;
-    return (start + [...bundle].filter((letter) => !tarFlags.test(`-${letter}`)).length);
+    return (start +
+        Array.from(bundle).filter((letter) => !tarFlags.test(`-${letter}`)).length);
+}
+/**
+ * Whether an `--exclude` after this word is a real option, and not a value that the word takes.
+ * A word that starts with `$`, a backtick or `{` can turn into an option. `-` alone is standard output, and `--file=x` has its value.
+ */
+function takesNoValue(flags, previous = "") {
+    return /^(?:[^-$`{]|-$|--[^=]+=)/u.test(previous) || flags.test(previous);
 }
 /**
  * `tar` and `rsync` leave out the files that `--exclude` names, so its value is never read. Files after `--`, and the list that
@@ -223,10 +231,7 @@ function archiveExclusionData(words, start, commandVerb) {
             patternIndices.add(index);
         if (word !== "--exclude" || index <= lastBundleValue)
             continue;
-        const previous = words[index - 1] ?? "";
-        // A word that starts with `$`, a backtick or `{` can turn into an option. `-` alone is standard output, and `--file=x` has its value.
-        const takesNoValue = /^(?:[^-$`{]|-$|--[^=]+=)/u.test(previous) || flags.test(previous);
-        if (takesNoValue)
+        if (takesNoValue(flags, words[index - 1]))
             patternIndices.add(++index);
     }
     return patternIndices;
@@ -1045,7 +1050,6 @@ export function literalOutputPrefixCandidate(command) {
         .join("");
     return prefixText + split.redirects.join(" ") + " ";
 }
-const secretSyntaxRefusal = "Cannot inspect command syntax; use a literal executable and supported wrapper options.";
 /** Join words as Bash `printf '%s '` does: each word gets a trailing space, and no words still print one space. */
 function spaceTerminatedWords(words) {
     return words.length === 0 ? " " : words.map((word) => `${word} `).join("");
@@ -1084,12 +1088,12 @@ async function credentialDisclosureDenial(command, options) {
     });
     const token = isGhTokenDisclosure(command);
     if (token === null)
-        return secret(secretSyntaxRefusal);
+        return secret(syntaxRefusal);
     if (token)
         return secret("GitHub authentication token output exposes a stored credential to the agent. Use gh auth status without token display.");
     const candidate = normalizeGitPolicyCandidate(command);
     if (candidate === null)
-        return secret(secretSyntaxRefusal);
+        return secret(syntaxRefusal);
     const inspection = await inspectGitCommand(candidate, options);
     if (inspection.kind === "unresolved")
         return {
@@ -1172,18 +1176,19 @@ export async function checkSecretSegment(context, options) {
         (!isEnvMetadataCheck(context) &&
             commandTouchesSecret(context, scan.text, disclosure.git));
     if (touches === null)
-        return { scope: "secret", reason: secretSyntaxRefusal };
-    return touches ? secretFileDenial(context.verb) : null;
+        return { scope: "secret", reason: syntaxRefusal };
+    return touches ? secretFileDenial() : null;
 }
 /**
  * Use the same refusal for shell commands and native file tools.
  *
- * @param name - shell verb or final filename
+ * @param fileName - final filename from a file tool; left out for shell commands, whose words can hold anything
  * @returns the secret policy's denial for the provider
  */
-export function secretFileDenial(name) {
+export function secretFileDenial(fileName = "") {
     return {
         scope: "secret",
-        reason: `Secret-file access (${name}). Reading or editing .env / SSH/AWS/GCP keys / credentials through the agent is an exfil risk. Use a checked-in example or ask the user for sanitized fields.`,
+        reason: `Secret-file access${fileName && ` (${fileName})`}. ` +
+            "Reading or editing .env / SSH/AWS/GCP keys / credentials through the agent is an exfil risk. Use a checked-in example or ask the user for sanitized fields. To see whether a project file exists, list its folder, e.g. ls -la config.",
     };
 }

@@ -151,7 +151,7 @@ describe("bounded large-report heredoc transport", () => {
         command,
       );
       assert.equal(result.status, 2, result.stderr);
-      assert.match(result.stderr, /16384-byte policy inspection limit/u);
+      assert.match(result.stderr, /heredoc's text was read as commands/u);
     }
   });
 });

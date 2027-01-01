@@ -644,6 +644,14 @@ export function withStagedCopy(
   }
 }
 
+// Git would interpret a file named `:!a.md` as an instruction to exclude a.md.
+// Force literal paths for scan subprocesses and clear the inherited glob and case-folding options that conflict with literal matching.
+const LITERAL_PATHS = {
+  GIT_LITERAL_PATHSPECS: "1",
+  GIT_GLOB_PATHSPECS: "0",
+  GIT_ICASE_PATHSPECS: "0",
+};
+
 /** Every Git query shares the start time of the Stop request, including earlier inventory work. */
 interface ScanBudget {
   context: PostTurnContext;
@@ -678,6 +686,7 @@ export function runScanGit(
   if (timeout <= 0) return null;
   const result = spawnSync("git", args, {
     ...options,
+    env: { ...process.env, ...LITERAL_PATHS },
     timeout,
     windowsHide: true,
   });
@@ -850,7 +859,7 @@ export function readIndexStages(
   for (const chunk of pathBatches) {
     const result = runScanGit(
       budget,
-      ["--literal-pathspecs", "ls-files", "-s", "-z", "--", ...chunk],
+      ["ls-files", "-s", "-z", "--", ...chunk],
       { maxBuffer: maxBufferBytes },
     );
     if (!result) return "timeout";

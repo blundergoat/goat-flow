@@ -967,6 +967,8 @@ function noteOutputIsInert(
 interface HeredocBody {
   delimiter: string;
   stripTabs: boolean;
+  /** Bash reads the same body that the opener line shows. */
+  matchesReal: boolean;
   mask: boolean;
   requiresFinalBody: boolean;
 }
@@ -1029,17 +1031,18 @@ function appendHeredocBody(
 }
 
 /**
- * Replace each confirmed inert quoted heredoc body with one placeholder line so long report data is not counted as chained commands,
- * e.g. `cat > report.json <<'JSON'` plus its body becomes the opener, `__goat_quoted_heredoc_body__` and the closing `JSON` line.
- * A body stays visible unless the opener's consumers are inert, everything that receives their output only reads it, and an independent Bash-style scan
- * confirms the same opener, delimiter and body start;
- * a newly allowed setup name also requires the body to end the call.
- * here-strings, quoted or commented opener text, unquoted or partly quoted delimiters and nested arithmetic or case syntax therefore keep later lines inspectable.
+ * Replace a quoted heredoc body with one placeholder so the guards do not count report text as shell commands.
+ * The command parser and the Bash scan must agree on the body. The normal check also verifies its consumers and where their output goes.
+ * Setup commands admitted by the final-body rule lose that exemption if another command follows the delimiter.
  *
  * @param input - the complete multi-line command as the agent typed it
+ * @param asOwnCall - true only when choosing refusal advice after a denial. Treat each reader as a separate call.
  * @returns the command with backslash-continued opener lines joined and confirmed inert bodies masked; other lines are unchanged
  */
-export function maskSafeQuotedHeredocBodies(input: string): string {
+export function maskSafeQuotedHeredocBodies(
+  input: string,
+  asOwnCall = false,
+): string {
   const lines = input.split("\n");
   const confirmed = findConfirmedQuotedHeredocs(input);
   const outline = outlineCommands(input);
@@ -1054,7 +1057,9 @@ export function maskSafeQuotedHeredocBodies(input: string): string {
     output.push(`${logical}\n`);
     const body = heredocOpenerBody(logical, confirmed.get(index), start);
     if (body !== null) {
-      body.mask = shouldMaskQuotedBody(body, lines, index, outline, start);
+      body.mask = asOwnCall
+        ? body.matchesReal && noteOutputIsInert(outline, index, false)
+        : shouldMaskQuotedBody(body, lines, index, outline, start);
       index = appendHeredocBody(lines, index, body, output);
     }
   }
@@ -1115,6 +1120,7 @@ function heredocOpenerBody(
   return {
     delimiter,
     stripTabs,
+    matchesReal,
     ...heredocMaskDecision(consumers, start, matchesReal),
   };
 }

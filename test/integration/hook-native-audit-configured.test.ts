@@ -133,6 +133,7 @@ function createFixture(parent: string, provider: Provider) {
     import assert from "node:assert/strict";
     import { readFileSync, appendFileSync } from "node:fs";
     import { argv, cwd } from "node:process";
+    process.exitCode = await 0;
     const input=readFileSync(0,"utf8"), parsed=JSON.parse(input), provider=${JSON.stringify(provider)};
     const command=parsed.tool_input?.command??parsed.toolArgs?.command??parsed.toolCall?.args?.CommandLine;
     const shape=provider==="copilot"?{toolName:"bash",toolArgs:{command}}:provider==="antigravity"?{hookEventName:"PreToolUse",toolCall:{name:"run_command",args:{CommandLine:command}}}:{tool_name:"Bash",tool_input:{command}};

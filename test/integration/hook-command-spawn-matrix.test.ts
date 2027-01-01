@@ -25,6 +25,7 @@ import { managedHookEnvironment } from "../../src/cli/hooks-configured-runtime-e
 import {
   agentHookSpawnDescriptor,
   commandEntryReferencesSpec,
+  managedAgentHookDescriptor,
 } from "../../src/cli/server/agent-hook-command.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import {
@@ -98,7 +99,7 @@ interface RegisteredHandler {
  * @returns hostile-named project root ready for exact handler replay
  */
 function createRegisteredHostileProject(
-  agentId: "claude" | "codex" | "copilot" = "claude",
+  agentId: "claude" | "codex" | "copilot" | "antigravity" = "claude",
 ): string {
   const disposableParent = mkdtempSync(
     join(tmpdir(), "goat-flow-spawn-matrix-"),
@@ -113,6 +114,8 @@ function createRegisteredHostileProject(
   } else if (agentId === "codex") {
     mkdirSync(join(projectRoot, ".codex"), { recursive: true });
     writeFileSync(join(projectRoot, ".codex", "config.toml"), "\n");
+  } else if (agentId === "antigravity") {
+    mkdirSync(join(projectRoot, ".agents"), { recursive: true });
   } else {
     mkdirSync(join(projectRoot, ".github", "hooks"), { recursive: true });
   }
@@ -745,6 +748,38 @@ describe("catchable managed-file failures keep provider responses", () => {
         handlerDiagnostics(result),
       );
       assert.match(String(result.stderr), degradationCase.expectedStderr);
+    });
+  }
+
+  // An empty launcher exits 0 when it runs as its own process, which both hosts read as permission.
+  for (const agentId of ["copilot", "antigravity"] as const) {
+    it(`an empty or corrupt launcher refuses in ${agentId}'s own reply format`, () => {
+      const projectRoot = createRegisteredHostileProject(agentId);
+      const descriptor = managedAgentHookDescriptor(
+        PROFILES[agentId],
+        getHookSpec("deny-dangerous")!,
+      );
+      const replay = agentHookSpawnDescriptor(descriptor);
+      for (const source of ["", CORRUPT_MODULE_SOURCE]) {
+        writeFileSync(
+          join(projectRoot, ".goat-flow", "hooks", "run-hook.mjs"),
+          source,
+        );
+        const result = runWithFileStreams(
+          replay.command,
+          replay.args,
+          {
+            cwd: join(projectRoot, replay.cwd ?? "."),
+            encoding: "utf8",
+            timeout: 60_000,
+            windowsVerbatimArguments: replay.windowsVerbatimArguments,
+          },
+          denyPayload("git status"),
+        );
+        assert.equal(result.status, 0, handlerDiagnostics(result));
+        const reply = JSON.parse(String(result.stdout));
+        assert.equal(reply.permissionDecision ?? reply.decision, "deny");
+      }
     });
   }
 

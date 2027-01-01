@@ -7,8 +7,8 @@
  * The launcher passes through the event and delivers the result in the format the agent expects.
  */
 import { spawn } from "node:child_process";
-import { lstatSync, realpathSync, writeSync } from "node:fs";
-import { isAbsolute, relative, resolve, win32 } from "node:path";
+import { lstatSync, readFileSync, realpathSync, writeSync } from "node:fs";
+import { basename, isAbsolute, relative, resolve, win32 } from "node:path";
 import { captureHookProcessUntilDeadline, } from "./hook-supervisor.mjs";
 /** Detect the existing parent-escape and absolute-path forms; callers decide whether empty paths are allowed. */
 function isHookPathOutsideProject(relativeHookPath) {
@@ -45,13 +45,38 @@ export function hookScriptContainmentFailure(projectRoot, hookScriptPath) {
     }
     return null;
 }
+/** An empty script also exits successfully. For these hooks the agent could mistake silence for permission or a clean scan. */
+const SILENT_SUCCESS_HOOKS = new Set([
+    "deny-dangerous.mjs",
+    "deny-git-mutations.mjs",
+    "post-turn-safety.mjs",
+]);
 /**
- * Refuse linked or non-file scripts before the caller starts an evaluator.
+ * Detect interrupted writes that lost the exit assignment. This marker check cannot detect damage elsewhere in the script.
+ */
+function hookScriptContentFailure(hookScriptPath) {
+    if (!SILENT_SUCCESS_HOOKS.has(basename(hookScriptPath)))
+        return null;
+    let hookScriptText;
+    try {
+        hookScriptText = readFileSync(hookScriptPath, "utf8");
+    }
+    catch {
+        // An unreadable guard cannot establish a decision.
+        return "hook script could not be read";
+    }
+    // Older native releases use the same assignment, so a partial upgrade can still run the previous guard.
+    return hookScriptText.includes("process.exitCode = await ")
+        ? null
+        : "hook script is empty or incomplete. Do not retry. Ask the user to run `goat-flow hooks list . --format text` in their own terminal, from the project root, to see repair options";
+}
+/**
+ * Refuse linked, cut-off or non-file scripts before the caller starts an evaluator.
  * Reports the existing repair reason on filesystem races instead of throwing.
  *
  * @param projectRoot - selected checkout used to check each path component
  * @param hookScriptPath - candidate native evaluator
- * @returns a path shape or filesystem refusal, or null when the script can be inspected
+ * @returns the refusal reason, or null when the file passed the path checks and any required exit marker was present
  */
 export function hookScriptShapeFailure(projectRoot, hookScriptPath) {
     let stats;
@@ -83,7 +108,7 @@ export function hookScriptShapeFailure(projectRoot, hookScriptPath) {
     if (isHookPathOutsideProject(resolvedRelativeHookPath)) {
         return "hook script path escaped the project root";
     }
-    return null;
+    return hookScriptContentFailure(resolvedHookScriptPath);
 }
 /**
  * Run the verified hook after the caller has checked its paths and saved policy choices.

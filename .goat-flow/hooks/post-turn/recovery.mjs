@@ -553,6 +553,13 @@ export function withStagedCopy(maxSeconds, scan) {
         removeOwnedStagedCopy(directory);
     }
 }
+// Git would interpret a file named `:!a.md` as an instruction to exclude a.md.
+// Force literal paths for scan subprocesses and clear the inherited glob and case-folding options that conflict with literal matching.
+const LITERAL_PATHS = {
+    GIT_LITERAL_PATHSPECS: "1",
+    GIT_GLOB_PATHSPECS: "0",
+    GIT_ICASE_PATHSPECS: "0",
+};
 /**
  * Return whole milliseconds left for this scan. A subprocess needs at least one.
  * @returns time left, capped at the largest supported Node timer delay
@@ -577,6 +584,7 @@ export function runScanGit(budget, args, options) {
         return null;
     const result = spawnSync("git", args, {
         ...options,
+        env: { ...process.env, ...LITERAL_PATHS },
         timeout,
         windowsHide: true,
     });
@@ -726,7 +734,7 @@ export function collectIndexStages(records, paths) {
 export function readIndexStages(budget, pathBatches, maxBufferBytes) {
     const paths = new Map();
     for (const chunk of pathBatches) {
-        const result = runScanGit(budget, ["--literal-pathspecs", "ls-files", "-s", "-z", "--", ...chunk], { maxBuffer: maxBufferBytes });
+        const result = runScanGit(budget, ["ls-files", "-s", "-z", "--", ...chunk], { maxBuffer: maxBufferBytes });
         if (!result)
             return "timeout";
         if (result.error || result.status !== 0)

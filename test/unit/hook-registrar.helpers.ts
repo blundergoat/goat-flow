@@ -300,7 +300,12 @@ export const SUPPORTED_PROVIDER_HOOK_CASES = [
   {
     agent: PROFILES.copilot,
     hookId: "gruff-code-quality",
-    registrationTargets: [{ event: "postToolUse", matcher: null }],
+    registrationTargets: [
+      {
+        event: "postToolUse",
+        matcher: "apply_patch|create|edit|str_replace_editor",
+      },
+    ],
   },
 ] as const;
 
@@ -661,7 +666,7 @@ export function assertProviderDenyDescriptorsMatchInstallerContract(): void {
   const denyContractConfig = (agentId: string): Record<string, never> =>
     contract.agents[agentId]!.hooks[HOOK_IDENTIFIER]!.config;
 
-  // Codex keeps its deferred command bytes and adds the approved Windows override.
+  // Codex keeps its command bytes and adds the approved Windows override.
   const codexDescriptor = managedAgentHookDescriptor(PROFILES.codex, denySpec);
   // Keep the shell form that Codex reads from the user's registration.
   if (codexDescriptor.form !== "shell") {
@@ -693,14 +698,14 @@ export function assertProviderDenyDescriptorsMatchInstallerContract(): void {
     ],
   });
 
-  // Antigravity retains its one deferred command string byte-for-byte.
+  // Antigravity keeps its one command string byte-for-byte.
   const antigravityDescriptor = managedAgentHookDescriptor(
     PROFILES.antigravity,
     denySpec,
   );
   // Antigravity still relies on a shell command to start the installed hook.
   if (antigravityDescriptor.form !== "shell") {
-    assert.fail("Antigravity stays on its deferred shell registration");
+    assert.fail("Antigravity stays on its shell registration");
   }
   const antigravityContractRow = (
     denyContractConfig("antigravity") as {
@@ -711,14 +716,14 @@ export function assertProviderDenyDescriptorsMatchInstallerContract(): void {
   )[HOOK_IDENTIFIER].PreToolUse[0]!.hooks[0]!;
   assert.equal(antigravityContractRow.command, antigravityDescriptor.command);
 
-  // Copilot keeps the deferred command for Bash and the literal PowerShell override for Windows.
+  // Copilot keeps one quoted command for Bash and the literal PowerShell override for Windows.
   const copilotDescriptor = managedAgentHookDescriptor(
     PROFILES.copilot,
     denySpec,
   );
   // Copilot needs the shell launcher even when another agent can invoke the same hook directly.
   if (copilotDescriptor.form !== "shell") {
-    assert.fail("Copilot stays on its deferred shell registration");
+    assert.fail("Copilot stays on its shell registration");
   }
   const copilotContractRow = (
     denyContractConfig("copilot") as {

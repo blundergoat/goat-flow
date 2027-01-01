@@ -1,8 +1,6 @@
 /**
- * Checks the hook launcher the agent calls from its installed settings.
- *
- * Use when input validation, hook startup, or provider replies change.
- * CLI fixtures show how launch failures and decisions reach the caller.
+ * Exercise the installed launcher both as a CLI and as a module imported by an agent's bootstrap.
+ * The caller needs a complete reply before it exits, even if the output stream is slow or a dependency fails to load.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -28,8 +26,7 @@ import { restrictedConsumerEnvironment } from "../helpers/restricted-consumer-en
 const codexStop = "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
 
 /**
- * Copy declared hook files into one selected project; teardown owns its complete temporary parent.
- * It writes the copied hook files to the filesystem.
+ * Writes the declared hook files to a disposable project. Teardown removes the whole temporary parent.
  */
 function fixture(t: TestContext) {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), "goat-native-cli-")));
@@ -57,8 +54,7 @@ function fixture(t: TestContext) {
 }
 
 /**
- * Invoke the installed CLI with literal argv, finite stdin and no shell on PATH.
- * It spawns the installed CLI through Node.
+ * Spawns the installed CLI through Node with literal arguments, finite stdin and no shell on PATH.
  */
 function run(
   root: string,
@@ -152,6 +148,43 @@ test("native imported API preserves the selected root and stdin without an inter
   });
 });
 
+// Writes a 9,000-byte refusal and spawns a slow host that exits as soon as it has the status.
+test("native imported API returns only after a slow host has the whole refusal", (t) => {
+  const { root, hooks } = fixture(t);
+  const response = { permissionDecision: "deny", permissionDecisionReason: "" };
+  response.permissionDecisionReason = "x".repeat(
+    9_000 - Buffer.byteLength(JSON.stringify(response)),
+  );
+  const refusal = JSON.stringify(response);
+  writeFileSync(
+    join(hooks, "fixture.mjs"),
+    `process.stdout.write(${JSON.stringify(refusal)});`,
+  );
+  const program = `
+    import { writeFileSync } from "node:fs";
+    import { Writable } from "node:stream";
+    const slowHost = new Writable({
+      write(chunk, _encoding, sent) {
+        setTimeout(() => { writeFileSync(1, chunk); sent(); }, 200);
+      }
+    });
+    Object.defineProperty(process, "stdout", { value: slowHost });
+    const {runHookNative}=await import(${JSON.stringify(pathToFileURL(join(hooks, "run-hook.mjs")).href)});
+    const listeners = slowHost.listenerCount("error");
+    const status = await runHookNative(".goat-flow/hooks/fixture.mjs", "copilot", { root: ${JSON.stringify(root)} });
+    if (slowHost.listenerCount("error") !== listeners) throw new Error("Leaked output listener");
+    process.exit(status);
+  `;
+  const result = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", program],
+    { cwd: root, encoding: "utf8", timeout: 10000 },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(Buffer.byteLength(result.stdout), 9_000);
+  assert.equal(result.stdout, refusal);
+});
+
 test("native CLI forwards the selected root, original stdin and literal evaluator arguments", (t) => {
   const { root, hooks } = fixture(t);
   writeFileSync(
@@ -194,13 +227,82 @@ test("native CLI rejects missing, escaped and non-file scripts before an opt-out
   assert.equal(run(root, ".goat-flow/hooks/deny-dangerous.mjs").status, 2);
 });
 
+/** The launcher starts a guard only when it holds this statement, so a stand-in guard needs it too. */
+const DECIDES = "process.exitCode = await 0;";
+
+const policyModes = [
+  ["policy", 2, /^BLOCKED: Policy hook unavailable: /u],
+  ["copilot", 0, /^\{"permissionDecision":"deny",/u],
+  ["antigravity", 0, /^\{"decision":"deny",/u],
+] as const;
+
+/** Check the refusal each agent reads, and that it sends the repair to the user rather than to the blocked agent. */
+function assertRepairRefusal(
+  result: ReturnType<typeof run>,
+  [mode, status, reply]: (typeof policyModes)[number],
+) {
+  const refusal = mode === "policy" ? result.stderr : result.stdout;
+  assert.equal(result.status, status, mode);
+  assert.match(refusal, reply, mode);
+  assert.match(refusal, /Do not retry\. Ask the user to run/u, mode);
+}
+
+for (const name of ["deny-dangerous", "deny-git-mutations"]) {
+  for (const content of ["", "#!/usr/bin/env node\n/** Header only. */\n"]) {
+    // Writes valid JavaScript that exits with 0 and prints nothing, then runs each provider mode.
+    test(`native CLI refuses ${name} with ${content ? "only a header" : "no content"}`, (t) => {
+      const { root, hooks } = fixture(t);
+      writeFileSync(join(hooks, name + ".mjs"), content);
+      for (const mode of policyModes)
+        assertRepairRefusal(
+          run(root, `.goat-flow/hooks/${name}.mjs`, mode[0]),
+          mode,
+        );
+    });
+  }
+}
+
+// Writes an empty scanner and runs the first and repeated Stop.
+test("native CLI refuses an empty Stop scanner once", (t) => {
+  const { root, hooks } = fixture(t);
+  writeFileSync(join(hooks, "post-turn-safety.mjs"), "");
+  const script = ".goat-flow/hooks/post-turn-safety.mjs";
+  assert.equal(run(root, script, "post-turn", stopInput(false)).status, 2);
+  // A damaged scanner must not hold the turn open for ever.
+  assert.equal(run(root, script, "post-turn", stopInput(true)).status, 0);
+});
+
+// Writes one damaged launcher dependency at a time and runs a harmless request.
+test("native CLI refuses commands when its own files are damaged and leaves feedback hooks as they were", (t) => {
+  const { root, hooks } = fixture(t);
+  const script = ".goat-flow/hooks/deny-dangerous.mjs";
+  const healthy = new Map(
+    ["hook-launch.mjs", "hook-supervisor.mjs", "hook-launch-runtime.mjs"].map(
+      (file) => [file, readFileSync(join(hooks, file))],
+    ),
+  );
+  for (const [file, content] of [
+    ["hook-launch.mjs", "/** Cut off after its header. */\n"],
+    ["hook-supervisor.mjs", "<<<<<<< HEAD\n"],
+    ["hook-launch-runtime.mjs", ""],
+  ] as const) {
+    writeFileSync(join(hooks, file), content);
+    for (const mode of policyModes)
+      assertRepairRefusal(run(root, script, mode[0]), mode);
+    const feedback = run(root, script, "gruff");
+    assert.equal(feedback.status, 1, file);
+    assert.equal(feedback.stdout, "", file);
+    writeFileSync(join(hooks, file), healthy.get(file) ?? "");
+  }
+});
+
 // It writes each policy hook's opt-out on its own while the deadline setting is invalid, so the saved opt-out must win over the bad setting.
 test("native CLI honors independent saved opt-outs before invalid deadline settings", (t) => {
   const { root, hooks } = fixture(t);
   for (const name of ["deny-dangerous", "deny-git-mutations"]) {
     writeFileSync(
       join(hooks, name + ".mjs"),
-      'process.stdout.write("evaluated\\n");',
+      DECIDES + 'process.stdout.write("evaluated\\n");',
     );
     writeFileSync(
       join(root, ".goat-flow/config.yaml"),
@@ -220,7 +322,7 @@ test("native CLI honors independent saved opt-outs before invalid deadline setti
       name === "deny-dangerous" ? "deny-git-mutations" : "deny-dangerous";
     writeFileSync(
       join(hooks, other + ".mjs"),
-      'process.stdout.write("evaluated\\n");',
+      DECIDES + 'process.stdout.write("evaluated\\n");',
     );
     assert.equal(
       run(root, `.goat-flow/hooks/${other}.mjs`).stdout,

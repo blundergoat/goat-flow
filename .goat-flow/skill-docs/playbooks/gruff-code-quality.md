@@ -50,8 +50,9 @@ case "$target:$(uname -s)" in gruff-ts:MINGW*|gruff-ts:MSYS*|gruff-ts:CYGWIN*)
   done;;
 esac
 printf 'analyzer:'; printf ' %q' "${analyzer[@]}"; echo
-"${analyzer[@]}" --version
-"${analyzer[@]}" --help
+# Otherwise these can fill the gruff-ts loader cache with empty files and slow later scans.
+TSX_DISABLE_CACHE=1 "${analyzer[@]}" --version
+TSX_DISABLE_CACHE=1 "${analyzer[@]}" --help
 ```
 
 Run this from the selected project or owning subproject root. Start every later Gruff command with the words printed after `analyzer:`, or with the printed wrapper once inspected. Do not recursively execute name-matched binaries. Configure an exact repo-relative path for a nested tool.
@@ -89,7 +90,7 @@ For `gruff-rs`, pass the changed files as paths. Only `--diff` modes that run Gi
 
 `gruff-php` writes a `.gruff-cache/` folder unless you pass `--no-cache`.
 
-Exit `1` can mean findings. Exit `2` signals a diagnostic, such as a parse error, missing path or rejected config. Confirm the threshold flag against `analyse --help` for this binary. Use its reporting-only value, such as `--fail-on none`, when supported.
+Exit `1` can mean findings. Exit `2` signals a diagnostic, such as a parse error, missing path or rejected config. Confirm the threshold flag against `analyse --help`, run with the same variable. Use its reporting-only value, such as `--fail-on none`, when supported.
 
 ## JSON Triage
 
@@ -262,7 +263,7 @@ Read the `gruff-code-quality` reply after each edit. For missing fix advice, rea
 
 | Result | Meaning | Action |
 |---|---|---|
-| Silent scan | No applicable source, findings or changed lines. The hook can skip `.mts` and `.cts` without config or stable `gruff-ts` 0.7.0+. | Carry on. If you expected a scan, run Gruff once. |
+| Silent scan | No applicable source, findings or changed lines, or a missing config named earlier this session. The hook can skip `.mts` and `.cts` without config or stable `gruff-ts` 0.7.0+. | Carry on. If you expected a scan, run Gruff once. |
 | `ADVISORY` | Findings with `path:line` or `path` and any omitted count. Binary, empty, missing or ignored files may give `analysis-not-applicable`. | Fix findings you caused and apply [Documentation Findings](#documentation-findings) to flagged code you changed. Report the rest. Notices need no action. |
 | `INCOMPLETE` | Unreadable file (`edited-file-unreadable`), outside install (`edited-path-outside-project`), expired/unreadable Antigravity queue (`expired-edit-queue`, `incomplete-edit-queue`), Git failure, timeout, unreadable output or zero files analysed. | Check read access if needed. Run the analyzer directly and report unchecked files. |
 | `UNAVAILABLE` | Missing/ambiguous config, invalid project, unusable executable, failed probe/analyzer, or incompatible protocol | Follow the named repair within scope. Repeated advice shortens. Ask before installing software. |

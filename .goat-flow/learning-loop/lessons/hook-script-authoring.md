@@ -1,9 +1,21 @@
 ---
 category: hook-script-authoring
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** The generated hook script and its helpers as code - ShellCheck on generated bodies, regex placement, template delimiters, helper dependencies, and PATH assumptions. Driving a hook with payloads is [hook-probe-testing.md](hook-probe-testing.md); coverage strategy is [hook-testing.md](hook-testing.md). What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md).
+
+## Lesson: Check the whole refusal and the listeners left on the output stream
+
+**Status:** active | **Created:** 2027-01-02 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Before a bootstrap exits, wait for the last write and release its temporary error listener on success.
+**Trigger phase:** ACT | **Caught at:** VERIFY
+
+**Prevention:** Delay the reader, compare all 9,000 bytes and count error listeners before and after the call. See `test/unit/run-hook.test.ts` (search: `slow host has the whole refusal`) and `src/hooks/run-hook.mts` (search: `function replySent`).
+
+**What happened:** I applied a launcher change whose test sent just 29 bytes. With a slow reader the old launcher delivered zero of 9,000 bytes. The first fix waited for the reply but left an error listener attached after a successful write.
+
+---
 
 ## Lesson: Resolve only relative edits from the tool's working folder
 

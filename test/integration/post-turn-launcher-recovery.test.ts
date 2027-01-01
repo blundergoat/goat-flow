@@ -185,7 +185,8 @@ function writeScanner(projectRoot: string, scriptBody: string) {
   const hooks = join(projectRoot, ".goat-flow/hooks");
   mkdirSync(hooks, { recursive: true });
   const fixturePath = join(hooks, "post-turn-safety.mjs");
-  writeFileSync(fixturePath, scriptBody + "\n");
+  // The launcher refuses a scanner without this statement before it starts.
+  writeFileSync(fixturePath, `process.exitCode = await 0;\n${scriptBody}\n`);
 }
 
 /** Run a test with guaranteed cleanup of its selected project.

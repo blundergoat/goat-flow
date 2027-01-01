@@ -84,8 +84,15 @@ function copilotHookEntry(agent: AgentProfile, spec: HookSpec): object {
   const descriptor = buildAgentHookDescriptor("copilot", hooksDirectory, spec);
   // A missing registry timeout means Copilot's documented default remains expected.
   const timeoutSeconds = spec.timeoutSec ?? 30;
+  // Match Sync's edit tools for Gruff. The two command guards deliberately omit the matcher so they see every tool.
+  const matcher = deriveManagedHookDesiredState(
+    getAgentProfile("copilot"),
+    spec,
+    true,
+  ).registrationTargets[0]?.matcher;
   return {
     type: "command",
+    ...(matcher ? { matcher } : {}),
     bash: descriptor.command,
     // Copilot runs this field on Windows, where only the literal PowerShell override parses.
     powershell:

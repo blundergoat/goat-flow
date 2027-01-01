@@ -837,7 +837,7 @@ describe("reviewed Node policy protections", () => {
       assert.equal(alone.stderr, "");
     });
   }
-  it("keeps the backtick denial when an unknown command precedes the quoted body", () => {
+  it("names the heredoc as the cause when an unknown command precedes the quoted body", () => {
     const result = checkInstalledPolicy(
       join(hooks, "deny-dangerous.mjs"),
       project,
@@ -846,7 +846,7 @@ describe("reviewed Node policy protections", () => {
     assert.equal(result.status, 2, result.stderr);
     assert.match(
       result.stderr,
-      /run the heredoc command in its own tool call with no other command on the opening line/u,
+      /send each heredoc command alone in its own call/u,
     );
   });
   for (const fixture of cases) {

@@ -59,6 +59,19 @@ Generic or circular answers fail. “It tests the function” is not a regressio
 
 A candidate that fails the gate is not recommended. Incomplete evidence is not failure evidence; classify it `UNRESOLVED` and name the missing read, runtime result, or authority.
 
+**Check that the test can fail.** Name one wrong result that the assertion would catch. If a proposed test has none, strengthen its assertion or do not add it. If an existing test has none, report that and give it a disposition in step 4.
+
+For a bug fix, when execution is authorized, run the new test before applying the fix and confirm that it fails because of the bug. If the fix is already in place, leave it there: use an isolated, authorized copy of the earlier code, or record the failing run as unverified. Never stash, reset or check out files to recreate the bug.
+
+Illustrative examples, not incident evidence:
+
+| Weak test | What it misses | Better |
+|-----------|----------------|--------|
+| `expect(applyDiscount(cart)).toBeDefined()` | Any wrong total still passes. | For a $100 cart with 10% off, assert that the total is `90`. |
+| The expected total is calculated with the same formula as the code. | A mistake in the formula appears on both sides. | Write the expected value as a literal worked out from the requirement. |
+| A mocked repository returns a user, and the test asserts that the same user comes back. | It checks the mock, not the query or the mapping. | Assert what the code under test decides or changes. Use the real repository if the query is the risk. |
+| The test asserts that an internal constant equals its current value. | It fails on every intended edit and catches no wrong behaviour. | Test the behaviour that depends on the constant. Assert the exact value only when callers rely on it, such as an exit code. |
+
 ### 3. Choose the cheapest trustworthy level
 
 Use the lowest-cost level that proves the real contract without recreating the relevant boundary in test doubles:
@@ -151,7 +164,7 @@ Maintenance is part of value. Prefer stable inputs and observable outcomes. Reje
 
 ## Decision Record and Handoff
 
-For a test or two added with your own change, skip the table: say in one sentence each what the test catches and why no current test does. Use the table for suite reviews, removals and goat-qa reports.
+For a test or two added with your own change, skip the table: say in one sentence each what wrong result the test catches and why no current test does. Use the table for suite reviews, removals and goat-qa reports.
 
 Record one row per assessed existing, added, removed, relocated, materially changed, or proposed test. Use a repository-relative path plus a semantic anchor for an assessed test; use the intended owning surface for a proposal.
 

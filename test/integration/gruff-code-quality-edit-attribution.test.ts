@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import {
   copyFileSync,
+  existsSync,
   readFileSync,
   symlinkSync,
   writeFileSync,
@@ -22,6 +23,7 @@ import {
   sampleGruffEditPayload,
   v2GruffEnvelope,
   v2GruffFinding,
+  writeNodeAnalyzer,
 } from "./gruff-code-quality-smoke.helpers.js";
 
 const path = "src/sample.ts";
@@ -288,9 +290,63 @@ describe("attributing each Claude edit to the symbol Gruff selected", () => {
     );
     assert.match(
       readFileSync(join(root, "gruff-hook-args.log"), "utf8"),
-      /--changed-ranges 2-2/u,
+      /^hook --format json --changed-ranges 2-2 src\/sample\.ts\n$/u,
     );
+    // The scan reply names the analyzer and confirms the lines, so the hook has nothing left to ask.
+    assert.equal(existsSync(join(root, "gruff-capabilities.log")), false);
   });
+
+  // Each analyzer logs its starts and also reports a finding outside the edited line.
+  for (const [habit, onLines, codes, starts] of [
+    [
+      "rejects the line option",
+      "process.exit(2);",
+      ["naming.edited"],
+      "lines question file",
+    ],
+    ["ignores the line option", "", ["naming.edited"], "lines question file"],
+    [
+      "hangs",
+      "await new Promise((finish) => setTimeout(finish, 20_000));",
+      ["analyzer-timeout"],
+      "lines",
+    ],
+  ] as const)
+    it(`trusts only confirmed lines when an analyzer ${habit}`, () => {
+      const root = makeEditedGruffContractProject("");
+      const probe = { ...JSON.parse(V2_GRUFF_CAPABILITIES), flags: {} };
+      const scan = v2GruffEnvelope({
+        findings: [
+          v2GruffFinding("naming.edited", "symbol", 2, 2),
+          v2GruffFinding("naming.elsewhere", "symbol", 6, 6),
+        ],
+      });
+      writeNodeAnalyzer(
+        join(root, "node_modules/.bin/gruff-ts"),
+        `
+const asked = args.includes("--capabilities");
+const ranged = args.includes("--changed-ranges");
+log("starts.log", asked ? "question" : ranged ? "lines" : "file");
+if (ranged) { ${onLines} }
+print(asked ? ${JSON.stringify(JSON.stringify(probe))} : ${JSON.stringify(scan)});
+`,
+      );
+      tracked(root, original);
+      writeFileSync(join(root, path), original.replace('"one"', '"first"'));
+      const reply = evaluate(
+        root,
+        edit(2, '  return "one";', '  return "first";'),
+        { GRUFF_TS_TIMEOUT_SECONDS: "2" },
+      );
+      assert.deepEqual(
+        reply.findings.map((finding) => finding.code),
+        codes,
+      );
+      assert.deepEqual(
+        readFileSync(join(root, "starts.log"), "utf8").trim().split("\n"),
+        starts.split(" "),
+      );
+    });
 
   it("leaves file-wide findings out of a ranged edit", () => {
     assert.ok(first.findings.some((f) => f.message.includes("firstLabel")));

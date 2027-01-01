@@ -584,7 +584,7 @@ process.exit(fault.status ?? 2);
 /**
  * Run the shipped scanner with a monotonic clock that advances 10 ms per Git call.
  * Writes the clock and trace under .git so the scanner never counts its own output.
- * Only the restage case updates the fixture index during the scan.
+ * Only the restage cases update the fixture index during the scan.
  *
  * @param root - disposable repository holding the changes
  * @param fault - Git call to interrupt, or an empty string for a complete scan
@@ -624,13 +624,15 @@ for (const method of ["spawnSync", "spawn"]) {
     const index = args.includes("ls-files") && args.includes("-s");
     const name = index ? "index-" + (++batch) : args.includes("--others") ? "untracked" :
       args.includes("--numstat") ? "numstat" : args[0];
-    trace.push({ name, now, timeout: options.timeout, paths: index ? args.length - 5 : 0 });
+    trace.push({ name, now, timeout: options.timeout, paths: index ? args.length - args.indexOf("--") - 1 : 0 });
     now += 10;
     if (fault === "timeout-" + name) {
       return { status: null, error: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) };
     }
-    if (fault === "restage" && name === "index-2") {
+    if ((fault === "restage" || fault === "restage-unreadable") && name === "index-2") {
+      if (fault === "restage-unreadable") fs.chmodSync("scene.glb", 0o600);
       cp.execFileSync("git", ["add", "--", "scene.glb"]);
+      if (fault === "restage-unreadable") fs.chmodSync("scene.glb", 0);
     }
     const result = run(command, args, options);
     if (fault === "expire-" + name) now = 60000;

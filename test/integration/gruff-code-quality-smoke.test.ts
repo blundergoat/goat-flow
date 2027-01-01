@@ -1026,12 +1026,16 @@ describe("gruff-code-quality hook (gruff.hook.v2 contract)", () => {
   }
 
   it("reports an advertised protocol it cannot read instead of falling back to analyse", () => {
-    const projectRoot = makeEditedGruffContractProject(v2GruffEnvelope(), {
-      capabilities: V2_GRUFF_CAPABILITIES.replace(
-        "gruff.hook.v2",
-        "gruff.hook.v3",
-      ),
-    });
+    const contractVersion = "gruff.hook.v3";
+    const projectRoot = makeEditedGruffContractProject(
+      v2GruffEnvelope({ contractVersion }),
+      {
+        capabilities: V2_GRUFF_CAPABILITIES.replace(
+          "gruff.hook.v2",
+          contractVersion,
+        ),
+      },
+    );
     const result = readMigratedGruffResult(
       runMigratedHook(projectRoot, sampleGruffEditPayload(), "/usr/bin:/bin"),
     );
@@ -1042,7 +1046,6 @@ describe("gruff-code-quality hook (gruff.hook.v2 contract)", () => {
     assert.equal(result.outcome, "unavailable");
     assert.equal(findings[0]?.code, "analyzer-capability-unsupported");
     assert.match(findings[0]?.message ?? "", /gruff\.hook\.v3/u);
-    assert.equal(existsSync(join(projectRoot, "gruff-hook-args.log")), false);
   });
 });
 

@@ -59,7 +59,7 @@ describe("policy substitution interiors", () => {
     const complex =
       "Complex command substitution. Write the expanded command directly.";
     const backtick =
-      "Backtick command substitution hides nested execution. If the backticks are literal text in a quoted heredoc, run the heredoc command in its own tool call with no other command on the opening line. You can also use a direct command or run an inline script from a file (e.g. node script.js).";
+      "Backtick command substitution hides nested execution. Write $(...) in place of the backticks. If they are literal text, use single quotes or a file.";
     for (const [command, reason] of [
       ["echo $(echo", complex],
       ["echo <(cat", complex],

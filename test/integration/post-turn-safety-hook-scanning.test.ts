@@ -1,14 +1,13 @@
 /**
- * How the hook decides what to scan: dirty and staged states, ignored files, binary and
- * oversized content, renames - and the batched scanner's obligation to preserve per-line
- * semantics the shipped contract depends on.
- * Every case runs the real hook against a real git repository, so a pass means the shipped
- * scanner behaves as asserted, not a reimplementation of it.
+ * Run the Stop hook in disposable Git repositories and check which changes can end a turn.
+ * Cover staged and working copies, renames, ignored paths and files that exceed the scan limits.
+ * Batch tests check that an unreadable file cannot hide a finding in another file.
  */
 import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -1046,6 +1045,82 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
           rmSync(invalidName);
 
           assertScannerResult(root, 0);
+        });
+      },
+    );
+
+    // Git can read these names as "everything except README.md" and as invalid options, and then leaves real changes out.
+    it(
+      "checks every staged file when names look like Git path patterns",
+      {
+        skip:
+          process.platform === "win32" && "Windows file names cannot hold `:`",
+      },
+      () => {
+        withTempRepo((root) => {
+          for (const name of [":!README.md", ":memory:", ":(bad)x"])
+            writeFile(root, name, "safe\n");
+          runGit(root, ["--literal-pathspecs", "add", "--all"]);
+          writeFile(root, "README.md", `${TEST_AWS_ACCESS_KEY}\n`);
+          writeFile(root, ":memory:", `safe\n${TEST_SLACK_TOKEN}\n`);
+
+          // The user's own Git setting must not make the scan fail either.
+          for (const env of [{}, { GIT_GLOB_PATHSPECS: "1" }]) {
+            assertScannerResult(
+              root,
+              2,
+              /AWS access key in README\.md \(line 1\)/u,
+              env,
+            );
+            assertScannerResult(
+              root,
+              2,
+              /Slack token in :memory: \(line 2\)/u,
+              env,
+            );
+          }
+        });
+      },
+    );
+
+    // Writes one commit, then edits that include a file nobody can open, as when root owns it.
+    it(
+      "checks the other files beside an unreadable one and lets the unchanged repeat end",
+      {
+        skip:
+          (process.platform === "win32" || process.getuid?.() === 0) &&
+          "needs a file that the current user cannot open",
+      },
+      () => {
+        withTempRepo((root) => {
+          for (const name of ["a.txt", "b.txt", "locked.txt"])
+            writeFile(root, name, "old\n");
+          writeFile(root, "scene.glb", "\0old");
+          commitAll(root, "add baseline");
+          for (const name of ["a.txt", "locked.txt"])
+            writeFile(root, name, "new\n");
+          writeFile(root, "b.txt", `${TEST_AWS_ACCESS_KEY}\n`);
+          // A changed binary normally ends with a warning. Beside an unreadable file it must not block every Stop.
+          writeFile(root, "scene.glb", "\0new");
+          chmodSync(join(root, "locked.txt"), 0);
+
+          // Keep the session fixed. Only a replay can end the turn with an incomplete scan once the secret is gone.
+          const stop = (isReplay: boolean) =>
+            runHook(root, {}, buildStopPayload("unreadable", isReplay));
+          for (const isReplay of [false, true]) {
+            const { status, stderr } = stop(isReplay);
+            assert.equal(status, 2, String(stderr));
+            assert.match(String(stderr), /AWS access key in b\.txt/u);
+            assert.match(String(stderr), /could not read locked\.txt/u);
+          }
+
+          writeFile(root, "b.txt", "new\n");
+          const first = stop(false);
+          assert.equal(first.status, 2, String(first.stderr));
+          assert.match(String(first.stderr), /could not read locked\.txt/u);
+          const repeat = stop(true);
+          assert.equal(repeat.status, 0, String(repeat.stderr));
+          assert.match(String(repeat.stderr), /no clean scan was recorded/u);
         });
       },
     );

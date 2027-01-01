@@ -193,9 +193,12 @@ function registrationTargets(
     return spec.id === "gruff-code-quality" ? [tool, beforeModel] : [tool];
   }
   const event = hookEventKey(agent, spec);
-  if (spec.event === "Stop" || agent.id === "copilot")
+  // Omitting the matcher keeps Copilot's guards active even if a tool changes its name.
+  const omitCopilotMatcher =
+    agent.id === "copilot" && spec.id !== "gruff-code-quality";
+  if (spec.event === "Stop" || omitCopilotMatcher)
     return [{ event, matcher: null }];
-  // Claude and Codex accept alternatives in one matcher, so each hook needs only one registration.
+  // Alternatives share one matcher, so each hook needs only one registration.
   return [{ event, matcher: matcherForAgent(agent, spec) }];
 }
 
@@ -356,15 +359,16 @@ function claudeCodexEntries(
  * Build Copilot's one cross-platform command row.
  * Use when enabling a managed hook for users on either supported shell.
  *
- * @param agent - selected Copilot profile; a null hook directory makes command creation throw
- *
+ * @param agent - Copilot profile with the project hook directory
  * @param spec - managed hook; an absent timeout uses the provider's 30-second default
+ * @param target - a null matcher registers the hook for every tool at this event
  * @returns command row with the JSON-quoted Bash command and the literal PowerShell override; never empty
- * @throws when the descriptor has no Windows override, because PowerShell cannot parse the Bash command
+ * @throws when the profile lacks a hook directory or the descriptor lacks a shell command with a Windows override
  */
 function copilotEntry(
   agent: AgentProfile,
   spec: HookSpec,
+  target: ManagedHookRegistrationTarget,
 ): AgentHookJsonObject {
   const handlerDescriptor = managedAgentHookDescriptor(agent, spec);
   // Copilot runs `powershell` on Windows; a row PowerShell cannot parse fails every call, denying the tool or dropping feedback.
@@ -376,6 +380,7 @@ function copilotEntry(
   }
   return {
     type: "command",
+    ...(target.matcher === null ? {} : { matcher: target.matcher }),
     bash: handlerDescriptor.command,
     powershell: handlerDescriptor.commandWindows,
     timeoutSec: spec.timeoutSec ?? 30,
@@ -464,7 +469,7 @@ function appendHookEntries(
   if (agent.id === "copilot") {
     // A missing or non-numeric schema version is normalized before Copilot reads the new row.
     if (typeof config.version !== "number") config.version = 1;
-    entries.push(copilotEntry(agent, spec));
+    entries.push(copilotEntry(agent, spec, firstRegistrationTarget));
     return;
   }
   entries.push(
@@ -890,7 +895,9 @@ function canPreserveExistingRegistrations(
   if (agent.id === "copilot") {
     return (
       typeof config.version === "number" &&
-      isDeepStrictEqual(currentRegistrations, [copilotEntry(agent, spec)])
+      isDeepStrictEqual(currentRegistrations, [
+        copilotEntry(agent, spec, firstRegistrationTarget),
+      ])
     );
   }
   return isDeepStrictEqual(

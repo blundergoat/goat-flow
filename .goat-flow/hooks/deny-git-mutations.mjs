@@ -16,7 +16,7 @@ function startupProviderKeys(payload) {
 }
 /** Preserve the provider's refusal protocol even when the policy modules cannot load. */
 function reportStartupUnavailable() {
-    const reason = "Policy hook unavailable: deny-git-mutations.mjs cannot start: required policy runtime is unavailable. Request refused. From the affected project root, run `goat-flow hooks list . --format text` to see repair options.";
+    const reason = "Policy hook unavailable: deny-git-mutations.mjs cannot start: required policy runtime is unavailable. Request refused. Do not retry. Ask the user to run `goat-flow hooks list . --format text` in their own terminal, from the project root, to see repair options.";
     let payload = "";
     // Check and self-test arguments own their input; a broken self-test must not wait for stdin.
     if (!process.argv

@@ -359,12 +359,12 @@ function isSameBinaryFile(before: Stats, after: Stats): boolean {
  *
  * @param checks - token checks, findings and time budget for this file
  * @param path - repository path of the working copy
- * @returns The file's identity, "missing" when it is absent, or null when it could not be fully checked as a binary file.
+ * @returns The file's identity and whether it holds a NUL byte, "missing" when it is absent, or null when it could not be fully read.
  */
 export function scanWorkingBinary(
   checks: BinaryScanChecks,
   path: string,
-): Stats | "missing" | null {
+): { identity: Stats; hasNulByte: boolean } | "missing" | null {
   try {
     const before = lstatSync(path, { throwIfNoEntry: false });
     if (before === undefined) return "missing";
@@ -379,9 +379,10 @@ export function scanWorkingBinary(
         descriptor,
         (bytes) => checks.isWithinBudget() && scan.feed(bytes),
       );
-      if (!result || !scan.finish()) return null;
-      // Git also reports suppressed text diffs as binary. Only a real NUL byte qualifies.
-      return result.total === before.size && result.hasNulByte ? before : null;
+      if (!result || !scan.finish() || result.total !== before.size)
+        return null;
+      // Git also reports text as binary, for example after an edit removed its only NUL byte. The caller checks such text line by line.
+      return { identity: before, hasNulByte: result.hasNulByte };
     } finally {
       closeSync(descriptor);
     }

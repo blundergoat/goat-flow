@@ -122,8 +122,44 @@ function markerDirectory(root: string): string {
   return directory;
 }
 
+/** Name the session's marker for one repair. Different analyzers can share a failure code, so the exact text counts. */
+function setupMarker(
+  session: string,
+  finding: Finding,
+  setupRoot: string,
+): string {
+  const identity = JSON.stringify([
+    session,
+    setupRoot,
+    finding.code,
+    finding.message,
+  ]);
+  const digest = createHash("sha256").update(identity).digest("hex");
+  return ".gruff-hook-setup." + digest;
+}
+
 /**
- * Shorten identical repairs within a session and root. Different analyzers can share a failure code.
+ * Skip a repeated missing-config notice before counting coverage. Edits in configured languages still contribute findings.
+ * Without a session ID or an earlier notice for this project and language, the caller reports the gap in full.
+ */
+function isKnownConfigGap(
+  root: string,
+  session: string,
+  { findings: [finding], setupRoot }: FileResult,
+): boolean {
+  if (!session || !setupRoot || finding?.code !== "analyzer-config-missing")
+    return false;
+  const name = setupMarker(session, finding, setupRoot);
+  try {
+    return lstatSync(join(root, ".goat-flow/logs/events", name)).isFile();
+  } catch {
+    // A first edit or an expired marker leaves no record of a previous notice.
+    return false;
+  }
+}
+
+/**
+ * Shorten identical repairs within a session and root.
  *
  * Writes an exclusive marker keyed by a fingerprint of session, config root and the exact repair.
  */
@@ -135,16 +171,9 @@ function shortenRepeatedSetup(
 ): void {
   // Markers are kept per session, so a reply without a session id always carries the full repair.
   if (!session) return;
-  const identity = JSON.stringify([
-    session,
-    setupRoot,
-    finding.code,
-    finding.message,
-  ]);
-  const digest = createHash("sha256").update(identity).digest("hex");
   try {
     const directory = markerDirectory(root);
-    const marker = join(directory, ".gruff-hook-setup." + digest);
+    const marker = join(directory, setupMarker(session, finding, setupRoot));
     try {
       writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
     } catch (error) {
@@ -580,6 +609,7 @@ async function inspectSelectedFiles(
 
   // Collect each result immediately so a later timeout can still return finished findings.
   function recordFile(path: string, fileResult: FileResult): void {
+    if (isKnownConfigGap(root, request.session, fileResult)) return;
     attemptedFiles++;
     if (!managed) renderDirectFailure(fileResult, path);
     if (fileResult.setupRoot && fileResult.findings[0])
