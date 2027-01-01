@@ -1,6 +1,6 @@
 ---
 category: agent-evidence-claims
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** What counts as citable evidence - mechanism claims need a read source, absence and exact-count claims need untruncated searches, and gitignored paths are never durable anchors. Final verification claims are [agent-gate-claims.md](agent-gate-claims.md). Reading the request and retrieving memory is [agent-behavior.md](agent-behavior.md); using tools and the environment is [agent-tooling.md](agent-tooling.md); skill-trial evidence is [skill-trial-evidence.md](skill-trial-evidence.md).
@@ -76,9 +76,9 @@ Related evidence moved intact to [evidence-attribution.md](evidence-attribution.
 
 **Status:** active | **Created:** 2026-07-03 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
-**Incident count:** 14 | **Latest occurrence:** 2026-12-26
+**Incident count:** 15 | **Latest occurrence:** 2027-01-02
 
-**Prevention:** Before claiming a pattern is absent, rerun the exact single pattern with no `head` or `tail` truncation, or count with `grep -c`. For an exact path claim, use `test -e` on that path or an exact tracked-file query; a filename filter designed for neighbouring names is only a sample. Derive an exact-count claim from the widest search it implies, `git grep` over the tracked tree, before pinning it into a stop condition. When the target text may be assembled at runtime from a template, format string or concatenation, search a stable literal fragment and read the producer before treating zero hits as absence. Evidence anchor: `scripts/preflight-checks.sh` (search: `Learning-Loop Schema`).
+**Prevention:** Before claiming a pattern is absent, rerun the exact single pattern with no `head` or `tail` truncation, or count with `grep -c`. For an exact path claim, use `test -e` on that path or an exact tracked-file query; a filename filter designed for neighbouring names is only a sample. Derive an exact-count claim from the widest search it implies, `git grep` over the tracked tree, before pinning it into a stop condition. When the target text may be assembled at runtime from a template, format string or concatenation, search a stable literal fragment and read the producer before treating zero hits as absence. Run a new search pattern once against a line known to match before trusting what it leaves out. Evidence anchor: `scripts/preflight-checks.sh` (search: `Learning-Loop Schema`).
 
 Capture large source or JSON inventories in bounded parts and reconcile their full lengths before parsing or crediting them as a baseline. Budget both the individual tool capture and combined orchestration output; retain complete results in memory before displaying selected fields.
 
@@ -101,6 +101,7 @@ The recurring failure is crediting a sampled, truncated or wrongly shaped search
 - **Recurrence 2026-12-05 (unsearched pack):** An analysis of outside pull-request reviews said no skill or playbook requires a regression test to fail on the pre-fix code. The skill-testing pack's verification table requires exactly that: `workflow/skills/playbooks/skill-quality-testing/deployment.md` (search: `Regression test works`). An earlier outside-ideas review had made the same miss, because its search skipped that pack and its wording ("revert the fix") missed the table's ("revert fix"). Two independent verifiers caught the repeat. Search the `skill-quality-testing/` pack with several phrasings before saying a testing rule is absent.
 - **Recurrence 2026-12-06 (single phrase):** A recommendation list said no test pinned the preamble's redaction-route order, because `first CLI whose version matches` had no hit under `test/`. `test/contract/skill-hardening-shared-3.test.ts` (search: `missing or mismatched CLIs as unavailable`) already pins the order and the mismatch rule through other clauses of the same sentence. Reading the owning suite before adding a test caught the false claim. Search each clause of a guarded sentence before saying no test covers it.
 - **Recurrence 2026-12-26 (cut-off lesson search):** A search for lessons about `pgrep` piped through `head -8` filled up with hits for `ripgrep`, and the agent said nothing covered the problem. The covering entry was further down the results: `.goat-flow/learning-loop/lessons/agent-host-processes.md` (search: `also matches the invoking shell`). Reading the likely bucket before adding an entry found it. Match whole words, and do not cut off the search that decides whether an entry already exists.
+- **Recurrence 2027-01-02 (faulty pattern):** A caller search for two `setup` options used `setup[^\n]{0,40}--(apply|dry-run)` with `grep -E`. Inside brackets `\n` is a backslash and the letter n, so every line with an "n" between the two words was dropped, including `setup . --agent codex --dry-run`. The plan built on it said `setup --dry-run` was a separate feature. Both options take one branch: `src/cli/cli-handlers.ts` (search: `Setup preview and setup apply both use the deterministic install path`). A recheck with `.{0,60}` found the missed lines. Use `.` to stay on one line, and test the pattern on a known hit first.
 
 ---
 

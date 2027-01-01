@@ -51,9 +51,7 @@ const SILENT_SUCCESS_HOOKS = new Set([
     "deny-git-mutations.mjs",
     "post-turn-safety.mjs",
 ]);
-/**
- * Detect interrupted writes that lost the exit assignment. This marker check cannot detect damage elsewhere in the script.
- */
+/** Check for the exit assignment used by current and older native hooks. Damage elsewhere in the script can still go undetected. */
 function hookScriptContentFailure(hookScriptPath) {
     if (!SILENT_SUCCESS_HOOKS.has(basename(hookScriptPath)))
         return null;
@@ -65,8 +63,9 @@ function hookScriptContentFailure(hookScriptPath) {
         // An unreadable guard cannot establish a decision.
         return "hook script could not be read";
     }
-    // Older native releases use the same assignment, so a partial upgrade can still run the previous guard.
-    return hookScriptText.includes("process.exitCode = await ")
+    // A commented-out assignment or a quoted example leaves Node free to exit successfully without a decision.
+    const code = hookScriptText.replace(/\/\/[^\r\n\u2028\u2029]*|\/\*.*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gsu, " ");
+    return /(?:^|[;{}])[ \t]*process\.exitCode = await /mu.test(code)
         ? null
         : "hook script is empty or incomplete. Do not retry. Ask the user to run `goat-flow hooks list . --format text` in their own terminal, from the project root, to see repair options";
 }

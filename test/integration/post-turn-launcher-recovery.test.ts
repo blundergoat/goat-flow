@@ -839,6 +839,26 @@ describe("continuation recovery", () => {
   );
 });
 
+/**
+ * Spawns `ps` until the child disappears or becomes a zombie. The timeout reply can arrive while the OS is still stopping it.
+ * Both children share one deadline so an escaped process still fails the test promptly.
+ */
+function assertControllerStopped(pid: number, deadline: number): void {
+  for (;;) {
+    const state = spawnSync("ps", ["-p", String(pid), "-o", "stat="], {
+      encoding: "utf8",
+    });
+    assert.equal(state.error, undefined);
+    if (state.status === 1 || state.stdout.trim().startsWith("Z")) return;
+    assert.equal(state.status, 0, state.stderr);
+    assert.ok(
+      performance.now() < deadline,
+      `owned controller process ${pid} survived its deadline (${state.stdout.trim()})`,
+    );
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  }
+}
+
 describe("output budgets", () => {
   // A controller check may outlive a shorter launcher deadline; verify cleanup rather than only the visible timeout message.
   it(
@@ -894,20 +914,9 @@ await new Promise(() => {});`,
             ownedChildPids.push(readyProcessId);
           }
           assert.match(assertBlocked(reply).reason, /execution-timeout/);
-          // A killed process may remain as a zombie until its parent reaps it; neither running nor sleeping work may survive.
-          for (const childPid of ownedChildPids) {
-            const processState = spawnSync(
-              "ps",
-              ["-p", String(childPid), "-o", "stat="],
-              { encoding: "utf8" },
-            );
-            assert.equal(processState.error, undefined);
-            assert.ok(
-              processState.status === 1 ||
-                /^Z/u.test(processState.stdout.trim()),
-              "owned controller work survived its deadline",
-            );
-          }
+          const cleanupDeadline = performance.now() + 500;
+          for (const childPid of ownedChildPids)
+            assertControllerStopped(childPid, cleanupDeadline);
           assert.doesNotThrow(() => process.kill(unrelatedProcessId, 0));
         } finally {
           // A failing regression still removes its known fixture processes; it never targets another user's work.

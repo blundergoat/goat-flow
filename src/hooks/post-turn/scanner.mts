@@ -931,13 +931,14 @@ function scanTrackedChanges(
   const scanned = new Set<string>();
   // Collect each tracked path once, including files already added to a repository with no commits.
   for (const path of worktreePaths) {
+    if (!budgetCheck(state)) return scanned;
     // Leave an unreadable file out of the Git batch, so a secret in another file of that batch is still found.
     if (hasHead && !canGitRead(path)) state.unreadablePaths.add(path);
     // With a baseline, Git supplies the changes. Before the first commit each file needs a full-content check.
     else if (hasHead || admitWholeFile(state, path, "unborn worktree"))
       scanned.add(path);
   }
-  // Avoid starting a scan that has already timed out.
+  // The last file probe can use up the remaining time.
   if (!budgetCheck(state)) return scanned;
   // Compare against the last commit so a large existing file only needs its added lines checked.
   if (hasHead) runDiffBatch(state, "worktree", [...scanned]);

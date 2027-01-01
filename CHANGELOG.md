@@ -28,7 +28,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Command guards now block commands and suggest a repair when a guard is empty or missing its exit instruction. Commands can still run if Codex's `run-hook.mjs` is damaged or Antigravity's `antigravity-hook-bootstrap.cjs` is missing or damaged.
 - Re-sync on the Hooks page skips the disable prompt for hooks already off.
 - In Claude Code, Gruff runs after edits and writes, and no longer after every shell command. Upgrade or run `hooks sync` to switch an existing project.
-- In Copilot CLI, Gruff runs only after edits. Upgrade or run `hooks sync` to switch an existing project.
+- In Copilot CLI 1.0.63 and later, only edit tools start Gruff. Older versions still run it after every tool. Upgrade goat-flow or run `hooks sync` to update an existing project.
 - Gruff usually starts the analyzer once per edited file. In this repository the wait fell from about 0.9 to 0.5 seconds.
 - Gruff reports a language without a config once per session, then stays quiet for that language. The notice no longer suggests a setting that also turns off the other languages in the folder.
 - The Hooks page, `hooks enable gruff-code-quality` and `hooks --help` list the analyzer and config file that Gruff needs. [Guide](docs/cli.md#setting-up-gruff-feedback)
@@ -44,7 +44,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - In edit mode, `/goat-clarity` adds missing comments that Gruff flags on selected code, including private helpers and renamed functions.
 - `/goat-clarity` leads with failed checks and what they leave in doubt. Check-only replies list assessed files by directory, including clean files.
 - The [comment guide](workflow/skills/playbooks/code-comments.md) keeps limits such as “for now” and “may” when agents shorten comments.
-- The [writing guide](workflow/skills/playbooks/writing-human-facing-prose.md) asks agents to flag gaps in your notes, avoid making promises for you and put warnings at the start of irreversible steps in runbooks.- `/goat-review` offers once to download the matching goat-flow version when it cannot find one. It asks first, installs nothing globally and never runs a copy supplied by a pull request. If you decline, it gives you the command to run before retrying.
+- The [writing guide](workflow/skills/playbooks/writing-human-facing-prose.md) asks agents to flag gaps in your notes, avoid making promises for you and put warnings at the start of irreversible steps in runbooks.
+- `/goat-review` offers once to download the matching goat-flow version when it cannot find one. It asks first, installs nothing globally and never runs a copy supplied by a pull request. If you decline, it gives you the command to run before retrying.
 - `/goat-review` answers PR bot comments only when you ask, and never takes that as permission to post.
 - `/goat-review` can say YES when checks were not needed, passed elsewhere or were not approved, or when callers were searched only as text. It opens with the verdict, how much was reviewed and the checks. [Guide](docs/skills.md#goat-review)
 - **BREAKING: `goat-flow review validate` rejects some reports saved by older versions.** They listed paths out of order, gave YES WITH CONDITIONS with unread changes, or lowered the verdict only because callers were searched as text. Run `/goat-review` again if you still need one.
@@ -121,6 +122,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Removed
 
+- **BREAKING** The Kilo CLI installer and uninstaller scripts are gone. Use `npm install -g @kilocode/cli` or `npm uninstall -g @kilocode/cli` and manage the LM Studio configuration separately.
 - **BREAKING** The milestone reminder hook and `plans time select` and `release` commands are gone. [Start and stop the clock](docs/cli.md#start-and-stop-the-clock) directly. Upgrades keep existing receipts and remove reminder registrations and saved selections.
 - goat-flow no longer installs `skill-playbook-authoring-sync.md`, which only helped its own maintainers. [Add your own playbook](workflow/skills/playbooks/README.md#add-your-own)
 

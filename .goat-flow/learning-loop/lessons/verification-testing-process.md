@@ -1,6 +1,6 @@
 ---
 category: verification-testing-process
-last_reviewed: 2026-10-23
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Process-lifecycle tests - timeout deadlines independent of child close, observable readiness before termination signals, and delegated multi-turn runs that must keep recoverable session state. What a test must establish in general is [verification-testing.md](verification-testing.md); building fixtures is [test-fixtures.md](test-fixtures.md).
@@ -11,7 +11,7 @@ last_reviewed: 2026-10-23
 **Severity:** CORRECTNESS
 **Decision changed:** Prove both a prompt timeout response and termination of owned descendants; unrelated processes must remain alive.
 **Trigger phase:** VERIFY
-**Incident count:** 5 | **Latest occurrence:** 2026-10-10
+**Incident count:** 6 | **Latest occurrence:** 2027-01-02
 **Merged:** 2026-09-15 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split along the process-lifecycle seam to recover its headroom.
 
 **Prevention:** Test timeout runners with a confirmed-started descendant that retains an inherited output handle. Assert readiness, response mode, timeout message, return deadline, owned-process termination and an unrelated live control; a kill signal or timeout message alone does not prove the user regains control. Evidence anchors: `scripts/preflight-command-runner.mjs` (search: `cleanup deadline reached after process-group escalation`), `src/hooks/process-tree.mts` (search: `function stopHookProcessTree`).
@@ -52,6 +52,8 @@ Closing the local streams bounded capture completion without stopping the worker
 Capture now owns a POSIX process group and uses Windows tree termination when a limit fires.
 The regression checks overflow and timeout, confirms descendant readiness, verifies termination and keeps an unrelated live process as a control.
 Evidence: `scripts/capture-command.mjs` (search: `process.kill(-child.pid, "SIGKILL")`), `test/unit/check-touched.test.ts` (search: `terminates owned tool descendants on overflow and timeout without stopping unrelated work`).
+
+**Recurrence 2027-01-02:** I treated a single `ps` reading after the timeout reply as proof that a controller child had survived. Under concurrent load the child disappeared 12 ms later, before fixture cleanup. Poll both owned processes within one short deadline and keep the unrelated process as a live control. See `test/integration/post-turn-launcher-recovery.test.ts` (search: `assertControllerStopped`).
 
 ---
 

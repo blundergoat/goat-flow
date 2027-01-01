@@ -587,10 +587,10 @@ process.exit(fault.status ?? 2);
  * Only the restage cases update the fixture index during the scan.
  *
  * @param root - disposable repository holding the changes
- * @param fault - Git call to interrupt, or an empty string for a complete scan
+ * @param fault - Git call or file operation to interrupt, or an empty string for a complete scan
  * @param seconds - configured scan budget
  * @param env - optional managed provider settings
- * @returns scanner response and the time remaining at each Git call
+ * @returns scanner response, Git timings and any tracked file probes recorded by the clock
  */
 export function runWithGitClock(
   root: string,
@@ -605,15 +605,20 @@ export function runWithGitClock(
 const cp = require("node:child_process");
 const fs = require("node:fs");
 const trace = [];
+const probes = [];
 const fault = process.env.SCAN_FAULT;
 let now = 0;
 let batch = 0;
 Object.defineProperty(performance, "now", { value: () => now });
-if (fault === "expire-before-copy") {
+if (fault === "expire-before-copy" || fault === "expire-during-probe") {
   const open = fs.openSync;
   fs.openSync = (file, flags, mode) => {
     const fd = open(file, flags, mode);
-    if (flags === "wx+" && require("node:path").basename(file) === "blob") now = 60000;
+    if (fault === "expire-before-copy" && flags === "wx+" && require("node:path").basename(file) === "blob") now = 60000;
+    if (fault === "expire-during-probe" && (file === "first.txt" || file === "second.txt")) {
+      probes.push(file);
+      now = 60000;
+    }
     return fd;
   };
 }
@@ -640,7 +645,7 @@ for (const method of ["spawnSync", "spawn"]) {
   };
 }
 require("node:module").syncBuiltinESMExports();
-process.on("exit", () => fs.writeFileSync(".git/scan-trace.json", JSON.stringify(trace)));
+process.on("exit", () => fs.writeFileSync(".git/scan-trace.json", JSON.stringify({ trace, probes })));
 `,
   );
   const result = runHook(
@@ -658,9 +663,14 @@ process.on("exit", () => fs.writeFileSync(".git/scan-trace.json", JSON.stringify
     },
     buildStopPayload("git-clock", false),
   );
-  const trace: { name: string; now: number; timeout: number; paths: number }[] =
-    JSON.parse(readFileSync(join(root, ".git/scan-trace.json"), "utf8"));
-  return { result, trace };
+  const {
+    trace,
+    probes,
+  }: {
+    trace: { name: string; now: number; timeout: number; paths: number }[];
+    probes: string[];
+  } = JSON.parse(readFileSync(join(root, ".git/scan-trace.json"), "utf8"));
+  return { result, trace, probes };
 }
 
 /**

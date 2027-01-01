@@ -50,7 +50,7 @@ A figure (a person or creature) or a built place is coherent when every part joi
 Trace every figure, including small ones at the back.
 
 - **Body plan.** Say how many arms, legs, fingers, eyes, horns or wings this design has and which exaggerations are deliberate. When an approved reference sheet or clear pose exists, pass it as the identity reference.
-- **Connections.** Follow each side from shoulder through elbow to fingertips, and from hip through knee to toes. Each hand joins its own arm and sleeve. No finger repeats, no limbs fuse and no feature changes sides.
+- **Connections.** Trace each limb, wing or fin from the body to its tip according to the species or design. For a person, follow each arm from shoulder through elbow to fingertips and each leg from hip through knee to toes. Check for extra digits, fused limbs or features that switch sides.
 - **Joints and weight.** Each joint bends the way its hinge allows. Matching limbs match in length, and none stretches to reach what it touches. Something carries the weight, such as a planted foot, a seat or a hand on a rail.
 - **Grip.** Where a hand holds something, the thumb and curled fingers show which way the hand faces. Follow each sleeve to where it touches the object.
 - **Outline.** Ignore the detail inside the outline. Can you still tell which way the figure faces and what it is doing?
@@ -64,7 +64,7 @@ A viewer should be able to say from the picture what lies behind each door and w
 - **Scale.** Size doors, steps, handles, rails and furniture against a person in the scene.
 - **Ways through.** Each door meets the floor and leads somewhere. Stairs have headroom and reach a landing.
 - **Light.** Follow each pool of light and each shadow back to a window, lamp or opening. Daylight below ground needs an opening you can see.
-- **Outside.** Only a wall that faces outside takes a window. What shows through one window continues through the next, and a horizon or waterline stays level across openings.
+- **Windows.** Check what lies beyond each window, whether it faces another room or the outdoors. The same view should continue across adjacent windows, with a level horizon or waterline.
 - **Repeats.** Count columns, arches, windows and light sources against the prompt, and look for a doubled one where two panels or tiles meet. A landmark appears once.
 - **Materials.** A surface changes material for a reason, and wear sits where hands and feet touch.
 

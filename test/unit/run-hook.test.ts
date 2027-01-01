@@ -248,9 +248,16 @@ function assertRepairRefusal(
 }
 
 for (const name of ["deny-dangerous", "deny-git-mutations"]) {
-  for (const content of ["", "#!/usr/bin/env node\n/** Header only. */\n"]) {
-    // Writes valid JavaScript that exits with 0 and prints nothing, then runs each provider mode.
-    test(`native CLI refuses ${name} with ${content ? "only a header" : "no content"}`, (t) => {
+  // Each fixture is valid JavaScript. Without a refusal, it exits silently and the agent can mistake that for permission.
+  for (const [description, content] of [
+    ["no content", ""],
+    ["only a header", "#!/usr/bin/env node\n/** Header only. */\n"],
+    ["a marker in a line comment", `// ${DECIDES}`],
+    ["a marker in a block comment", `/*\n${DECIDES}\n*/`],
+    ["a marker in a string", `const text = "${DECIDES}";`],
+    ["a marker in a template", "const text = `\n" + DECIDES + "\n`;"],
+  ] as const) {
+    test(`native CLI refuses ${name} with ${description}`, (t) => {
       const { root, hooks } = fixture(t);
       writeFileSync(join(hooks, name + ".mjs"), content);
       for (const mode of policyModes)
@@ -262,15 +269,21 @@ for (const name of ["deny-dangerous", "deny-git-mutations"]) {
   }
 }
 
-// Writes an empty scanner and runs the first and repeated Stop.
-test("native CLI refuses an empty Stop scanner once", (t) => {
-  const { root, hooks } = fixture(t);
-  writeFileSync(join(hooks, "post-turn-safety.mjs"), "");
-  const script = ".goat-flow/hooks/post-turn-safety.mjs";
-  assert.equal(run(root, script, "post-turn", stopInput(false)).status, 2);
-  // A damaged scanner must not hold the turn open for ever.
-  assert.equal(run(root, script, "post-turn", stopInput(true)).status, 0);
-});
+for (const [description, content] of [
+  ["an empty Stop scanner", ""],
+  ["a Stop scanner with a marker in a comment", `// ${DECIDES}`],
+] as const) {
+  test(`native CLI refuses ${description} once`, (t) => {
+    const { root, hooks } = fixture(t);
+    writeFileSync(join(hooks, "post-turn-safety.mjs"), content);
+    const script = ".goat-flow/hooks/post-turn-safety.mjs";
+    assert.equal(run(root, script, "post-turn", stopInput(false)).status, 2);
+    // A damaged scanner must not hold the turn open forever.
+    const repeat = run(root, script, "post-turn", stopInput(true));
+    assert.equal(repeat.status, 0);
+    assert.match(repeat.stderr, /no clean scan was recorded/u);
+  });
+}
 
 // Writes one damaged launcher dependency at a time and runs a harmless request.
 test("native CLI refuses commands when its own files are damaged and leaves feedback hooks as they were", (t) => {

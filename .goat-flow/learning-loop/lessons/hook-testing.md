@@ -1,6 +1,6 @@
 ---
 category: hook-testing
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Hook test coverage strategy - what a self-test or fixture actually exercises, which suites and CI jobs run a changed hook, fixtures that must not carry real secrets, and splits that only look like coverage. Testing how the command guards read shell text is [hook-guard-testing.md](hook-guard-testing.md); what a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md); the script under test is [hook-script-authoring.md](hook-script-authoring.md); driving it with payloads is [hook-probe-testing.md](hook-probe-testing.md).
@@ -32,8 +32,9 @@ last_reviewed: 2026-12-26
 ## Lesson: Hook tests should inspect executable lines when checking failure masking
 
 **Status:** active | **Created:** 2026-06-11
-**Severity:** INTEGRATION
-**Incident count:** 2 | **Latest occurrence:** 2026-10-03
+**Decision changed:** Before relying on a hook marker, test what the caller receives when the marker appears only in a comment or string.
+**Severity:** SECURITY
+**Incident count:** 3 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** When testing shell hook safety markers such as `|| true`, filter out blank and comment lines before matching, and keep separate assertions for operator-facing comments when the wording itself matters. Evidence anchors: `test/unit/audit-command/hook-facts.test.ts` (search: `detects validation commands that mask failure with || true`), `src/cli/facts/agent/hooks.ts` (search: `lineSwallowsValidationFailure`).
 
@@ -44,6 +45,8 @@ last_reviewed: 2026-12-26
 **Recurrence 2026-10-03:** The comment-wrap audit mistook Bash case patterns beginning with `*` for comments and reported two false failures.
 Use shell comment markers for Bash; reserve multiline `*` markers for parsed TypeScript/JavaScript comments.
 Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKey`), (search: `isCredentialKey`).
+
+**Recurrence 2027-01-02:** I checked empty guards and headers but missed a commented-out exit assignment. Both command guards exited successfully without making a decision. A Stop scanner with the same damage also let the turn end. See `src/hooks/hook-launch.mts` (search: `hookScriptContentFailure`) and `test/unit/run-hook.test.ts` (search: `a marker in a line comment`).
 
 ## Lesson: Secret-scanner tests must not embed literal secret-shaped fixtures
 

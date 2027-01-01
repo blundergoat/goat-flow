@@ -1142,6 +1142,23 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
   });
 
   describe("scan budget", () => {
+    it("stops opening tracked files when the first probe exhausts the budget", () => {
+      withTempRepo((root) => {
+        const files = ["first.txt", "second.txt"];
+        for (const file of files) writeFile(root, file, "old\n");
+        commitAll(root, "add baseline");
+        for (const file of files) writeFile(root, file, "new\n");
+
+        const { result, probes } = runWithGitClock(root, "expire-during-probe");
+        assert.equal(result.status, 2, String(result.stderr));
+        assert.match(
+          String(result.stderr),
+          /scan incomplete.*budget 60s exceeded/u,
+        );
+        assert.deepEqual(probes, ["first.txt"]);
+      });
+    });
+
     it("gives every Git call the remaining time across both staged index passes", () => {
       withTempRepo((root) => {
         makeBinaryBatches(root);

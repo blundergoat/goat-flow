@@ -1005,7 +1005,7 @@ const uncheckedReasonPrefixes: readonly string[] = [
 /** Names the cause and the way out when heredoc text was read as commands. Every form it recommends is accepted by both guards. */
 const heredocBesideCommandsRefusal =
   "Cannot inspect this call: its heredoc shares the call with other commands, so the heredoc's text was read as commands. " +
-  "Create folders first, then send each heredoc command alone in its own call, or save the text with the file tool. Run the file in the next call.";
+  "Create folders first, then send each heredoc command alone in its own call, or save the text with the file tool. If you need to run a saved script, use a separate call.";
 
 /**
  * Render a verdict through the provider's channel: Copilot and Antigravity read JSON on stdout with exit 0, everyone else reads
