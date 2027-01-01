@@ -1,6 +1,6 @@
 ---
 category: setup-and-migration
-last_reviewed: 2026-12-13
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Installing goat-flow into a project and migrating an existing install - what a package smoke proves, mirror fan-out, the scope a setup agent may write, and concepts that survive their own removal. Repo-wide gates that catch the fallout are [verification-preflight.md](verification-preflight.md).
@@ -98,7 +98,7 @@ last_reviewed: 2026-12-13
 
 **Status:** active | **Created:** 2026-03-22
 **Severity:** INTEGRATION
-**Incident count:** 3 | **Latest occurrence:** 2026-09-19
+**Incident count:** 4 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** After removing or renaming a concept, search the entire tracked repository with `git grep -l` rather than a curated directory list, then run both `stats --check` and the harness audit, because they cover different surfaces and neither validates search anchors inside ADRs.
 
@@ -109,6 +109,8 @@ last_reviewed: 2026-12-13
 **Recurrence 2026-08-15:** Consolidating 48 ADRs to 24 used a hand-enumerated target list that omitted `.goat-flow/glossary.md`, leaving its Instruction Budget row pointing at a deleted ADR. `stats --check` passed throughout because its anchor validation covers footgun, lesson, and pattern buckets only; the harness audit's `doc-paths-resolve` check caught it at 157 of 158 resolved. `.goat-flow/learning-loop/footguns/docs-drift.md` (search: `The audit validates structure`).
 
 **Recurrence 2026-09-19:** Changing what the Gruff `hooks verify` scenarios accept left a stale sentence in `docs/cli.md` (search: `a non-source edit that must stay quiet`), which still listed `clean` as an accepted source result. The search before handoff covered a hand-picked directory list and the old advisory's literal strings, so prose that described the behaviour in other words was never matched. A requested second check found it with `git grep` for the scenario's subject words across every tracked file.
+
+**Recurrence 2027-01-02 (before the removal):** A plan recommended deleting the table of retired command names as a leftover, after reading only the parser that prints their messages. The same table builds the audit warning for docs that still teach a removed command: `src/cli/audit/check-factual-claims.ts` (search: `removed-command-`). Three test files pin that warning. A search for every file that imports the table, run while writing the removal tasks, found it, and the table stayed. Search for every importer of a name before calling it unused, not only the file where it was first seen.
 
 ---
 

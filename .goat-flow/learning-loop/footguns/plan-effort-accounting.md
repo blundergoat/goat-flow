@@ -9,10 +9,10 @@ last_reviewed: 2026-12-03
 
 **Status:** active | **Created:** 2026-08-15 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Decision changed:** Keep machine-parsed checklist sections contiguous, leave `(est: ...)` as each row's final token, and put explanatory prose and tables under their own headings outside the checklist.
+**Decision changed:** Use `###` headings for checklist phases. A bold label between rows hides the preceding estimate. End each row with `(est: ...)` and put explanatory prose and tables under separate headings.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
-**Incident count:** 7 | **Latest occurrence:** 2026-11-02
+**Incident count:** 8 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** Keep a checklist section to its rows, with `(est: ...)` as the final token of every estimated row, and never append completion evidence after that suffix. Caveats, inventories, and tables go under a dedicated heading outside the parsed checklist; gate evidence goes under `## Mid-implementation evidence`. This applies to every section `readChecklistItems` parses: tasks, proof, and mid-proof. Run `plans check --strict` immediately after editing checklist sections; three errors together with unchanged estimates point at absorbed content, not arithmetic.
 
@@ -21,13 +21,22 @@ last_reviewed: 2026-12-03
 **Why it happens:** `src/cli/plans-export.ts` (search: `Headings also end an item so nested Testing Gate labels do not swallow its trailing estimate`) runs each item from its checkbox to the next checkbox or heading, so prose after the last row is absorbed into that row's body. `src/cli/plans-effort.ts` (search: `TASK_ESTIMATE_PATTERN`) anchors the estimate regex to the end of the body, so the appended prose pushes `(est: ...)` off the anchor and one insertion yields three errors that never name prose as the cause. A heading terminates an item, which is why prose under the next `##` is safe.
 
 **Incident ledger:** each case exited 0 before the insertion and 1 after, and moving the unchanged text under its own heading restored exit 0.
-- **2026-08-15:** a one-paragraph caveat under `## Proof` after the last proof row; proof work dropped from 8 to 6 minutes.
-- **Recurrence 2026-08-16:** A caller-inventory table between task rows; product work 19 to 12, eight forecast units against seven parsed.
-- **Recurrence 2026-08-18:** An ADR-classification paragraph after the final Tasks checkbox; product work 19 to 17, 14 of 15 units.
-- **Recurrence 2026-08-23:** One indented evidence bullet after each completed proof row; zero proof minutes, four gates without estimates, 8 of 12 units.
-- **Recurrence 2026-08-27:** A `Satisfied on ...` sentence after `(est: 2 min proof)`; moving it before the suffix restored the row.
-- **Recurrence 2026-08-30:** Two checkpoint paragraphs after the sole mid-proof row; proof work 5 to 3, 11 of 12 units.
-- **Recurrence 2026-11-02:** A reopened-proof caveat after the last proof row, then after the `[HUMAN]` row; first all three errors, then one gate without an estimate. Placing it under `## Proof` before the first row restored exit 0.
+
+**2026-08-15:** a one-paragraph caveat under `## Proof` after the last proof row; proof work dropped from 8 to 6 minutes.
+
+**Recurrence 2026-08-16:** A caller-inventory table between task rows; product work 19 to 12, eight forecast units against seven parsed.
+
+**Recurrence 2026-08-18:** An ADR-classification paragraph after the final Tasks checkbox; product work 19 to 17, 14 of 15 units.
+
+**Recurrence 2026-08-23:** One indented evidence bullet after each completed proof row; zero proof minutes, four gates without estimates, 8 of 12 units.
+
+**Recurrence 2026-08-27:** A `Satisfied on ...` sentence after `(est: 2 min proof)`; moving it before the suffix restored the row.
+
+**Recurrence 2026-08-30:** Two checkpoint paragraphs after the sole mid-proof row; proof work 5 to 3, 11 of 12 units.
+
+**Recurrence 2026-11-02:** A reopened-proof caveat after the last proof row, then after the `[HUMAN]` row; first all three errors, then one gate without an estimate. Placing it under `## Proof` before the first row restored exit 0.
+
+**Recurrence 2027-01-02:** Bold phase labels and a routing paragraph between checkboxes hid five task estimates and one mid-proof estimate across two milestones. Using `###` headings for the phases and placing the paragraph under its own heading restored all six estimates. Strict validation then counted 38 and 55 work units without changing any minutes.
 
 ---
 
