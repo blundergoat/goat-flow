@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
+import { commandsReferenceScriptToken } from "../hook-script-path.js";
 import { agentHookSpawnDescriptor } from "../hook-spawn-descriptor.js";
 import type { AuditContext, AuditFailure } from "./types.js";
 import { PINNED_GOAT_FLOW_INVOCATION } from "../advised-command.js";
@@ -381,28 +382,6 @@ function extractConfiguredScriptPath(
     return normalised;
   }
   return null;
-}
-
-/**
- * Match a complete managed script token without selecting similarly named user hooks.
- * Keep this local because importing the server matcher would create a module cycle through manifest.ts.
- *
- * @param commands - config row text; empty never matches
- *
- * @param script - managed script filename, such as deny-dangerous.sh
- * @returns true when the text contains the exact script token; this does not prove the launcher executes it
- */
-function commandsReferenceScriptToken(
-  commands: string,
-  script: string,
-): boolean {
-  const escapedScript = script.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // The name must start at a path or word boundary and end at one, so `custom-<name>` never matches.
-  const scriptTokenPattern = new RegExp(
-    `(?:^|[\\s"'\`=/\\\\])${escapedScript}(?=$|[\\s"'\`;|&),])`,
-    "mu",
-  );
-  return scriptTokenPattern.test(commands);
 }
 
 /**
@@ -1038,9 +1017,12 @@ export function configuredHookRuntimeFailure(
   const configuredLaunchers = configuredGuardCommands(ctx, agentFacts);
   // Missing registrations cannot certify either policy through a substitute invocation.
   if (configuredLaunchers.length === 0) {
+    const configPath =
+      agentFacts.agent.hookConfigFile ?? agentFacts.agent.settingsFile;
     return {
       check: "Agent deny mechanism",
-      message: `Native policy registrations are unavailable for ${agentFacts.agent.id}; no runtime replay was verified.`,
+      message: `Native policy registrations are unavailable for ${agentFacts.agent.id}. No configured hook command names a managed policy script.`,
+      ...(configPath ? { evidence: evidencePath(configPath) } : {}),
       howToFix: `Run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\` to register both native policies.`,
     };
   }

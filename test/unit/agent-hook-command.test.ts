@@ -16,13 +16,107 @@ import {
   antigravityHookBootstrapSource,
   buildAgentHookDescriptor,
   entryCarriesHandlerDescriptor,
+  entryReferencesSpec,
   matcherForAgent,
 } from "../../src/cli/server/agent-hook-command.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
 import {
   deriveManagedHookDesiredState,
+  prepareAgentHookState,
   writeAgentHookState,
 } from "../../src/cli/server/agent-hook-writer.js";
+
+describe("managed hook ownership", () => {
+  const gruff = getHookSpec("gruff-code-quality");
+  assert.ok(gruff);
+  const script = "./scripts/gruff-code-quality.mjs";
+  const command = { type: "command", command: `node ${script}` };
+  const customConfigs = {
+    codex: { hooks: { PostToolUse: [{ matcher: "Edit", hooks: [command] }] } },
+    claude: {
+      hooks: {
+        PostToolUse: [
+          { hooks: [{ type: "command", command: "node", args: [script] }] },
+        ],
+      },
+    },
+    copilot: {
+      version: 1,
+      hooks: {
+        postToolUse: [
+          {
+            type: "command",
+            bash: command.command,
+            powershell: "node .\\scripts\\gruff-code-quality.mjs",
+          },
+        ],
+      },
+    },
+    antigravity: { personal: { enabled: true, PostToolUse: [command] } },
+  };
+
+  for (const [id, config] of Object.entries(customConfigs)) {
+    it(`keeps a same-named user script through ${id} Sync and disable`, () => {
+      const agent = PROFILES[id as keyof typeof customConfigs];
+      const synced = prepareAgentHookState(
+        JSON.stringify(config),
+        agent,
+        gruff,
+        true,
+      );
+      assert.ok(synced.includes(".goat-flow/hooks/gruff-code-quality.mjs"));
+      const disabled = prepareAgentHookState(synced, agent, gruff, false);
+      assert.deepEqual(JSON.parse(disabled), config);
+    });
+  }
+
+  it("replaces and disables equivalent spellings of the managed path", () => {
+    for (const separator of ["/./", "//"]) {
+      const path = `.goat-flow/hooks${separator}gruff-code-quality.mjs`;
+      const entry = { ...command, command: `node ${path}` };
+      const config = {
+        hooks: { PostToolUse: [{ matcher: "Edit", hooks: [entry] }] },
+      };
+      const synced = prepareAgentHookState(
+        JSON.stringify(config),
+        PROFILES.codex,
+        gruff,
+        true,
+      );
+      assert.equal(synced.includes(path), false);
+      assert.ok(synced.includes(".goat-flow/hooks/gruff-code-quality.mjs"));
+      const disabled = prepareAgentHookState(
+        JSON.stringify(config),
+        PROFILES.codex,
+        gruff,
+        false,
+      );
+      assert.equal(disabled.includes(path), false);
+    }
+  });
+
+  it("recognizes current and legacy paths without claiming unrelated shell scripts", () => {
+    assert.ok(
+      entryReferencesSpec(
+        { command: 'bash "$root/.goat-flow/hooks/gruff-code-quality.sh"' },
+        gruff,
+      ),
+    );
+    assert.ok(
+      entryReferencesSpec(
+        { commandWindows: "node .\\.codex\\hooks\\gruff-code-quality.mjs" },
+        gruff,
+      ),
+    );
+    assert.equal(
+      entryReferencesSpec(
+        { command: "bash scripts/gruff-code-quality.sh" },
+        gruff,
+      ),
+      false,
+    );
+  });
+});
 
 describe("managed hook root discovery", () => {
   it("bounds the bootstrap Git lookup before the managed launcher starts", () => {

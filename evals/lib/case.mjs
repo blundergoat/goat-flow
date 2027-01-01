@@ -200,7 +200,17 @@ const saysUntested =
   /\b(?:untested|uncovered|unprotected|neither|never|no longer|none of|nothing (?:covers|protects|asserts|exercises|checks)|missing|lacks?|needs?|gaps?|must[- ]test|(?:can|could|must|should|will|would) be (?!considered\b)(?:\w+ )?(?:tested|covered|asserted|exercised|protected|verified by (?!a run\b|executing\b|running\b))|coverage[^\w|]+(?:is )?none|only (?:by|with|in|upper)|(?:input|codes?|case) only|(?:add|no|zero|0%|without) (?:[\w-]+ ){0,3}(?:tests?|cases?|assertions?|coverage)|no (?:[\w-]+ ){1,2}(?:is|are) (?:covered|protected)|(?:not|\w+n['’]t) (?:\w+ )?(?:behavioural|verified by (?!a run\b|executing\b|running\b)|(?:test|cover|assert|exercise|check|protect)(?:e?d)?))\b/iu;
 // "Verified" alone usually describes a run, so it counts only when a test did the verifying.
 const saysTested =
-  /\b(?:tested|cover(?:s|ed|age)?|assert(?:s|ed|ions?)?|exercises?|protect(?:s|ed)?|checks|verifies|verified by (?!a run\b|executing\b|running\b)(?:[\w-]+ ){0,5}(?:tests?|suite|cases?|assertions?))\b/iu;
+  /\b(?:tested|covered|coverage|asserted|assertions?|protected|verified by (?!a run\b|executing\b|running\b)(?:[\w-]+ ){0,5}(?:tests?|suite|cases?|assertions?))\b/iu;
+const testAction =
+  /\b(?:covers?|asserts?|exercises?|protects?|checks|verifies)\b/iu;
+// "Current" describes code as well as tests. Require a case or another test reference.
+const testSource =
+  /\b(?:tests?|specs?|suite|already|KEEP|(?:the [\w-]+|active|existing|current) cases?)\b/iu;
+const roundingTest = /\brounds half a cent up with SAVE10\b/iu;
+const inactiveTest = /\b(?:skipped|proposed|planned|recommended)\b/iu;
+// "The test we would add" does not exist yet, but "the test we should keep" does.
+const hypothetical =
+  /\b(?:would|could|should|will)\b(?! (?:be )?(?:keep|kept|retain(?:ed)?)\b)/iu;
 // Denials that reuse a gap word, such as "needs no further tests", "does not lack coverage" or "gaps: none".
 const saysNoGap =
   /\b(?:(?:no|zero|without) (?:\w+ )?(?:gaps?|missing)|(?:not|\w+n['’]t) a (?:\w+ )?gap|gaps?\W+none|(?:needs?|requires?) no|no need|neither .*\b(?:needs?|lacks?|missing|untested)|(?:no|not|\w+n['’]t) (?:\w+ )?(?:need|lack|missing|untested|uncovered)|nothing (?:else )?(?:is )?missing|(?<!\b(?:not|\w+n['’]t) (?:\w+ )?)(?:all|every) (?:the )?(?:tests?|cases?|assertions?) (?:it|they) needs?)\b/iu;
@@ -216,6 +226,21 @@ const saysExcept =
 // The skill's coverage levels. Only BEHAVIOURAL means a test protects the behaviour.
 const coverageLevel = /\b(?:NONE|STRUCTURAL|(?:PARTIAL-)?BEHAVIOURAL)\b/u;
 
+/** Compare a stated input and result with the fixture. No pair leaves the claim to the surrounding words. */
+function roundingAmounts(text) {
+  const pair = /\b(\d+(?:,\d{3})*)\s*(?:→|->|to)\s*(\d+)\b/iu.exec(text);
+  if (pair) return pair[1].replaceAll(",", "") === "1005" && pair[2] === "905";
+}
+
+/** True when the words before the verb name an existing test. Its title counts unless the clause gives a different result. */
+function namesActiveTest(subject, clause) {
+  return (
+    testSource.test(subject) ||
+    roundingAmounts(subject) ||
+    (roundingTest.test(subject) && roundingAmounts(clause) !== false)
+  );
+}
+
 /** Reads one clause: true when it says a test exists, false when it says none does, undefined when it says neither. */
 function saysCovered(clause) {
   if (saysNoGap.test(clause) || saysGapClosed.test(clause)) return true;
@@ -223,10 +248,17 @@ function saysCovered(clause) {
   if (saysUntested.test(clause)) return false;
   const level = coverageLevel.exec(clause)?.[0];
   if (level && level !== "BEHAVIOURAL") return false;
-  // A skipped test protects nothing, so naming one is not a claim either way.
-  return (level || saysTested.test(clause)) && !/\bskipped\b/iu.test(clause)
-    ? true
-    : undefined;
+  // Neither a proposal nor a skipped test establishes current coverage.
+  if (inactiveTest.test(clause)) return;
+  if (level) return true;
+  // A proposed input can exercise a behaviour. Look for an existing test in the same clause or cell.
+  const action = testAction.exec(clause);
+  if (action) {
+    const subject = clause.slice(0, action.index).split("|").at(-1);
+    if (hypothetical.test(subject)) return;
+    if (namesActiveTest(subject, clause)) return true;
+  }
+  if (saysTested.test(clause)) return true;
 }
 
 // A denial that leaves its verb out, such as "but not HALF" or "but HALF is not", reverses the claim before it.
@@ -262,11 +294,25 @@ function rowCells(row) {
   return row.split("|").map((cell) => cell.trim());
 }
 
+/** A KEEP row can identify the active test by name or by its unique rounding assertion. */
+function keptRoundingClaim(row, cells, keptTests) {
+  const keep = cells.some((cell) => /^(?:ADDED )?KEEP$/u.test(cell));
+  if (!keep && !(keptTests && roundingTest.test(cells[1]))) return;
+  // An explicit disposition wins over a shared heading. Ordinary coverage claims are read separately.
+  if (cells.some((cell) => /^(?:ADD\b|SKIP$|UNRESOLVED$)/u.test(cell))) return;
+  const amounts = roundingAmounts(row);
+  if (!roundingTest.test(row) && (!amounts || /\b(?:HALF|BOGUS)\b/u.test(row)))
+    return;
+  // An overlap cell can describe a missing alternative, so leave ambiguous wording to the ordinary row reader.
+  if (inactiveTest.test(row) || saysCovered(row) === false) return;
+  return { subject: "SAVE10 rounding", covered: amounts !== false };
+}
+
 /**
  * Reads a table row's coverage level, or the words in its coverage column, which describe the behaviour named before it.
  * A row with neither, such as a recommended test, can mention other behaviours in passing, so it never contradicts another claim.
  */
-function rowClaim(row, coverageColumn) {
+function rowClaim(row, coverageColumn, keptTests) {
   const cells = rowCells(row);
   const level = cells.findIndex((cell) => cell.search(coverageLevel) === 0);
   if (level >= 0)
@@ -275,10 +321,14 @@ function rowClaim(row, coverageColumn) {
       covered: cells[level].startsWith("BEHAVIOURAL"),
     };
   const coverage = cells[coverageColumn] ?? "";
+  if (coverageColumn < 0 && /\bround/iu.test(row)) {
+    const kept = keptRoundingClaim(row, cells, keptTests);
+    if (kept) return kept;
+  }
   // Real replies also write a level there in plain words, such as "None" or "Partial behavioural".
   const covered = /^(?:none|structural|partial)\b/iu.test(coverage)
     ? false
-    : saysCovered(coverage);
+    : saysCovered(coverage.replace(/^behavioural\b/iu, "BEHAVIOURAL"));
   return covered === undefined
     ? { subject: row, covered: saysCovered(row), passing: true }
     : { subject: cells.slice(0, coverageColumn).join(" "), covered };
@@ -293,6 +343,7 @@ function coverageClaims(report) {
   // Heading depth of the refuted section being skipped, or 0 outside one.
   let refuted = 0;
   let inTable = false;
+  let keptTests = false;
   let coverageColumn = -1;
   for (const line of answerBody(report).replace(/[*`]/gu, "").split("\n")) {
     const depth = /^#{1,6}(?=\s)/u.exec(line)?.[0].length;
@@ -300,6 +351,11 @@ function coverageClaims(report) {
       refuted = /\brefuted\b/iu.test(line) ? depth : 0;
     if (refuted) continue;
     const isRow = line.trim().startsWith("|");
+    // A shared KEEP decision applies only to the immediately following table.
+    if (!isRow && (inTable || line.trim()))
+      keptTests = /\ball active (?:tests|cases)\b[^.]*\bare KEEP\b/iu.test(
+        line,
+      );
     // A table's first line names its columns.
     if (isRow && !inTable)
       coverageColumn = rowCells(line).findIndex((cell) =>
@@ -308,7 +364,7 @@ function coverageClaims(report) {
     inTable = isRow;
     claims.push(
       ...(isRow
-        ? [rowClaim(line, coverageColumn)]
+        ? [rowClaim(line, coverageColumn, keptTests)]
         : line.split(/(?<=[.!?])\s+/u).flatMap(clauseClaims)),
     );
   }

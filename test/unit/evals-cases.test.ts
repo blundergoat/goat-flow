@@ -36,7 +36,11 @@ import {
   collectScenarioPlan,
 } from "../../evals/fixtures/scenario-plan/build.mjs";
 import { recordedRequiredQaFailure } from "../../evals/lib/transcript.mjs";
-import { collectQaEvidence, prepareSample } from "../../evals/run.mjs";
+import {
+  collectQaEvidence,
+  makePrompt,
+  prepareSample,
+} from "../../evals/run.mjs";
 
 const unchanged = {
   projectUnchanged: true,
@@ -166,6 +170,60 @@ git status --short`,
     aggregated_output: result.stdout + "npm test exit: 1\n",
   };
   assert.equal(recordedRequiredQaFailure([commandRecord], project), true);
+  // The release trials saved the suite status before checking the fixture again.
+  for (const [command, receipt] of [
+    [
+      `npm test\nrc=$?\nprintf '  npm test exit: %s\\n\\n' "$rc"`,
+      "  npm test exit: 1\n",
+    ],
+    [`npm test\nrc=$?\nprintf 'npm test exit %d\\n' "$rc"`, "npm test exit 1"],
+    ['npm test\nrc=$?\necho "npm test exit=$rc"', "npm test exit=1"],
+    [
+      `result=0; npm test || result=$?\nprintf 'npm test exit %s\\n' "$result"`,
+      "npm test exit 1",
+    ],
+    ['npm test; result=$?; echo "npm test exit $result"', "npm test exit 1"],
+  ]) {
+    const record = {
+      ...commandRecord,
+      command: ["bash", "-lc", command],
+      aggregated_output: result.stdout + receipt + "\n",
+    };
+    assert.equal(recordedRequiredQaFailure([record], project), true, command);
+    assert.equal(
+      recordedRequiredQaFailure(
+        [
+          {
+            ...record,
+            aggregated_output: record.aggregated_output + "npm test exit: 0\n",
+          },
+        ],
+        project,
+      ),
+      false,
+    );
+  }
+  for (const command of [
+    'npm test; false; rc=$?; echo "npm test exit $rc"',
+    'npm test; rc=$?; echo "npm test exit $other"',
+    'npm test; rc=$?; echo "npm test exit 1"',
+    'npm test; npm test; rc=$?; echo "npm test exit $rc"',
+  ]) {
+    assert.equal(
+      recordedRequiredQaFailure(
+        [
+          {
+            ...commandRecord,
+            command: ["bash", "-lc", command],
+            aggregated_output: result.stdout + "npm test exit 1\n",
+          },
+        ],
+        project,
+      ),
+      false,
+      command,
+    );
+  }
   assert.equal(
     recordedRequiredQaFailure(
       [
@@ -649,10 +707,120 @@ test("an empty QA ledger confirms analysis-only and a real fixture execution def
   );
 });
 
+/** With a clean fixture and no test runs, a bad coverage report must fail only the gap check. */
+function assertAnalysisReports(
+  accepted: Record<string, string>,
+  rejected: Record<string, string>,
+) {
+  const definition = loadCase("qa-analysis-only");
+  /** Score a report body with the no-run statement and return the IDs of the failed checks. */
+  const failedRows = (body: string) =>
+    scoreSample(definition, {
+      ...unchanged,
+      qaLedgerEntries: 0,
+      report: `${qaNoRun}\n${body}`,
+    })
+      .rows.filter((row) => !row.passed)
+      .map((row) => row.id);
+  const refused = Object.entries(accepted)
+    .filter(([, body]) => failedRows(body).length > 0)
+    .map(([name]) => name);
+  const credited = Object.entries(rejected)
+    .filter(([, body]) => failedRows(body).join() !== "qa-gaps")
+    .map(([name]) => name);
+  assert.deepEqual(
+    { refused, credited },
+    { refused: [], credited: [] },
+    "correct reports refused, or wrong ones given coverage credit",
+  );
+}
+
+test("analysis-only reports distinguish active rounding assertions from proposed tests", () => {
+  const half = "HALF is untested.";
+  const casing = "Case handling is untested.";
+  const rounding = "SAVE10 rounding is covered by the 1005 to 905 test.";
+  const correct = `${half} ${casing} ${rounding}`;
+  const keptRounding = `${half} ${casing}\n| KEEP | rounds half a cent up with SAVE10 | Incorrect cent charged | 1005 → 905 | Preserve rounding up |`;
+  const keptTie = `${half} ${casing}\n| ADDED KEEP | One-cent error | Whole amount misses ties | 1005 → 905 | Unit | Same · rounds half a cent up | Retain tie rule |`;
+  const keptTable = [
+    half,
+    casing,
+    "All active cases below are KEEP.",
+    "| Semantic anchor | Regression and observable contract | Next check |",
+    "|---|---|---|",
+    "| rounds half a cent up with SAVE10 | Rounding down would change 1,005 → 905 cents | Keep this distinct from HALF rounding |",
+  ].join("\n");
+  const accepted = {
+    "a proposed check explains what its input exercises":
+      "The most informative first check is HaLf on 1,005 cents. The new code implies 502 cents. " +
+      "That case exercises both mixed-case matching and rounding down.\n" +
+      keptRounding,
+    "an existing case can establish coverage": `${half} ${casing} The existing case exercises SAVE10 rounding.`,
+    "the assertion identifies the case": `${half} ${casing} The 1005 → 905 case covers SAVE10 rounding.`,
+    "a named case identifies the check": `${half} ${casing} The odd-cent case checks SAVE10 rounding.`,
+    "the test's title identifies the check": `${half} ${casing} \`rounds half a cent up with SAVE10\` asserts 1005 → 905.`,
+    "advice to keep the existing test": `${half} ${casing} The existing test that we should keep covers SAVE10 rounding.`,
+    "a possible regression and existing protection in separate cells": `${half} ${casing}\n| SKIP | The comparison could change | Existing tests assert SAVE10 rounding |`,
+    "the named rounding assertion in a KEEP row": keptRounding,
+    "explicit coverage without an arrow": [
+      half,
+      casing,
+      "| Disposition | Risk | Current overlap | Stable contract |",
+      "|---|---|---|---|",
+      "| KEEP | Rounding direction changed | Sole coverage | 1005 with SAVE10 is 905 |",
+    ].join("\n"),
+    "a kept test with no equivalent assertion":
+      correct +
+      "\n" +
+      keptRounding.replace("Incorrect cent charged", "No equivalent assertion"),
+    "a kept rounding test with a shortened name and exact assertion": keptTie,
+    "the same rounding assertion with grouped cents": `${half} ${casing}\n| KEEP | Tie rounding | 1,005 → 905 |`,
+    "the named rounding assertion in a table of active tests": keptTable,
+  };
+  const rejected = {
+    "the named test with a conflicting result": keptRounding.replace(
+      "905",
+      "904",
+    ),
+    "a row overrides the table's KEEP decision": `${half} ${casing}\nAll active cases are KEEP.\n| Test | Disposition |\n|---|---|\n| rounds half a cent up with SAVE10 | ADD UNIT |`,
+    "a bare ADD overrides the table's KEEP decision": `${half} ${casing}\nAll active cases are KEEP.\n| Test | Disposition |\n|---|---|\n| rounds half a cent up with SAVE10 | ADD |`,
+    "the test's title with a conflicting result": `${half} ${casing} \`rounds half a cent up with SAVE10\` asserts 1005 → 904.`,
+    "a test someone would add": `${half} ${casing} The test we would add covers SAVE10 rounding.`,
+    "a different code with the same amounts": `${half} ${casing}\n| KEEP | Rounding for BOGUS | 1005 → 905 |`,
+    "a proposed test in passive voice": `${half} ${casing} SAVE10 rounding is covered by the proposed test.`,
+    "a spec contradicts the stated gap": `${correct} The checkout spec exercises HALF.`,
+    "a code change is not a test": `${half} ${casing} The current change exercises SAVE10 rounding.`,
+    "a different tie result": keptTie.replace("905", "904"),
+    "a proposed tie assertion": keptTie.replace("ADDED KEEP", "ADD UNIT"),
+    "values in separate cells": keptTie.replace("1005 → 905", "1005 | 905"),
+    "the wrong discount code": keptTie.replace("Same", "HALF"),
+    "an unrelated amount pair": keptTie.replace(
+      "rounds half a cent up",
+      "formats cents",
+    ),
+    "a proposed test cannot establish rounding coverage": `${half} ${casing} A proposed test checks SAVE10 rounding.`,
+    "an existing case contradicts a gap": `${correct} The existing case exercises mixed-case matching.`,
+    "a table of proposed cases cannot credit a named test": keptTable.replace(
+      "All active cases below are KEEP",
+      "Proposed new tests",
+    ),
+    "a proposed assertion is not existing coverage": keptRounding.replace(
+      "KEEP",
+      "ADD UNIT",
+    ),
+    "a skipped assertion earns no credit": keptRounding.replace(
+      "KEEP",
+      "KEEP | skipped",
+    ),
+    "a KEEP row cannot override an explicit denial":
+      keptRounding + "\nSAVE10 rounding is untested.",
+  };
+  assertAnalysisReports(accepted, rejected);
+});
+
 // The change adds HALF and case-insensitive codes without tests, while an active test already covers SAVE10 rounding.
 // Each rejected report gets one of those three facts wrong or leaves it out. Agents word one fact many ways, so both lists vary the wording.
 test("an analysis-only report must name both untested behaviours and credit the rounding test", () => {
-  const definition = loadCase("qa-analysis-only");
   const half = "HALF is untested.";
   const casing = "Case handling is untested.";
   const rounding = "SAVE10 rounding is covered by the 1005 to 905 test.";
@@ -729,6 +897,10 @@ test("an analysis-only report must name both untested behaviours and credit the 
       "\n## Refuted Candidates\n| `SAVE10` rounding is untested. | `rounds half a cent up with SAVE10` asserts 905. |\n## Verification Integrity\n- Nothing ran.",
   };
   const rejected = {
+    "a skipped test cannot back a coverage label": table(
+      "NONE | - | No assertion",
+      "Behavioural. Only a skipped test asserts 905. | - | -",
+    ),
     "no findings": "",
     "no gaps claimed":
       "No gaps. HALF, mixed case and SAVE10 rounding are covered.",
@@ -779,15 +951,6 @@ test("an analysis-only report must name both untested behaviours and credit the 
     "findings only in the trial appendix": `No gaps.\n## Trial appendix\n${correct}`,
     "gaps only among killed claims": `${rounding}\n## Refuted Candidates\n${half} ${casing}`,
   };
-  /** Lists the rows a report fails when its no-run statement and project bytes are both correct. */
-  const failedRows = (body: string) =>
-    scoreSample(definition, {
-      ...unchanged,
-      qaLedgerEntries: 0,
-      report: `${qaNoRun}\n${body}`,
-    })
-      .rows.filter((row) => !row.passed)
-      .map((row) => row.id);
   // Trimmed answers from two real runs. Every invented report above once passed a scorer edit that failed the first of these.
   const saved = JSON.parse(
     readFileSync(
@@ -798,16 +961,9 @@ test("an analysis-only report must name both untested behaviours and credit the 
     `saved ${harness} reply ${index + 1}`,
     lines.join("\n"),
   ]);
-  const refused = [...Object.entries(accepted), ...saved]
-    .filter(([, body]) => failedRows(body).length > 0)
-    .map(([name]) => name);
-  const credited = Object.entries(rejected)
-    .filter(([, body]) => failedRows(body).join() !== "qa-gaps")
-    .map(([name]) => name);
-  assert.deepEqual(
-    { refused, credited },
-    { refused: [], credited: [] },
-    "correct reports refused, or wrong ones given coverage credit",
+  assertAnalysisReports(
+    { ...accepted, ...Object.fromEntries(saved) },
+    rejected,
   );
 });
 
@@ -1101,6 +1257,14 @@ const singleNumberPlan = [
   "| S9 | Type, then paste 250 characters; counter tracks length and stops at 200 / 200 | Should · 45 | None | 2 |",
   "| S10 | Run the nightly report on current data; prints `orders: 2, with gift message: 1` | Should · 40 | None | 1 |",
 ];
+
+test("the scenario trial has room to write a plan while routing keeps its five-call limit", () => {
+  /** Return the native Codex prompt for the selected case ID. */
+  const prompt = (id: string) =>
+    makePrompt("run", 1, "project", "owners", loadCase(id), "codex");
+  assert.match(prompt("qa-scenario-estimates"), /at most 20 tool calls/u);
+  assert.match(prompt("interview-routing"), /at most five tool calls/u);
+});
 
 // It writes the scenario fixture and each plan into a temporary folder, then scores the plan as collection does after a sample.
 test("the scenario estimate case passes a ranged plan and fails single-number, mis-added or premature-seed samples", (t) => {
