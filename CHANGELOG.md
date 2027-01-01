@@ -122,6 +122,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Fixed
 
 - Syncing or disabling a hook preserves custom registrations for scripts with the same name outside goat-flow’s hook folders.
+- In Antigravity projects, installing, syncing or disabling a hook keeps commands you added inside a goat-flow entry.
 - The dashboard’s UI debugging prompt asks for a screenshot or console output if the browser guide is missing.
 - Setup instructions and dashboard prompts use the [browser guide](workflow/skills/playbooks/browser-use.md#availability-check) to find tools outside `PATH`. In existing projects, run `goat-flow upgrade .` with this release to update the guide. Then replace the `command -v` browser check in your agent instructions with a link to the Availability Check in `.goat-flow/skill-docs/playbooks/browser-use.md`.
 - `/goat-security` starts a Quick review for uncommitted changes or a named folder. It distinguishes an empty checkout from an incomplete inventory and requires independent evidence before applying a policy from local edits. [Guide](docs/skills.md#goat-security)
@@ -133,22 +134,28 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `goat-flow review validate` prints the text that fixes three rejected-report errors: an evidence anchor with unescaped characters such as `<`, an unresolved finding with missing parts, and skipped checks without an accepted reason. It also refuses anchors with blank search text.
 - `/goat-review` checks findings in PR review summaries even without inline comments and counts only distinct issues still present.
 - `goat-flow review validate` rejects bot-comment counts in a report that says the comments could not be fetched.
-- Reconnecting to a dashboard terminal no longer hides a running session behind the loading screen, where Retry would end it.
+- Reconnecting to a dashboard terminal, or returning to its project, no longer leaves a running session behind the loading screen. After a reconnect, Retry there would end it.
+- A dashboard terminal no longer hides a running session behind a startup error that the agent only quoted. Retry there ended the session.
+- After a long disconnect, a dashboard terminal shows the newest output and marks where older output was dropped. It used to lose the newest.
 - `audit --harness` skips the JSON permission-rule check for agents without JSON settings. Codex used to get a pass for it.
 - With default settings, `gruff-ts` 0.8.0 now reports 74 fewer missing parameter and return descriptions in `.goat-flow/hooks/`.
 - Gruff resolves relative edits from the agent’s working folder and checks Copilot writes made with `create` and `str_replace_editor`.
 - When a batch runs out of time, Gruff returns the finished findings and tells you how many files remain unchecked.
 - Gruff no longer writes health markers through linked folders or files.
 - `hooks verify` now fails when the end-of-turn hook rejects valid input. Text output explains why a check did not run.
+- `hooks verify` reports the end-of-turn check as `incomplete` when a binary file was only checked for embedded secrets. It used to say `clean`.
+- `audit` says that the command guard also checks file-tool requests in Copilot and Antigravity. It used to say they had no file-read protection.
 - Audit and `--check-drift` no longer recommend Sync for outdated scripts used only by disabled hooks. They still report missing files that Sync can restore.
 - A turn can now end during an unfinished Git merge. Each Stop gives one warning with the number of unmerged files. Secrets in those files and conflict markers elsewhere still block the turn. Text findings include the first matching line and ask the agent to preserve changes that may belong to someone else.
 - Claude Code shows the guard's refusal reason on its own. `Policy unchecked:` explains what the guard could not read. Long commands report their segment count, and PowerShell refusals name the syntax that stopped inspection.
-- The guard [protects saved logins](docs/guardrails.md#protected-files), in any letter case, and `.p12` bundles. It also blocks `.env*` in common commands that read or copy files. It checks Copilot search paths and treats filenames such as `mkfs.md` as paths. A tool description can no longer change the reply format.
+- The guard [protects saved logins](docs/guardrails.md#protected-files), in any letter case or with extra slashes, and `.p12` bundles. It also blocks `.env*` in common commands that read or copy files. It checks Copilot search paths and treats filenames such as `mkfs.md` as paths. A tool description can no longer change the reply format.
 - Command guards allow [read-only checks](docs/guardrails.md#read-only-checks) with quoted variables in `gh api` paths, checks for `.env` and simple PowerShell field lists and filters.
 - The `git stash` refusal explains how stashing can hide another session’s changes in a shared checkout.
 - Command guards allow long quoted notes after safe file commands such as `mkdir`, and long data input to `redact` and review validation, when the heredoc ends the call.
 - Command guards accept quoted reports with backticks sent through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own first-line command.
 - Command guards block `parallel` from feeding targets to a recursive delete, as they already do for `xargs`.
+- Command guards catch a recursive delete when its option is quoted or a folder name follows `--`, such as `rm '-rf' src`.
+- Command guards let `tar` and `rsync` leave out protected files by name, such as `tar czf app.tgz --exclude=.env .`.
 - Command guards catch commands hidden by a quoted shell name, brackets (including brackets around a heredoc), a comment ending in a backslash, a nested `case` list, a looked-up value or a value that holds several commands, such as `x=$(a; b)`. Examples are `(./gen.sh | bash)`, `(cat<server.key)` and `git -C $(git rev-parse --show-toplevel) push`.
 - Command guards catch a command that follows quoted text with an apostrophe or a line break in it, such as `echo "it's" | rm -rf '/etc'`. They also stop refusing some harmless commands after such text.
 - Command guards check the commands a heredoc runs after an apostrophe or `#`, such as `Don't run $(git push)` under `<<EOF`. To keep that as plain text, write `<<'EOF'`.
@@ -162,11 +169,14 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `goat-flow audit` no longer reports a shared rule as missing when it wraps across lines in one instruction file.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.
 - The [browser-use guide](workflow/skills/playbooks/browser-use.md) finds `browser-use` and `browser-use-python` when PATH misses their folder.
+- The [page-capture guide](workflow/skills/playbooks/page-capture.md) uses your own Python for the capture when `browser-use-python` cannot import Playwright.
 - The browser-use guide works with browser-use 1.0.12. Its version check used to report that release as unsupported.
+- The [skill reference guide](workflow/skills/reference/README.md) names the settings that change the shared preamble and conventions paths. It used to name one that goat-flow ignores.
 - The [observability guide](workflow/skills/playbooks/observability.md) recommends a log inside the active span. OpenTelemetry no longer advises span events for new code.
 - The [changelog guide](workflow/skills/playbooks/changelog.md) finds long entries under `## [Unreleased]` and linked versions, in `*` lists and in files with Windows line endings.
 - `goat-flow upgrade` lists instruction, script, workflow and `package.json` lines that still name a removed file. Only `install` did.
 - `goat-flow install` no longer tells you to replace lines that name an old guide you marked as your own.
+- `goat-flow setup` prompts preview the install first. They name Markdown you added to a goat skill's `references/` folder before any install command can delete it.
 - `install --dry-run` and `audit` name Markdown you added to a goat skill's `references/` folder, which `install` deletes, and say how to keep it. For a folder it cannot read, `audit` lists what to check.
 - The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md#baselines-and-reports) saves a baseline as `gruff-baseline.json`, which Gruff loads by itself. Rename an old `.gruff-baseline.json`.
 - Browser tool installers stop under `sudo` with exit `2` instead of installing into root's home folder.
@@ -179,6 +189,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `goat-flow plans time` keeps Windows line endings. It used to save its own lines with Unix ones.
 - `goat-flow plans time` handles emoji in comments and code examples. It used to insert the receipt in the middle of a line, then refuse to stop the clock.
 - `goat-flow plans time` changes nothing when an unclosed code fence or HTML comment would hide the receipt, or when a receipt row has lost its opening or closing pipe.
+- `goat-flow plans time start` reopens a finished receipt that has an HTML comment beside its state or totals. It used to call the receipt invalid.
 - `goat-flow plans check` no longer runs terminal codes pasted into an `Actual:` explanation, a `Status:`, an estimate or a forecast. They could recolour or reorder the report. Errors now spell them out.
 - `goat-flow plans check` shows recorded time on milestones that have no estimate. It used to leave them out of the report.
 - `goat-flow plans check` says "no matching section" when a milestone has only one plain-language summary. It used to blame an old heading that was not there.

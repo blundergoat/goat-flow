@@ -123,7 +123,9 @@ with sync_playwright() as pw:
             status = result[0] if isinstance(result, (tuple, list)) and result else ""
             wanted = (os.environ.get("STILL_ON_PASS") == "1"
                       or status not in ("verified", "blocked", "untested"))
-            if still and wanted and not page.is_closed():
+            if still and wanted and page.is_closed():
+                print("The journey closed its page, so there is no still.", file=sys.stderr, flush=True)
+            elif still and wanted:
                 image = page.screenshot()
                 # "xb" never replaces a file created during the journey.
                 with open(still, "xb") as output:

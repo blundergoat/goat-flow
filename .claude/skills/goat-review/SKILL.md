@@ -216,7 +216,7 @@ Validate the complete report even with zero findings. Apply Proof Gate before de
 
 Emit `## Top 5 Risks` only above five surfaced findings. Render only populated `Systemic Patterns`, `Spec Drift`, `Pre-existing Nearby`, `Pre-existing Issues`, and `Breaking Changes`. `What's Good` needs substantive evidence, never generic praise. Clean PR or local diff: `references/examples.md` (search: `Clean review compact surface`).
 
-Machine-valid anchors use repo-relative paths such as `<repo-relative-path>` (search: `literal`) in Findings, Systemic Patterns, and Top 5 Risks; resolve against the reviewed project.
+Machine-valid anchors use repo-relative paths such as `<repo-relative-path>` (search: `literal`) in Findings, Systemic Patterns, and Top 5 Risks. Anchor only selected files; name others without `(search:)`.
 
 ```markdown
 ## TL;DR

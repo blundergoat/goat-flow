@@ -114,7 +114,7 @@ print(capture_screenshot(path))
 PY
 ```
 
-- **No Chrome to connect to:** the tool then opens its own Chromium with no logins, and says so. It stays open until you run `"$BROWSER_USE_CLI" --reload`, so do that when you finish. On a machine with no browser and no display it downloads Chromium first, so get approval for that before you call it there.
+- **No Chrome to connect to:** the tool then opens its own Chromium with no logins, and says so. It stays open until someone runs `"$BROWSER_USE_CLI" --reload`, which also closes the tabs of every other agent using it. Run that when you finish if you know no other agent is using it. Otherwise close only your own tabs and tell the user it is still open. On a machine with no browser and no display it downloads Chromium first, so get approval for that before you call it there.
 - **Owner name:** use one `BH_OWNER` name on all your calls and a different one for each agent. Without it, current versions can refuse to close your tabs.
 - **URLs:** pass them through the environment and keep the quotes in `<<'PY'`, so an odd URL cannot run as code.
 - **Page text:** `page_info()` gives the address, title and size; it does not return an element tree or page text. Read content with `js()` or the accessibility tree, and print only the part you need.
@@ -135,7 +135,7 @@ PY
 
 If `goto_url()` or a form submission times out, do not repeat it, because the page may already have changed. Make a fresh bounded call that selects your tab and reads the address and the text you expect. If that also times out, report the step as unresolved.
 
-Apart from closing a Chromium that the tool opened itself, use `--reload` only when the tool has stopped responding and no other agent is using it. It drops the connection, so Chrome may ask the user for permission again.
+Use `--reload` only when no other agent is using the browser, and only to close a Chromium that the tool opened itself or when the tool has stopped responding. It drops the connection, so Chrome may ask the user for permission again.
 
 ### Owned headless browser
 

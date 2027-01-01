@@ -271,7 +271,8 @@ describe("1.15.0 consumer upgrade", () => {
     );
   });
 
-  it("warns when a version update also retires an inherited hook", () => {
+  // Install leaves a switch inherited from shared settings alone, so the preview must not promise to remove it.
+  it("names only the real edits when shared settings hold the retired switch", () => {
     const consumer = measuredConsumerTarget("claude");
     writeFileSync(
       consumer.configPath,
@@ -282,9 +283,11 @@ describe("1.15.0 consumer upgrade", () => {
     );
     assert.equal(config?.action, "migrate");
     assert.match(config.reason, /update the version field/u);
-    assert.match(config.reason, /remove the retired reminder switch/u);
-    assert.match(config.reason, /inherited hooks/u);
-    assert.doesNotMatch(config.reason, /byte-stable/u);
+    assert.match(config.reason, /add hook toggles/u);
+    assert.doesNotMatch(
+      config.reason,
+      /retired reminder|written out|byte-stable/u,
+    );
   });
 
   /**

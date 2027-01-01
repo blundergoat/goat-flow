@@ -12,7 +12,6 @@ import {
   isScalar,
   LineCounter,
   parseDocument,
-  stringify,
   type CST,
   type YAMLMap,
 } from "yaml";
@@ -330,30 +329,9 @@ function withoutBlockReminderPair(
   return content.slice(0, first) + content.slice(last);
 }
 
-/** Write out an inherited mapping only inside the hooks value's original span. */
-function withoutInheritedReminder(
-  content: string,
-  hooks: unknown,
-  remaining: HookMap,
-): string {
-  if ((!isMap(hooks) && !isAlias(hooks)) || !hooks.range) return content;
-  const [start, end] = hooks.range;
-  const block = isMap(hooks) && !hooks.flow;
-  const eol = content.includes("\r\n") ? "\r\n" : "\n";
-  const indent = content.slice(content.lastIndexOf("\n", start - 1) + 1, start);
-  const printed = stringify(remaining, {
-    collectionStyle: block ? "block" : "flow",
-    lineWidth: 0,
-  })
-    .trimEnd()
-    .replaceAll("\n", block ? eol + indent : eol);
-  const trailing = /\r?\n$/u.exec(content.slice(start, end))?.[0] ?? "";
-  return content.slice(0, start) + printed + trailing + content.slice(end);
-}
-
 /**
  * Remove the obsolete switch when its other YAML references can be preserved.
- * A shared anchor that still needs the obsolete entry keeps it as inert data.
+ * A switch inherited from shared settings stays as inert data. Copying those settings here would cut the project off from later edits to them.
  *
  * @param content - current project config
  * @returns the migrated text, or the original if removal would change other values
@@ -377,13 +355,8 @@ export function removeRetiredReminder(content: string): string {
       ...(load(content) as Record<string, unknown>),
       hooks: remaining,
     };
-    if (isMap(hooks) && index >= 0) {
-      const next = withoutReminderPair(content, hooks, index);
-      if (isDeepStrictEqual(load(next), expected)) return next;
-      // Removing an explicit override can expose the same retired key from a YAML merge.
-      if (!hooks.has("<<")) return content;
-    }
-    const next = withoutInheritedReminder(content, hooks, remaining);
+    if (!isMap(hooks) || index < 0) return content;
+    const next = withoutReminderPair(content, hooks, index);
     return isDeepStrictEqual(load(next), expected) ? next : content;
   } catch {
     // A removed entry can own an anchor still used outside hooks.

@@ -69,10 +69,10 @@ const CONNECTION_URL =
 // A subdomain of example.org is a sample. An unrelated domain can also have a host named "example".
 const SAMPLE_HOST =
   /^(127\.0\.0\.1|host\.docker\.internal)$|(^|\.)example\.[^.]+$|\.(test|invalid)$/iu;
-// Documentation names a password (`your_password`, `db_password`), masks it (`***`, `...`) or leaves a value to fill in (`$NAME`, `\$NAME`,
+// Documentation names a password (`your_password`, `mypassword`, `secret`), masks it (`***`, `...`) or leaves a value to fill in (`$NAME`, `\$NAME`,
 // `$$NAME`, `%s`, `%2$s`).
 const SAMPLE_PASSWORD_NAME =
-  /^(?:db[_-]|your[_-]?(?:[a-z]+[_-])*)?(?:password|pass|pwd)(?:[_-]here)?$|^(?:\*+|\.{3,})$/iu;
+  /^(?:db[_-]|my[_-]?|your[_-]?(?:[a-z]+[_-])*)?(?:password|pass|pwd)(?:[_-]here)?$|^(?:secret|\*+|\.{3,})$/iu;
 const SAMPLE_PASSWORD_VARIABLE =
   /^(?:\\?\${1,2}(?:env:)?[A-Za-z_][A-Za-z0-9_]*|\$[0-9]|\${1,2}\(.+\)|%[A-Za-z_][A-Za-z0-9_]*%|%(?:[0-9]+\$)?[sv]|%\([A-Za-z_][A-Za-z0-9_]*\)s)$/iu;
 const API_TOKEN = /sk-[A-Za-z0-9][A-Za-z0-9_-]{31,}/gu;
@@ -91,6 +91,8 @@ const UNSAFE_PATH_CHARACTER =
 const SHORTEST_KEY_LENGTH = 20;
 // Filenames join words with underscores, so a key there can lack the word boundary that the content checks expect.
 const JOINED_KEY_START = /(?=[sr]k_live_|AIza)|(?<=_)(?=sk-)/gu;
+// In `<key>_backup.json` the characters after a Google key could belong to it, so the content check above does not match.
+const GOOGLE_KEY_IN_PATH = /AIza[A-Za-z0-9_-]{35}/u;
 // A filename such as `PASSWORD=value.ini` can carry the credential itself.
 const PATH_ASSIGNMENT =
   /(?:token|secret|password|api[-_]?key|private[-_]?key)[^/]*[:=]/iu;
@@ -324,7 +326,11 @@ function isEnvAssignmentFile(path: string): boolean {
 
 // A password with no recognizable shape or label still counts as safe to show.
 function isPathSafeToShow(path: string): boolean {
-  if (UNSAFE_PATH_CHARACTER.test(path) || PATH_ASSIGNMENT.test(path))
+  if (
+    UNSAFE_PATH_CHARACTER.test(path) ||
+    PATH_ASSIGNMENT.test(path) ||
+    GOOGLE_KEY_IN_PATH.test(path)
+  )
     return false;
   let isSafe = true;
   scanTokens(path.replace(JOINED_KEY_START, " "), () => {

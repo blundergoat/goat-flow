@@ -850,11 +850,6 @@ describe("hooks runtime evidence", () => {
       writeFile(root, ".gitignore", ".claude/\n.goat-flow/\n");
       writeFile(root, ".goat-flow/config.yaml", "agents:\n  - claude\n");
       syncHookStates(root);
-      writeUnmergedFile(
-        root,
-        "README.md",
-        "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n",
-      );
       // Return the two observations made by hooks verify against the current fixture state.
       const observations = () => {
         const report = verifyManagedConfiguredHook({
@@ -866,6 +861,18 @@ describe("hooks runtime evidence", () => {
         assert.equal(report.status, "pass", JSON.stringify(report.scenarios));
         return report.scenarios.map((scenario) => scenario.observed);
       };
+      writeFile(root, "icon.glb", BINARY_GLB_HEADER);
+      assert.deepEqual(
+        observations(),
+        ["incomplete", "input-invalid"],
+        "a binary asset alone",
+      );
+      rmSync(join(root, "icon.glb"));
+      writeUnmergedFile(
+        root,
+        "README.md",
+        "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n",
+      );
       assert.deepEqual(
         observations(),
         ["advisory", "input-invalid"],

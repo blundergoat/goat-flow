@@ -47,7 +47,7 @@ bash scripts/preflight-checks.sh
 Use Git Bash on Windows. If `check:touched` skips a required `npm run typecheck`, run it separately. Always run owning suites and preflight.
 When testing local CLI changes, use `node --import tsx src/cli/cli.ts` in place of `goat-flow`. Check learning entries with `node --import tsx src/cli/cli.ts stats --check`.
 For releases use `bash scripts/bump-version.sh <ver>` and run `npm run test:full` before publishing.
-Run `npm run generate:hook-runtime` to rebuild and sync `.mjs` hooks. After manual mirror copies, run `npm run refresh:install-records`. For hook availability run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`. After policy changes or before release use `--self-test=full` per `.goat-flow/skill-docs/playbooks/hook-policy-testing.md`.
+Run `npm run generate:hook-runtime` to rebuild and sync `.mjs` hooks. After manual mirror copies, run `npm run refresh:install-records`. For hook availability run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`. After policy changes or before release run the `workflow/hooks/` copies with `--self-test=full` per `.goat-flow/skill-docs/playbooks/hook-policy-testing.md`.
 
 ## Execution Loop: READ → SCOPE → ACT → VERIFY
 For `goat-*` skills, Step 0 replaces READ and selects mode and depth. Apply SCOPE before writes. Resume at ACT after Step 0 or a gate release. Write only when the mode or user permits it. Ask First still applies. `goat-debug` D3 requires explicit fix approval.

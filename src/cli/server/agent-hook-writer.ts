@@ -274,6 +274,33 @@ function removeOwnedHookEntriesEverywhere(
 }
 
 /**
+ * Remove this hook's commands from every Antigravity entry, whatever the entry is called, and drop entries left with nothing to run.
+ * A project can add its own command inside a goat-flow entry, so the rest of that entry stays.
+ */
+function removeOwnedAntigravityCommands(
+  config: AgentHookJsonObject,
+  spec: HookSpec,
+): void {
+  // The current deny hook replaces every earlier split Antigravity policy id.
+  const ownedIds =
+    spec.id === "deny-dangerous"
+      ? [spec.id, ...LEGACY_DENY_DANGEROUS_HOOK_IDS]
+      : [spec.id];
+  for (const [id, definition] of Object.entries(config)) {
+    if (
+      !ownedIds.includes(id) &&
+      managedRegistrationCommands(definition, spec).length === 0
+    )
+      continue;
+    if (isAgentHookJsonObject(definition)) {
+      removeOwnedHookEntriesEverywhere({ hooks: definition }, spec);
+      if (Object.values(definition).some(Array.isArray)) continue;
+    }
+    Reflect.deleteProperty(config, id);
+  }
+}
+
+/**
  * Build the Claude or Codex registration rows needed for the user's enabled hook.
  *
  * @param agent - selected Claude/Codex profile; a null hook directory makes command creation throw
@@ -383,6 +410,22 @@ function antigravityHookDefinition(
   return definition;
 }
 
+/** Add goat-flow's event rows after the rows a project keeps in the same Antigravity entry. */
+function mergeHookEvents(
+  kept: AgentHookJsonObject,
+  definition: AgentHookJsonObject,
+): AgentHookJsonObject {
+  const merged: AgentHookJsonObject = { ...kept };
+  for (const [key, value] of Object.entries(definition)) {
+    const keptRows = kept[key];
+    merged[key] =
+      Array.isArray(keptRows) && Array.isArray(value)
+        ? [...keptRows, ...value]
+        : value;
+  }
+  return merged;
+}
+
 /**
  * Append the selected provider's exact managed registration shape.
  * Use after stale managed rows are removed during enable or sync.
@@ -404,11 +447,16 @@ function appendHookEntries(
   if (!firstRegistrationTarget) return;
   // Antigravity stores each hook as a named top-level definition instead of a shared event array.
   if (agent.id === "antigravity") {
-    config[spec.id] = antigravityHookDefinition(
+    const definition = antigravityHookDefinition(
       agent,
       spec,
       desiredState.registrationTargets,
     );
+    const kept = config[spec.id];
+    // Commands the project added to this entry run before goat-flow's, as they do for the other agents.
+    config[spec.id] = isAgentHookJsonObject(kept)
+      ? mergeHookEvents(kept, definition)
+      : definition;
     return;
   }
   const entries = eventEntries(config, firstRegistrationTarget.event);
@@ -441,6 +489,23 @@ function registrationRows(
 }
 
 /**
+ * Report whether an Antigravity entry under a retired goat-flow name still needs cleanup.
+ * An entry that holds only the project's own commands is theirs to keep, so it must not ask for a repair forever.
+ */
+function retiredEntryNeedsCleanup(
+  config: AgentHookJsonObject,
+  agent: AgentProfile,
+  id: string,
+  spec: HookSpec,
+): boolean {
+  if (!Object.hasOwn(config, id)) return false;
+  const rows = registrationRows({ [id]: config[id] }, agent);
+  return (
+    rows.length === 0 || managedRegistrationCommands(rows, spec).length > 0
+  );
+}
+
+/**
  * Find removed hooks by their owned provider commands, including obsolete events.
  *
  * @param projectPath - project with the provider settings
@@ -456,7 +521,8 @@ export function retiredHookRegistrations(
   const rows = registrationRows(settings, agent);
   return INSTALL_RETIRED_HOOKS.filter(
     (spec) =>
-      (agent.id === "antigravity" && Object.hasOwn(settings, spec.id)) ||
+      (agent.id === "antigravity" &&
+        retiredEntryNeedsCleanup(settings, agent, spec.id, spec)) ||
       managedRegistrationCommands(rows, spec).length > 0,
   ).map((spec) => spec.id);
 }
@@ -612,7 +678,7 @@ function hasRetiredDenyRegistration(
   if (
     agent.id === "antigravity" &&
     LEGACY_DENY_DANGEROUS_HOOK_IDS.some((id) =>
-      isAgentHookJsonObject(config[id]),
+      retiredEntryNeedsCleanup(config, agent, id, spec),
     )
   )
     return true;
@@ -859,23 +925,7 @@ export function prepareAgentHookState(
     return text;
   // Antigravity keeps managed hooks as top-level definitions with provider-specific migration ids.
   if (agent.id === "antigravity") {
-    // Ownership follows the exact managed command, even when an older install used a different sibling id.
-    for (const [definitionId, definition] of Object.entries(config)) {
-      // Remove this hook's owned definition or stale aliases before adding the registration requested by the user.
-      if (
-        definitionId === spec.id ||
-        managedRegistrationCommands(definition, spec).length > 0
-      ) {
-        Reflect.deleteProperty(config, definitionId);
-      }
-    }
-    // The current deny hook replaces every earlier split Antigravity policy id.
-    if (spec.id === "deny-dangerous") {
-      // Each exact retired id is Goat Flow-owned and safe to remove from the user's config.
-      for (const legacyId of LEGACY_DENY_DANGEROUS_HOOK_IDS) {
-        Reflect.deleteProperty(config, legacyId);
-      }
-    }
+    removeOwnedAntigravityCommands(config, spec);
     // Policy targets remain present while off so cached handlers can reach the saved choice.
     if (desiredState.registrationTargets.length > 0) {
       appendHookEntries(config, agent, spec, desiredState);

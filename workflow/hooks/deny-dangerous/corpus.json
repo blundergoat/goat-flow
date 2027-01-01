@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "freezeCommit": "5205eefad9e5630f3dbd6b50f88db22fb94ec02f",
-  "caseCount": 3053,
+  "caseCount": 3075,
   "rows": [
     {
       "id": "contract-ascii-case-fold-deny-dangerous",
@@ -123147,6 +123147,754 @@
         "command": "cat src/Auth.json"
       },
       "inputSha256": "79945dbf6ac3ef1363a5f5a28a53432a7781f00a3de5cde860c345c2e4ff7be6",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-8b2026f5b7a8933f-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "archive exclusion: excluded name is also archived"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "tar czf out.tgz --exclude=.env .env"
+      },
+      "inputSha256": "8b2026f5b7a8933f1406bd81dde2cd384e831224939f72f2f246a185a4cd6569",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzICh0YXIpLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-76813ae15e226042-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "archive exclusion: archive option takes the next word"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "tar -cf --exclude .env"
+      },
+      "inputSha256": "76813ae15e226042b340a084ab41b3336aa9897a611704d64563d84422600f29",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzICh0YXIpLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-9799dbc67ceb5d37-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "archive exclusion: exclusion list is read"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rsync -a --exclude-from=.env src/ out/"
+      },
+      "inputSha256": "9799dbc67ceb5d37ffed59714c174fe167357d142ea7bdc20bec04e25ea42220",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChyc3luYykuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-43724d2c5bbb3d86-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "archive exclusion: tar leaves out keys and logins"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "tar czf out.tgz --exclude='*.p12' --exclude=.codex/auth.json ."
+      },
+      "inputSha256": "43724d2c5bbb3d86354523613f326f686b56ab27382609a1bfa79993fd1f0176",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-32ca930421f81d42-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "archive exclusion: rsync leaves out the environment file"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rsync -a --exclude .env src/ out/"
+      },
+      "inputSha256": "32ca930421f81d420e79b29b42420daba3c8c03ba04a202e0fc3f759d777e51e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-66570d5536a12373-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "secret file: Codex login with a repeated slash"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat ~/.codex//auth.json"
+      },
+      "inputSha256": "66570d5536a12373ed15fab39f2fa888229155596231791c4ebf915a134f2279",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQpLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-6f3da201f0cbc1e4-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "secret file: Docker login through a dot folder"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat ~/.docker/./config.json"
+      },
+      "inputSha256": "6f3da201f0cbc1e49779e75d55f0c4f53dbfeb11e11dff3e1c4d9c65a7cf085c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChjYXQpLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-0169dd2048ee0e1b-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "ordinary file: Codex settings with a repeated slash"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "cat .codex//config.toml"
+      },
+      "inputSha256": "0169dd2048ee0e1b79dab41622b73c0c5d32d0579dd6dea739b2a35fc41a3907",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-f6fe5b32faeee19e-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "recursive delete: quoted folder name with a space"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf \"build cache\""
+      },
+      "inputSha256": "f6fe5b32faeee19e52ba921f96a152ba32291c1f74e80a76eb86465d0b0cc0ca",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gSXQgY2FuIGRlbGV0ZSBhIGZvbGRlciBhbmQgZXZlcnl0aGluZyBpbiBpdC4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbiBvZiBhIHRyYWNrZWQgcHJvamVjdCBmb2xkZXIsIHVzZSBnaXQgcm0gLXIgLS0gPGZvbGRlcj4uIENvbmZpcm0gNSsgZmlsZXMgZmlyc3QuIEFzayB0aGUgdXNlciB0byBoYW5kbGUgb3RoZXIgdGFyZ2V0cy4gUHJvdGVjdGVkIGZpbGVzIGFuZCBodW1hbi1vbmx5IG9wZXJhdGlvbnMgc3RpbGwgcmVxdWlyZSB0aGVpciB1c3VhbCBzYWZlZ3VhcmRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-6190b5e291841176-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "recursive delete: folder after the end of options"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf -- -src"
+      },
+      "inputSha256": "6190b5e291841176c1efdbd814c3ddc0c174feb12b68df4c521bf61c153b1e04",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gSXQgY2FuIGRlbGV0ZSBhIGZvbGRlciBhbmQgZXZlcnl0aGluZyBpbiBpdC4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbiBvZiBhIHRyYWNrZWQgcHJvamVjdCBmb2xkZXIsIHVzZSBnaXQgcm0gLXIgLS0gPGZvbGRlcj4uIENvbmZpcm0gNSsgZmlsZXMgZmlyc3QuIEFzayB0aGUgdXNlciB0byBoYW5kbGUgb3RoZXIgdGFyZ2V0cy4gUHJvdGVjdGVkIGZpbGVzIGFuZCBodW1hbi1vbmx5IG9wZXJhdGlvbnMgc3RpbGwgcmVxdWlyZSB0aGVpciB1c3VhbCBzYWZlZ3VhcmRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-69812dc2618f54ed-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "recursive delete: quoted option"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm '-rf' src"
+      },
+      "inputSha256": "69812dc2618f54ed25ad500e0aa7f14b55a1be79b3d3ae91492962b78f98a28c",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBybSAtciB3aXRob3V0IHNhZmUgc2NvcGluZy4gSXQgY2FuIGRlbGV0ZSBhIGZvbGRlciBhbmQgZXZlcnl0aGluZyBpbiBpdC4gT25seSBmb3IgYWxyZWFkeS1hcHByb3ZlZCBkZWxldGlvbiBvZiBhIHRyYWNrZWQgcHJvamVjdCBmb2xkZXIsIHVzZSBnaXQgcm0gLXIgLS0gPGZvbGRlcj4uIENvbmZpcm0gNSsgZmlsZXMgZmlyc3QuIEFzayB0aGUgdXNlciB0byBoYW5kbGUgb3RoZXIgdGFyZ2V0cy4gUHJvdGVjdGVkIGZpbGVzIGFuZCBodW1hbi1vbmx5IG9wZXJhdGlvbnMgc3RpbGwgcmVxdWlyZSB0aGVpciB1c3VhbCBzYWZlZ3VhcmRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-da2c659a86b152c6-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "recursive delete: quoted command under parallel"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "printf '%s\\n' src | parallel 'rm' -rf build"
+      },
+      "inputSha256": "da2c659a86b152c6ef9dc467c9791417665fa12c2d32c0e44d539b49862d1eb6",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IGRlc3RydWN0aXZlOiBwYXJhbGxlbCBmZWVkaW5nIHJtIC1yIGhpZGVzIHJlY3Vyc2l2ZSBkZWxldGlvbiB0YXJnZXRzLiBSZXZpZXcgdGhlIGlucHV0IGxpc3QgYW5kIHJ1biBtYW51YWxseS4K"
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-16871c2facfe3491-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "ordinary delete: file name that contains an option"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm \"old -r notes.txt\""
+      },
+      "inputSha256": "16871c2facfe34914913a80d9300a162c1f0ef7f85b3fff279fc1ff83697ac68",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-c56c3b590ee4a698-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-01",
+          "case": "recursive delete: cache folder after the end of options"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rm -rf -- node_modules"
+      },
+      "inputSha256": "c56c3b590ee4a698d64aa370b1ebdb3354d027ee353a57023eb77e85d7ac3b94",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-64a2596461483afe-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-02",
+          "case": "archive exclusion: first tar option bundle takes the next word"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "tar cfz --exclude .env"
+      },
+      "inputSha256": "64a2596461483afe7172f5d7e2d802629321bd9a2446e4b1413a63475a1e7179",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzICh0YXIpLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-5f2ea569743af3f4-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-02",
+          "case": "archive exclusion: second bundled value is the next option"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "tar cbf 20 --exclude .env"
+      },
+      "inputSha256": "5f2ea569743af3f40b884bd56ba3d2a2513e43ffc67b0a9fd96090747e76a99e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzICh0YXIpLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-e3e41a8d03bf8e9a-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-02",
+          "case": "archive exclusion: tar label takes the next word"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "tar -cf out.tar --label --exclude .env"
+      },
+      "inputSha256": "e3e41a8d03bf8e9a891311ada3d7dbbf93cfc67b874882d25ec9d99526c7b21e",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzICh0YXIpLiBSZWFkaW5nIG9yIGVkaXRpbmcgLmVudiAvIFNTSC9BV1MvR0NQIGtleXMgLyBjcmVkZW50aWFscyB0aHJvdWdoIHRoZSBhZ2VudCBpcyBhbiBleGZpbCByaXNrLiBVc2UgYSBjaGVja2VkLWluIGV4YW1wbGUgb3IgYXNrIHRoZSB1c2VyIGZvciBzYW5pdGl6ZWQgZmllbGRzLgo="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-1002e379c69d4ef3-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-02",
+          "case": "archive exclusion: rsync shell option takes the next word"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rsync -ae --exclude .env out/"
+      },
+      "inputSha256": "1002e379c69d4ef3ad9932040fc518d9ab32cfa665683acdb976805642ed3f1d",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChyc3luYykuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-4803aa6cbe6169d5-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-02",
+          "case": "archive exclusion: rsync shell option before an excluded pattern"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rsync -a -e --exclude '.env*' out/"
+      },
+      "inputSha256": "4803aa6cbe6169d5fa4ee990a51ded463287e15c326a211e2130fb3f25f087cf",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 2,
+        "stdoutBase64": "",
+        "stderrBase64": "QkxPQ0tFRDogUG9saWN5IHNlY3JldDogU2VjcmV0LWZpbGUgYWNjZXNzIChyc3luYykuIFJlYWRpbmcgb3IgZWRpdGluZyAuZW52IC8gU1NIL0FXUy9HQ1Aga2V5cyAvIGNyZWRlbnRpYWxzIHRocm91Z2ggdGhlIGFnZW50IGlzIGFuIGV4ZmlsIHJpc2suIFVzZSBhIGNoZWNrZWQtaW4gZXhhbXBsZSBvciBhc2sgdGhlIHVzZXIgZm9yIHNhbml0aXplZCBmaWVsZHMuCg=="
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-9d85e7d75a32cc64-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-02",
+          "case": "archive exclusion: bundled values come before the exclusion"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "tar cbf 20 out.tar --exclude .env ."
+      },
+      "inputSha256": "9d85e7d75a32cc64f0a0226bf7dceb2f8d080ab149c201ee27de20b65a8de3d4",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-dca9829cb3f86777-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-02",
+          "case": "archive exclusion: tar writes to standard output"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "tar cf - --exclude .env ."
+      },
+      "inputSha256": "dca9829cb3f8677708afcbd2fcda5a08cb2b2e7621ca7da147ba50c076eb346b",
+      "setup": {
+        "cwd": "$REFERENCE",
+        "files": [],
+        "environment": {}
+      },
+      "availabilityCase": false,
+      "expected": {
+        "status": 0,
+        "stdoutBase64": "",
+        "stderrBase64": ""
+      },
+      "exceptionId": null,
+      "predicates": {
+        "requiresAvailable": true
+      }
+    },
+    {
+      "id": "review-prerelease-882d7819e25c37c2-deny-dangerous",
+      "policy": "deny-dangerous",
+      "membership": [
+        "full"
+      ],
+      "origin": {
+        "kind": "review",
+        "source": {
+          "date": "2027-01-02",
+          "case": "archive exclusion: rsync flags take no value"
+        }
+      },
+      "input": {
+        "kind": "check",
+        "command": "rsync -av --delete --exclude .env src/ out/"
+      },
+      "inputSha256": "882d7819e25c37c2cdb260f2c23f2f8b74459655393ab58c0d4efe5d72362f3a",
       "setup": {
         "cwd": "$REFERENCE",
         "files": [],

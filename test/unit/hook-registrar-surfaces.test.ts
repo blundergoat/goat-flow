@@ -24,9 +24,13 @@ import {
 } from "../../src/cli/server/hook-registrar.js";
 import {
   readAgentHookState,
+  retiredHookRegistrations,
   writeAgentHookState,
 } from "../../src/cli/server/agent-hook-writer.js";
-import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+import {
+  getHookSpec,
+  INSTALL_RETIRED_HOOKS,
+} from "../../src/cli/server/hooks-registry.js";
 import { REQUIRED_GOAT_FLOW_GITIGNORE_PATTERNS } from "../../src/cli/audit/check-goat-flow.js";
 import { setEnv } from "../helpers/global-fixtures.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
@@ -1095,6 +1099,93 @@ describe("hook registrar: managed surface preservation", () => {
       });
     });
   }
+
+  /**
+   * A team can add its own command beside goat-flow's in one Antigravity entry. Sync and disable may remove only goat-flow's command.
+   * Filesystem side effects: rewrites .agents/hooks.json in a disposable project.
+   */
+  it("keeps a project command stored inside a goat-flow Antigravity entry", () => {
+    withTempProject((root) => {
+      mkdirSync(join(root, ".agents"), { recursive: true });
+      const path = join(root, ".agents", "hooks.json");
+      const agent = PROFILES.antigravity;
+      const own = { type: "command", command: "node scripts/team-check.mjs" };
+      const ownRow = { matcher: "run_command", hooks: [own] };
+      const readEntries = () => JSON.parse(readFileSync(path, "utf-8"));
+      const specFor = (id: string) => {
+        const spec = [...INSTALL_RETIRED_HOOKS, getHookSpec(id)].find(
+          (candidate) => candidate?.id === id,
+        );
+        assert.ok(spec);
+        return spec;
+      };
+      const [policy, gruff, retired] = [
+        "deny-dangerous",
+        "gruff-code-quality",
+        "milestone-timing",
+      ].map(specFor);
+      assert.ok(policy && gruff && retired);
+      writeFileSync(path, "{}\n");
+      writeAgentHookState(root, agent, policy, true);
+      writeAgentHookState(root, agent, gruff, true);
+      const entries = readEntries();
+      const managed = structuredClone(entries["deny-dangerous"].PreToolUse[0]);
+      const retiredCommand = (script: string) => ({
+        type: "command",
+        command: `node .goat-flow/hooks/${script}`,
+      });
+      entries["deny-dangerous"].PreToolUse[0].hooks.push(own);
+      entries["deny-dangerous"].Stop = [own];
+      entries["gruff-code-quality"].PreInvocation.push(own);
+      entries["team-checks"] = {
+        enabled: false,
+        PreToolUse: [{ ...managed, hooks: [...managed.hooks, own] }],
+      };
+      entries["milestone-timing"] = {
+        PreInvocation: [retiredCommand("milestone-timing.mjs"), own],
+      };
+      entries["guard-secret-paths"] = {
+        PreToolUse: [
+          { ...ownRow, hooks: [retiredCommand("guard-secret-paths.sh"), own] },
+        ],
+      };
+      // An entry with nothing of the project's in it still goes.
+      entries["guard-repository-writes"] = {
+        Stop: [retiredCommand("guard-repository-writes.sh")],
+      };
+      writeFileSync(path, JSON.stringify(entries));
+      assert.deepEqual(retiredHookRegistrations(root, agent), [retired.id]);
+
+      writeAgentHookState(root, agent, retired, false);
+      writeAgentHookState(root, agent, policy, true);
+      writeAgentHookState(root, agent, gruff, false);
+      const saved = readFileSync(path, "utf-8");
+      const kept = readEntries();
+      assert.deepEqual(kept["deny-dangerous"], {
+        enabled: true,
+        PreToolUse: [{ ...managed, hooks: [own] }, managed],
+        Stop: [own],
+      });
+      assert.deepEqual(kept["gruff-code-quality"], {
+        enabled: true,
+        PreInvocation: [own],
+      });
+      assert.deepEqual(kept["team-checks"], {
+        enabled: false,
+        PreToolUse: [{ ...managed, hooks: [own] }],
+      });
+      assert.deepEqual(kept["milestone-timing"], { PreInvocation: [own] });
+      assert.deepEqual(kept["guard-secret-paths"], { PreToolUse: [ownRow] });
+      assert.equal(Object.hasOwn(kept, "guard-repository-writes"), false);
+
+      // What stays is the project's, so nothing may keep asking for a repair or rewrite it differently.
+      assert.equal(readAgentHookState(root, agent, policy).installed, true);
+      assert.deepEqual(retiredHookRegistrations(root, agent), []);
+      writeAgentHookState(root, agent, retired, false);
+      writeAgentHookState(root, agent, policy, true);
+      assert.equal(readFileSync(path, "utf-8"), saved);
+    });
+  });
 
   /**
    * Writes and toggles a disposable Stop hook because a similar filename must remain user-owned.

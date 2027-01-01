@@ -627,7 +627,9 @@ export function parseTimingReceiptMarkdown(
   if (segments.length === 0) {
     warnings.push("timing receipt has no parseable segments");
   }
-  const fields = lines
+  // An owner's comment can sit beside a field, so read each field as the page shows it.
+  const fields = maskNonRenderedMarkdown(markdown)
+    .split("\n")
     .filter((_line, index) => kinds[index] === "field")
     .join("\n");
   const state = parseReceiptState(fields, segments, warnings);

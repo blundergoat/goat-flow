@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { runAudit } from "../../src/cli/audit/audit.js";
@@ -101,6 +101,43 @@ describe("reviewed deny reconciliation", () => {
       const output = composeSetup(report, facts, "claude")!;
       assert.match(output, guidance);
       assert.doesNotMatch(output, /Step 1 - Install files|setup install/u);
+    }
+  });
+  // Install deletes these files, and releases up to 1.22.0 do not name them in their own preview. The prompt must do it first.
+  it("names team files that install deletes before showing any install command", () => {
+    const root = installedClaude();
+    const references = join(root, ".claude/skills/goat-review/references");
+    writeFileSync(join(references, "team.md"), "Our review rules\n");
+    const configPath = join(root, ".goat-flow/config.yaml");
+    const currentConfig = readFileSync(configPath, "utf8");
+    const conventions = join(
+      root,
+      ".goat-flow/skill-docs/skill-conventions.md",
+    );
+    for (const [route, prepare, heading] of [
+      ["full setup", () => rmSync(conventions), /^# GOAT Flow Setup/u],
+      ["upgrade", () => saveVersion("1.18.0"), /^# GOAT Flow Upgrade/u],
+      ["two-step upgrade", () => saveVersion("1.10.0"), /Before Step 1, run/u],
+    ] as const) {
+      prepare();
+      const output = cliSetup(root);
+      assert.match(output, heading, route);
+      const named = output.indexOf("goat-review/references/team.md");
+      const firstInstall = output.search(/goat-flow@\S+ install /u);
+      assert.ok(named >= 0 && named < firstInstall, route);
+      const preview = output.search(/install \S+ --agent claude --dry-run/u);
+      const install = output.lastIndexOf(
+        "install " + root + " --agent claude`",
+      );
+      assert.ok(preview >= 0 && preview < install, route);
+      assert.doesNotMatch(output, /references\/examples\.md/u, route);
+    }
+    /** Saves an older release in the project's config, so setup treats it as an upgrade. */
+    function saveVersion(version: string): void {
+      writeFileSync(
+        configPath,
+        currentConfig.replace(/^version:.*$/mu, `version: "${version}"`),
+      );
     }
   });
   // Writes missing-store settings and spawns install/setup to verify reviewed repair remains reachable.

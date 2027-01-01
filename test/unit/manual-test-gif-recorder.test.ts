@@ -48,6 +48,7 @@ class Page:
     def __init__(self, viewport):
         calls.append(["page", viewport["width"], viewport["height"]])
         self.screencast = Screencast()
+        self.closed = False
 
     def act(self):
         calls.append(["action"])
@@ -60,7 +61,10 @@ class Page:
         return b"still pixels"
 
     def is_closed(self):
-        return False
+        return self.closed
+
+    def close(self):
+        self.closed = True
 
     def goto(self, url):
         pass
@@ -472,6 +476,8 @@ describe("manual-test GIF recorder script", () => {
           "import os",
           "def exercise(page):",
           "    page.act()",
+          "    if os.environ.get('CLOSE_PAGE'):",
+          "        page.close()",
           "    if os.environ.get('TAKE_STILL_PATH'):",
           "        with open(os.environ['REVIEW_PNG'], 'w') as taken:",
           "            taken.write('earlier evidence')",
@@ -521,6 +527,18 @@ describe("manual-test GIF recorder script", () => {
         ["action"],
         ["still"],
       ]);
+      // A closed page cannot be photographed, so the tester must hear why a failure has no picture. A pass needs none.
+      for (const [STATUS, warning] of [
+        ["failed", "The journey closed its page, so there is no still."],
+        ["verified", ""],
+      ] as const) {
+        rmSync(still, { force: true });
+        const closed = runProgram(fallback, { CLOSE_PAGE: "1", STATUS });
+        assert.equal(closed.status, 0, closed.stderr);
+        assert.match(closed.stdout, /total covered/u);
+        assert.equal(closed.stderr.trim(), warning, STATUS);
+        assert.equal(existsSync(still), false);
+      }
       for (const program of [undefined, fallback]) {
         const name = program === undefined ? "recorder" : "fallback";
         // Only a failure keeps an image nobody asked for; a requested one is kept whatever the outcome.

@@ -331,6 +331,11 @@ after = {p: p.read_bytes() for p in (profile, login, bashrc)}
 for _ in range(2):
     tools.main()
 assert {p: p.read_bytes() for p in (profile, login, bashrc)} == after
+folder = tools.HOME / ".local/bin"
+for line in ('PATH="$HOME/.local/bin:$PATH" # tools', "path+=(~/.local/bin)", "fish_add_path ~/.local/bin"):
+    assert tools.mentions(line, folder), line
+for line in ('export PYTHONPATH="$HOME/.local/bin"', 'PATH="/usr/bin:$PATH" # TODO add $HOME/.local/bin'):
+    assert not tools.mentions(line, folder), line
 `,
       );
       const command = join(root, ".local", "bin", "browser-use");

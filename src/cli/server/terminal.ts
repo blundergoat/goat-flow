@@ -56,7 +56,10 @@ const DEFAULT_IDLE_TIMEOUT_MINUTES = 480; // Close abandoned terminals after one
 const INITIAL_PROMPT_AFTER_OUTPUT_DELAY_MS = 150;
 const INITIAL_PROMPT_FALLBACK_DELAY_MS = 5000;
 
-const DETACH_BUFFER_LIMIT = 512 * 1024; // Stop accepting new chunks once the reconnect buffer reaches this many UTF-16 code units.
+const DETACH_BUFFER_LIMIT = 512 * 1024; // Drop the oldest chunks once the reconnect buffer passes this many UTF-16 code units.
+// The reset comes first because the dropped text may have left a colour switched on.
+const DETACH_GAP_NOTICE =
+  "\x1b[0m\r\n[Older output was not kept while this terminal was disconnected. The newest output follows.]\r\n";
 
 /** Internal session contract that keeps PTY resources and user-selected launch authority together. */
 interface TerminalSession {
@@ -83,6 +86,8 @@ interface TerminalSession {
   detachBuffer: string[];
   /** Total character count in detachBuffer (for limit enforcement). */
   detachBufferSize: number;
+  /** True when a long disconnect dropped older output, so the replay must say so. */
+  hasDetachGap: boolean;
   /** Staged-draft persistence pollers for enforced Claude reporting sessions (ADR-044). */
   qualityCaptures: QualityDraftCapture[];
 }
@@ -355,6 +360,7 @@ class TerminalManager {
       idleTimer: null,
       detachBuffer: [],
       detachBufferSize: 0,
+      hasDetachGap: false,
       qualityCaptures: [],
     };
     this.sessions.set(id, session);
@@ -535,10 +541,8 @@ class TerminalManager {
       if (session.ws) {
         this.resetIdleTimer(session);
         sendMessage(session.ws, { type: "output", data });
-      } else if (session.detachBufferSize < DETACH_BUFFER_LIMIT) {
-        // While disconnected, keep the earliest output for replay and stop taking new chunks when the buffer fills.
-        session.detachBuffer.push(data);
-        session.detachBufferSize += data.length;
+      } else {
+        this.bufferDetachedOutput(session, data);
       }
     });
 
@@ -557,6 +561,28 @@ class TerminalManager {
       }
       this.clearIdleTimer(session);
     });
+  }
+
+  /**
+   * Save one chunk for the next reconnect. The newest output carries the result, so a full buffer drops its oldest chunks.
+   *
+   * @param session - session with no browser attached
+   * @param data - chunk the runner just printed; always kept, even when it alone passes the limit
+   */
+  private bufferDetachedOutput(session: TerminalSession, data: string): void {
+    session.detachBuffer.push(data);
+    session.detachBufferSize += data.length;
+    let dropped = 0;
+    while (
+      session.detachBufferSize > DETACH_BUFFER_LIMIT &&
+      dropped < session.detachBuffer.length - 1
+    ) {
+      session.detachBufferSize -= session.detachBuffer[dropped]?.length ?? 0;
+      dropped += 1;
+    }
+    if (dropped === 0) return;
+    session.detachBuffer.splice(0, dropped);
+    session.hasDetachGap = true;
   }
 
   /**
@@ -627,6 +653,7 @@ class TerminalManager {
 
   /**
    * Restore the visible scrollback after a reconnect, then release the saved output.
+   * If older output was dropped, say so first so the user does not read the replay as complete.
    *
    * @param session - terminal session holding the detach buffer
    * @param socket - freshly attached browser WebSocket to replay into
@@ -637,12 +664,15 @@ class TerminalManager {
   ): void {
     // A first connection or quiet disconnect has no saved output to replay.
     if (session.detachBuffer.length === 0) return;
+    if (session.hasDetachGap)
+      sendMessage(socket, { type: "output", data: DETACH_GAP_NOTICE });
     // Replay chunks in arrival order so the user sees the same sequence the runner printed.
     for (const chunk of session.detachBuffer) {
       sendMessage(socket, { type: "output", data: chunk });
     }
     session.detachBuffer = [];
     session.detachBufferSize = 0;
+    session.hasDetachGap = false;
   }
 
   /**

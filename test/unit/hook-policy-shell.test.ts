@@ -40,7 +40,10 @@ const rmHasRecursiveCases: ReadonlyArray<readonly [string, boolean]> = [
   ["rm -f file", false],
   ["rmdir -r build", false],
   ["echo rm -rf /", false],
-  ["rm '--recursive' build", false],
+  ["rm '--recursive' build", true],
+  ["rm '-rf' build", true],
+  ["rm \\-rf build", true],
+  ["rm 'old -r notes.txt'", false],
   ["rm -- --recursive", true],
 ];
 
@@ -50,6 +53,13 @@ const rmIsSafelyScopedCases: ReadonlyArray<readonly [string, boolean]> = [
   ["rm -rf node_modules", true],
   ["rm -rf ./node_modules/", true],
   ['rm -rf "node_modules"', true],
+  // A quoted folder is one target, so two cache names with a space between them are not a cache folder.
+  ['rm -rf "build cache"', false],
+  ["rm -rf build\\ cache", false],
+  ['rm -rf "dist/old build"', true],
+  ["rm -rf -- dist", true],
+  ["rm -rf -- -src", false],
+  ['rm -rf ""', false],
   ["rm -rf src/old", false],
   ["rm -rf ./packages/app/dist// >/dev/null 2>&1", true],
   ["rm -rf 2>/dev/null src/old", false],

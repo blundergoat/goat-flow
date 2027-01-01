@@ -611,11 +611,12 @@ function classifyFinishedStop(
   capturedProcessText: string,
 ): HookProbeObserved {
   if (exitCode !== 0) return "error";
-  if (/Git reports [1-9][0-9]* unmerged files?\./u.test(capturedProcessText))
-    return capturedProcessText.includes("Full text coverage unavailable.")
-      ? "incomplete"
-      : "advisory";
-  return "clean";
+  // A binary file was checked only for embedded secrets, so its text was never fully read.
+  if (capturedProcessText.includes("Full text coverage unavailable."))
+    return "incomplete";
+  return /Git reports [1-9][0-9]* unmerged files?\./u.test(capturedProcessText)
+    ? "advisory"
+    : "clean";
 }
 
 /** Classify one migrated Gruff provider response by its bounded outcome wording. */

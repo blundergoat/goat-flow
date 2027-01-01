@@ -1,6 +1,6 @@
 ---
 category: skills
-last_reviewed: 2026-12-29
+last_reviewed: 2027-01-01
 ---
 
 ## Footgun: Skill parity edits can miss `.github/skills/` and fail repo-level drift checks
@@ -49,7 +49,7 @@ last_reviewed: 2026-12-29
 **Status:** active | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED
 **Decision changed:** Where to put a project's own rules, and what the dry run must show when an installer step deletes files.
 **Trigger phase:** SCOPE
-**Incident count:** 2 | **Latest occurrence:** 2026-12-28
+**Incident count:** 3 | **Latest occurrence:** 2027-01-01
 
 **Prevention:** Never put a project's own files in a goat skill folder. Keep codebase rules in `docs/coding-standards/` and link them from the instruction file. Keep repeatable how-tos in `.goat-flow/skill-docs/playbooks/`, marked `goat-flow-ownership: "user-owned"`. When changing cleanup, pass the paths and hashes from the revalidated preview to the writer. Test a concurrent edit, a new file, an unreadable directory and a file or link in place of the references folder.
 
@@ -60,6 +60,8 @@ last_reviewed: 2026-12-29
 **Evidence:** Reproduced on 2026-12-28 with the source CLI at 1.22.0. In a throwaway project, `install --dry-run` reported `"remove": 0`, then `install` exited 0 and deleted `our-payment-rules.md` and `team/notes.md`. The first file survived in `docs/coding-standards/`, `.goat-flow/skill-docs/playbooks/` and `.claude/rules/`. The first fix crashed on a locked folder. `test/integration/setup-install-preview.test.ts` (search: `reports a skill folder it cannot open as blocked`) checks the refusal. Audit and preview now use `src/cli/installer/skill-references.ts` (search: `export function unlistedSkillReferences`). Give the project an instruction file before running a selected-agent audit.
 
 **Recurrence 2026-12-28:** At `9912100c`, a second scan deleted a team file edited after admission. A file or link at `goat/references` also let the preview exit 0. The real installer now keeps the edit, a new file survives, and each invalid root blocks before writes. `test/integration/setup-install-preview.test.ts` (search: `keeps references created or edited after install revalidates its preview`) exercises the timing.
+
+**Recurrence 2027-01-01:** The `goat-flow setup` prompt told agents to run `install` without a preview, so an agent that followed it deleted a team file unwarned. The prompt now previews first and names the files. `test/integration/setup-install-deny-reconciliation.test.ts` (search: `names team files that install deletes before showing any install command`) covers setup and upgrades.
 
 ---
 

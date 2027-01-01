@@ -208,7 +208,7 @@ export function validateCorpus(corpus) {
     }
   }
   // The original self-test counts omit the contract and regression cases.
-  assert.equal(corpus.rows.length, 3053, "full corpus inventory");
+  assert.equal(corpus.rows.length, 3075, "full corpus inventory");
   return { cases: corpus.caseCount, policies: policyNames.length };
 }
 

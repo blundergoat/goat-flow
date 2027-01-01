@@ -1,6 +1,6 @@
 ---
 category: dashboard-terminal
-last_reviewed: 2026-12-28
+last_reviewed: 2027-01-01
 ---
 
 Pre-v1.8.0 evidence below may name Gemini; Antigravity replaced Gemini in v1.8.0. Where a trap shape applies equally to Antigravity (box-bordered menus, selection-bullet glyphs, quiet-delay submits), the Gemini references stay as historical evidence and the `gemini-startup.txt` fixture remains legacy coverage.
@@ -41,7 +41,7 @@ Pre-v1.8.0 evidence below may name Gemini; Antigravity replaced Gemini in v1.8.0
 1. Dashboard launch buttons create promptless backend sessions and send the prompt after the browser terminal attaches and runner output looks ready or has gone quiet. Any change to `scheduleInitialInput` tests at least two output chunks with a delay between them and asserts no prompt write before the final quiet window.
 2. Browser-side sends keep bracketed paste and Enter as separate ordered WebSocket inputs; never collapse them into one `paste + "\r"` payload.
 3. Gate each runner's launch prompt on its real composer marker and test its pasted-text marker separately. Antigravity needs `Antigravity CLI [version]` plus `for shortcuts` for readiness and a delayed submit after `[Pasted Text: ...]`; Claude Code v2.1.139 can drop an Enter sent in the same redraw burst as `[Pasted text #N +M lines]`, so marker-triggered submit keeps a short quiet delay.
-4. Treat runner config or startup errors such as `Error loading configuration:` as prompt-delivery blockers; quiet-window and absolute fallback timers must not force-send after them.
+4. Treat runner config or startup errors such as `Error loading configuration:` as prompt-delivery blockers; quiet-window and absolute fallback timers must not force-send after them. Once the runner has received input, treat the same words as its own text: `src/dashboard/dashboard-terminal-paste.ts` (search: `function dashboardLaunchFailedAtStartup`).
 5. If Codex and Antigravity launches auto-submit but Claude stays parked at `[Pasted text ...]`, inspect browser-to-server WebSocket input frames first: no `data: "\r"` frame means the browser helper failed to submit; repeated `"\r"` frames mean Claude's accepted-submit sequence changed.
 6. In `term.onData` tests, include xterm protocol replies as non-user input: DA, DSR, and focus replies are forwarded to the PTY but must not clear paste-submit timers or awaiting-commit state.
 7. Restart the dashboard process before verifying built behaviour; a running `dist/cli/cli.js dashboard` keeps old terminal code in memory.
@@ -51,6 +51,8 @@ Pre-v1.8.0 evidence below may name Gemini; Antigravity replaced Gemini in v1.8.0
 **Why it happens:** Agent CLIs render startup in multiple PTY chunks and Claude Code can ignore early server-side pastes. Browser sends fail when paste, text, and Enter are one payload, when Enter fires before Claude commits the pasted block, when marker callbacks never arrive, or when xterm protocol replies are misclassified as human input and clear pending timers. A runner that exits during startup leaves a fallback shell open, so launch timers must tell an agent composer from a shell prompt.
 
 **Evidence:** `src/dashboard/dashboard-terminal.ts` (search: `dashboardOutputLooksReadyForLaunchPrompt`) sends launch prompts once output reaches an interactive composer, treating Antigravity's identity line plus `for shortcuts` as the marker. The same file (search: `dashboardOutputLooksCommittedPaste`) recognises the Claude and Antigravity pasted-text markers, (search: `TERMINAL_PASTE_MARKER_SETTLE_DELAY_MS`) delays Enter after them, (search: `TERMINAL_CLAUDE_PASTE_NO_MARKER_FALLBACK_DELAY_MS`) adds a short Claude-only no-marker fallback ahead of the generic 15s safety net, (search: `dashboardTerminalDataLooksProtocolResponse`) keeps xterm focus, DA, DSR, and cursor-position replies from clearing pending state, and (search: `dashboardOutputLooksRunnerStartupFailure`) suppresses queued prompts when startup output proves they would land in a fallback shell. `src/dashboard/dashboard-terminal-paste.ts` (search: `dashboardHandlePasteSubmitOutput`) submits on Claude's pasted-text echo with `TERMINAL_PASTE_COMMIT_FALLBACK_DELAY_MS` for runners that do not echo, and the same file (search: `dashboardArmPasteSubmitRetryIfStillCommitted`) turns the post-submit verifier into a bounded retry while `dashboardOutputStillAtCommittedPaste` sees the composer parked. Tests: `test/smoke/dashboard-endpoints.test.ts` (search: `waits for runner output to settle before initial prompt delivery`); `test/unit/dashboard-terminal-launch/launch-flow-02.test.ts` (search: `data: "\r"`) pins the split paste-then-submit wire contract; `test/unit/dashboard-terminal-launch/launch-flow-01.test.ts` (search: `keeps Claude no-marker fallback armed across xterm protocol replies`) pins the live failure shape of bracketed paste, `\x1b[?1;2c`, then fallback Enter. Live reproductions from 2026-05-10 to 2026-05-28 covered every symptom above.
+
+**Recurrence 2027-01-01:** A running Codex or Claude session that quoted `Error loading configuration:` was covered by the startup-failure overlay, and its Retry ended the session. The check ran on every output chunk for the life of the session. `test/unit/dashboard-terminal-launch/launch-flow-06.test.ts` (search: `a Codex startup error printed`) covers a real failure, the launch prompt, typing and a session opened from the server list.
 
 ---
 
@@ -100,14 +102,16 @@ Pre-v1.8.0 evidence below may name Gemini; Antigravity replaced Gemini in v1.8.0
 
 **Evidence:** On 2026-12-28 at `42dd47c3`, an in-memory probe connected the terminal manager to the dashboard helpers using `test/unit/dashboard-terminal-launch/fakes.ts` (search: "function makeBrowserTerminalGlobals"). One short message buffered during disconnection changed the restored pane from `loading` to `ready` before any live message. With no buffered text, the pane stayed in `loading` until the live message. Neither case reached the buffer limit.
 
+## Resolved Entries
+
+> Historical record. These entries are no longer active traps.
+
 ## Footgun: A terminal reconnect can replay a prefix and silently lose the final result
 
-**Status:** active | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Verify the task result independently before retrying after a reconnect.
-**Trigger phase:** READ
+**Status:** resolved | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** When a replay buffer fills, drop the oldest output and tell the user.
+**Trigger phase:** ACT
 
-**Prevention:** Check the task’s exit status or promised output before declaring success or sending it again. When testing reconnects, send a distinct final chunk while disconnected and a different live chunk after reconnecting. Assert what happened to each. A working socket proves only that live output resumed.
+**Evidence:** On 2026-12-28 at `1e0023dc`, an in-memory `TerminalManager` probe sent a 12-character marker after the saved output reached 524,288 UTF-16 code units. Replay lost the whole marker and did not mention a gap. The reconnect test used a small buffer and never reached the limit.
 
-**Why it happens:** `src/cli/server/terminal.ts` (search: "const DETACH_BUFFER_LIMIT") limits how much disconnected output the session retains. In the same file, `wireSessionPtyEvents` tests the current size before appending a whole chunk. Once the buffer fills, it drops later chunks. `replayDetachBuffer` sends the retained prefix as ordinary output without indicating a gap.
-
-**Evidence:** On 2026-12-28 at `1e0023dc`, an in-memory `TerminalManager` probe with a simulated terminal and sockets sent a separate 12-character marker after 524,287 UTF-16 code units. Replay included all 524,299 units. Starting the marker at 524,288 lost the entire marker. The next live message arrived in both cases. The small-buffer case in `test/smoke/dashboard-endpoints.test.ts` (search: "replays detached output exactly once when a browser reconnects") checks one-time delivery and never reaches the cutoff.
+**Resolution:** On 2027-01-01, `src/cli/server/terminal.ts` (search: "private bufferDetachedOutput") began dropping the oldest chunks, and `replayDetachBuffer` began reporting the gap first. `test/smoke/dashboard-endpoints.test.ts` (search: "keeps the newest output and reports the gap after a long disconnect") passes the limit. Older output is still lost, so check a task's exit status before sending it again.

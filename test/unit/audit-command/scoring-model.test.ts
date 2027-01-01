@@ -926,7 +926,7 @@ describe("Audit scoring model", () => {
     assert.equal(concerns.constraints.score, expectedFullConstraintScore);
     assert.ok(
       concerns.constraints.findings.some((finding) =>
-        finding.includes("file-read deny is unavailable"),
+        finding.includes("checks shell commands and file-tool requests"),
       ),
     );
   });

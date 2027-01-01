@@ -305,6 +305,16 @@ describe("native policy request routing", () => {
       [{ paths: "src", glob: "**/.env*" }, true],
       [{ paths: "src", glob: ["*.md", "*.p12"] }, true],
       [{ path: "src", glob: ".env" }, true],
+      // A filter that starts with "!" leaves files out, so naming a protected file there is safe.
+      [{ path: ".", glob: "!**/.env*" }, false],
+      [
+        { paths: "src", glob: ["*.ts", "!*.key", "!.docker/config.json"] },
+        false,
+      ],
+      [{ path: ".", glob: ["!.env", "*.key"] }, true],
+      // Leaving out other files still searches the saved login.
+      [{ paths: "fixtures/.docker", glob: "!*.md" }, true],
+      [{ paths: "fixtures/.docker", glob: ["*.md", "!config.json"] }, false],
       [{ paths: ["src", 12] }, true],
       [{ paths: [] }, true],
       [{ paths: [""] }, true],

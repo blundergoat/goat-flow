@@ -10,7 +10,8 @@
  */
 import type { AuditReport, CheckResult } from "../audit/types.js";
 import type { AgentId, ProjectFacts } from "../types.js";
-import { loadManifest } from "../manifest/manifest.js";
+import { getSkillFiles, loadManifest } from "../manifest/manifest.js";
+import { unlistedSkillReferences } from "../installer/skill-references.js";
 import { PROFILES } from "../detect/agents.js";
 import { getTemplatePath, getCliCommand } from "../paths.js";
 import { denyCoversSecrets } from "../audit/harness/check-constraints.js";
@@ -58,6 +59,58 @@ function targetArg(projectRoot: string): string {
  */
 function installCommand(projectRoot: string, agentId: AgentId): string {
   return `${PINNED_GOAT_FLOW_INVOCATION} install ${targetArg(projectRoot)} --agent ${agentId}`;
+}
+
+/**
+ * Name the Markdown install will delete from the goat skills, before the prompt shows any install command.
+ * A team may own these files, and releases up to 1.22.0 delete them without naming them in their own preview.
+ *
+ * @param lines - prompt buffer, extended in place; unchanged when every reference ships with goat-flow
+ * @param projectRoot - project the prompt is for
+ * @param agentId - agent whose skill folders install will clean
+ */
+function pushSkillReferenceReview(
+  lines: string[],
+  projectRoot: string,
+  agentId: AgentId,
+): void {
+  const { skillsDir } = PROFILES[agentId];
+  const removed = loadManifest().skills.canonical.flatMap((skill) =>
+    unlistedSkillReferences(
+      projectRoot,
+      `${skillsDir}/${skill}`,
+      getSkillFiles(skill),
+    )
+      // The dry run explains a folder it cannot read, and install stops there without deleting anything.
+      .filter((reference) => !reference.isBlockedFolder)
+      .map((reference) => `\`${reference.path}\``),
+  );
+  if (removed.length === 0) return;
+  lines.push(
+    `**Before any install command:** install deletes these Markdown files because this release does not ship them: ${removed.join(", ")}. Your team may own some. Ask the user which to keep, then move those to \`docs/coding-standards/\`.`,
+  );
+  lines.push("");
+}
+
+/**
+ * Show the preview before the install that changes files, so the user can settle conflicts and keep their own files first.
+ *
+ * @param lines - prompt buffer, extended in place
+ * @param projectRoot - project the files are installed into
+ * @param agentId - agent whose files get installed
+ */
+function pushInstallCommands(
+  lines: string[],
+  projectRoot: string,
+  agentId: AgentId,
+): void {
+  const command = installCommand(projectRoot, agentId);
+  lines.push(
+    `Preview first: \`${command} --dry-run\`. Review any conflicts, and any skill references it deletes, with the user.`,
+  );
+  lines.push("");
+  lines.push(`Then run: \`${command}\``);
+  lines.push("");
 }
 
 // ----------------------------------------------------------------
@@ -646,6 +699,7 @@ function renderUpgradeRedirect(
     lines.push("");
   }
 
+  pushSkillReferenceReview(lines, facts.root, agentId);
   const needsIntermediate =
     state === "v0.9" || needsIntermediateUpgrade(detectedVersion);
   if (needsIntermediate) {
@@ -660,8 +714,7 @@ function renderUpgradeRedirect(
   if (state === "outdated") {
     lines.push("## Step 1 - Install files");
     lines.push("");
-    lines.push(`Run: \`${installCommand(facts.root, agentId)}\``);
-    lines.push("");
+    pushInstallCommands(lines, facts.root, agentId);
     lines.push(
       "This refreshes skills, hooks, settings, and reference files to the current version.",
     );
@@ -679,8 +732,7 @@ function renderUpgradeRedirect(
   } else {
     lines.push("## Step 1 - Install current files");
     lines.push("");
-    lines.push(`Run: \`${installCommand(facts.root, agentId)}\``);
-    lines.push("");
+    pushInstallCommands(lines, facts.root, agentId);
     lines.push(
       `This installs the ${loadManifest().facts.skills.total} canonical skills, hooks, settings, and reference files.`,
     );
@@ -745,10 +797,10 @@ function renderFullSetup(facts: ProjectFacts, agentId: AgentId): string {
   );
   lines.push("");
 
+  pushSkillReferenceReview(lines, facts.root, agentId);
   lines.push("## Step 1 - Install files");
   lines.push("");
-  lines.push(`Run: \`${installCommand(facts.root, agentId)}\``);
-  lines.push("");
+  pushInstallCommands(lines, facts.root, agentId);
   lines.push(
     "This deterministically copies skills, hooks, settings, and reference files. It does not require an agent. Verify it completes with zero errors.",
   );

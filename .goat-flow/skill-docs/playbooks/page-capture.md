@@ -35,9 +35,9 @@ Run the discovery check under `Availability Check` in [browser-use.md](./browser
 "$BROWSER_USE_PYTHON" -c "from playwright.sync_api import sync_playwright; print('ok')"
 ```
 
-If the wrapper is missing or its import fails, run the same `-c` probe with the intended Python interpreter. If neither can import Playwright, use tier 4. If `browser-use` is missing too, offer to install Playwright in a user-approved environment with that interpreter's `-m pip install playwright` and `-m playwright install chromium`. Keep other tools' managed environments untouched.
+If the wrapper is missing or its import fails, set `BROWSER_USE_PYTHON` to the intended Python interpreter's absolute path and repeat the probe. If that fails, use tier 4. If `browser-use` is missing too, offer to install Playwright in a user-approved environment with that interpreter's `-m pip install playwright` and `-m playwright install chromium`. Keep other tools' managed environments untouched.
 
-For a few pages, use Playwright's own command line. For more, write a script with `playwright.sync_api`. Run either with the same absolute interpreter or wrapper path that passed the probe. Both are shown below.
+For a few pages, use Playwright's own command line. For more, write a script with `playwright.sync_api`. Run either with the `BROWSER_USE_PYTHON` path that passed the probe. Both are shown below.
 
 **Tier 4 - browser-use CLI** (fallback: no project Playwright config or fixtures)
 

@@ -399,6 +399,46 @@ describe("plans time: existing receipt", () => {
     });
   }
 
+  // A paused receipt reads the same without its state line, so only a finished one shows whether the note hid the field.
+  for (const field of [
+    "Receipt state",
+    "Recorded seconds",
+    "Allocated minutes",
+  ]) {
+    it(`restarts a finished clock with a comment beside ${field}`, () => {
+      withMilestone(finishedMilestone(), (milestonePath) => {
+        recordOneMinute(milestonePath, 100);
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "stop", finalize: true },
+          160,
+        );
+        const finished = readFileSync(milestonePath, "utf-8");
+        const noted = finished.replace(
+          new RegExp(`^\\*\\*${field}:.*$`, "mu"),
+          "$& <!-- Ask Priya. -->",
+        );
+        assert.notEqual(noted, finished);
+        writeFileSync(milestonePath, noted);
+
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "start", category: "proof" },
+          200,
+        );
+        applyPlanTimeTransition(
+          milestonePath,
+          { action: "stop", finalize: true },
+          260,
+        );
+        const saved = readFileSync(milestonePath, "utf-8");
+        assert.equal(saved.match(/<!-- Ask Priya\. -->/gu)?.length, 1, saved);
+        const record = parseMilestoneMarkdown(saved, "M01-placement.md");
+        assert.equal(record.timingReceipt?.summary?.totalSeconds, 120, saved);
+      });
+    });
+  }
+
   // Older milestones keep Actual after `|` on the estimate line; adding a second Actual below it would fail the strict check.
   it("finalizes into an Actual that shares the estimate line", () => {
     const body = `${header}${sections}\n${pausedReceipt()}`.replace(

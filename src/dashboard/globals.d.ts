@@ -186,6 +186,8 @@ interface LocalSession
   startTime: number;
   lastInputTime: number;
   outputTail?: string;
+  /** Set when a restored session had started before the user left the project, because its earlier output is gone. */
+  hasStarted?: boolean;
   /** Loading overlay state: create/mount -> connecting, ws open -> loading, first output -> ready, pre-output failure -> error. */
   loadingPhase: TerminalLoadingPhase;
   loadingError?: string | undefined;
@@ -217,6 +219,8 @@ interface TerminalRefs {
   retryAccessMode?: TerminalAccessMode;
   retryCaptureQualityDrafts?: boolean;
   retryQualityReportProjectPath?: string | null;
+  /** True once the runner received a prompt or typing, so text that looks like a startup error is part of its work. */
+  inputSent?: boolean;
   loadingSlowTimer?: ReturnType<typeof setTimeout> | undefined;
   loadingRetryTimer?: ReturnType<typeof setTimeout> | undefined;
   launchPromptFallbackTimer?: ReturnType<typeof setTimeout> | undefined;
@@ -236,6 +240,8 @@ interface SavedSession {
   captureQualityDrafts: boolean;
   /** Owner retained while the user switches projects; null means no quality owner was declared. */
   qualityReportProjectPath: string | null;
+  /** True once the runner has printed something, so the restored pane does not show it as still starting. */
+  hasStarted: boolean;
 }
 
 // ---------------------------------------------------------------------------

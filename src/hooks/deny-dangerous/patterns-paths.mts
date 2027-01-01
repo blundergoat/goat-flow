@@ -224,32 +224,96 @@ function zipExclusionData(
 }
 
 /**
- * Scope query and archive data exemptions to the command that owns the arguments.
- *
- * @param words - decoded shell words that may include wrappers
- * @param commandVerb - normalized command name used to find the interpreter
- * @returns indices proven to be data, or an empty set when the command cannot be attributed
+ * Options that take no value, so an `--exclude` after one is a real option. Any option missing here counts as taking a value.
+ * tar's `-s` and `-W` are missing on purpose, because macOS tar gives them a value.
  */
-function nonFileArgumentIndices(
+const tarFlags =
+  /^-(?:[ABGJMOPRSUZacdhijklmnoprtuvwxz]+|-(?:bzip2|create|dereference|exclude-(?:backups|caches|vcs|vcs-ignores)|gzip|no-recursion|numeric-owner|one-file-system|sparse|totals|verbose|wildcards|xattrs|xz|zstd))$/u;
+const rsyncFlags =
+  /^-(?:[ACDEFHIJKLOPRSUVWX0468abcdghiklmnopqrstuvxyz]+|-(?:archive|checksum|compress|delete|delete-(?:after|before|delay|during|excluded)|dry-run|human-readable|ignore-existing|inplace|itemize-changes|no-[A-Za-z-]+|numeric-ids|partial|progress|prune-empty-dirs|quiet|recursive|relative|stats|update|verbose))$/u;
+
+/**
+ * tar's first option needs no dash, and its letters take the words that follow: in `tar cbf 20 --exclude .env`, `f` takes "--exclude".
+ *
+ * @returns index of the last word those letters take, or -1 when the first word has a dash
+ */
+function lastTarBundleValue(words: readonly string[], start: number): number {
+  const bundle = words[start] ?? "";
+  if (bundle.startsWith("-")) return -1;
+  return (
+    start + [...bundle].filter((letter) => !tarFlags.test(`-${letter}`)).length
+  );
+}
+
+/**
+ * `tar` and `rsync` leave out the files that `--exclude` names, so its value is never read. Files after `--`, and the list that
+ * `--exclude-from` opens, stay under inspection.
+ *
+ * In `tar -cf --exclude .env`, `-f` takes "--exclude" as the archive name, so tar reads `.env`. The two-word form is therefore
+ * trusted only after a plain word or an option that takes no value. `--exclude=.env` is always safe.
+ */
+function archiveExclusionData(
   words: readonly string[],
+  start: number,
   commandVerb: string,
 ): Set<number> {
-  if (!["jq", "yq", "zip"].includes(commandVerb)) return new Set();
-  const commandIndex = words.findIndex(
-    (word) =>
-      asciiLowerCase(word.slice(word.lastIndexOf("/") + 1)) === commandVerb,
-  );
-  if (commandIndex < 0) return new Set();
-  if (commandVerb === "zip") return zipExclusionData(words, commandIndex + 1);
-  if (commandVerb === "jq") return jqQueryData(words, commandIndex + 1);
-  // yq may interpret a positional expression as a filename; only explicit expressions are data.
-  for (let index = commandIndex + 1; index < words.length; index++) {
+  const patternIndices = new Set<number>();
+  const isTar = commandVerb === "tar";
+  const flags = isTar ? tarFlags : rsyncFlags;
+  const lastBundleValue = isTar ? lastTarBundleValue(words, start) : -1;
+  for (let index = start; index < words.length; index++) {
+    const word = words[index] ?? "";
+    if (word === "--") break;
+    if (word.startsWith("--exclude=")) patternIndices.add(index);
+    if (word !== "--exclude" || index <= lastBundleValue) continue;
+    const previous = words[index - 1] ?? "";
+    // A word that starts with `$`, a backtick or `{` can turn into an option. `-` alone is standard output, and `--file=x` has its value.
+    const takesNoValue =
+      /^(?:[^-$`{]|-$|--[^=]+=)/u.test(previous) || flags.test(previous);
+    if (takesNoValue) patternIndices.add(++index);
+  }
+  return patternIndices;
+}
+
+/** yq may interpret a positional expression as a filename; only explicit expressions are data. */
+function yqQueryData(words: readonly string[], start: number): Set<number> {
+  for (let index = start; index < words.length; index++) {
     if (words[index] === "--expression") {
       return new Set(index + 1 < words.length ? [index + 1] : []);
     }
     if (words[index]?.startsWith("--expression=")) return new Set([index]);
   }
   return new Set();
+}
+
+/** Commands with arguments that can look like protected files without being read. */
+const nonFileArguments = new Map([
+  ["jq", jqQueryData],
+  ["yq", yqQueryData],
+  ["zip", zipExclusionData],
+  ["tar", archiveExclusionData],
+  ["rsync", archiveExclusionData],
+]);
+
+/**
+ * Scope query and archive data exemptions to the command that owns the arguments.
+ *
+ * @param words - decoded shell words that may include wrappers
+ * @param commandVerb - normalized command name used to find the command's own arguments
+ * @returns indices proven to be data, or an empty set when the command cannot be attributed
+ */
+function nonFileArgumentIndices(
+  words: readonly string[],
+  commandVerb: string,
+): Set<number> {
+  const findData = nonFileArguments.get(commandVerb);
+  const commandIndex = words.findIndex(
+    (word) =>
+      asciiLowerCase(word.slice(word.lastIndexOf("/") + 1)) === commandVerb,
+  );
+  return findData && commandIndex >= 0
+    ? findData(words, commandIndex + 1, commandVerb)
+    : new Set();
 }
 
 /** Check the final filename, including any spaces in a native file-tool path. */
@@ -260,7 +324,7 @@ function keyMaterialFileName(path: string): boolean {
 }
 
 /**
- * Recognize key-file extensions while excluding only proven jq/yq query data and ZIP exclusion patterns.
+ * Recognize key-file extensions while excluding only proven jq/yq query data and archive exclusion patterns.
  *
  * @param input - candidate path and command text
  * @param commandVerb - normalized query-tool name when one was established
@@ -388,7 +452,8 @@ function normalizeProviderPath(path: string): string {
 }
 
 /**
- * Inspect literal paths and search filters without expanding a glob or reading the filesystem.
+ * Inspect literal paths and search filters without expanding a glob or reading the filesystem. A filter that starts with `!` only
+ * leaves files out, so a search with no other filter still covers everything under its folders.
  * @returns the first protected operand or undefined when the file request may continue
  */
 export function protectedProviderFile({
@@ -400,8 +465,9 @@ export function protectedProviderFile({
   if (direct !== undefined || globs === undefined) return direct;
   const scoped = new Set<string>();
   for (const root of roots) credentialNamesBelow(root, scoped);
-  if (!globs.length) return scoped.values().next().value;
-  for (const raw of globs) {
+  const selecting = globs.filter((glob) => !glob.startsWith("!"));
+  if (!selecting.length) return scoped.values().next().value;
+  for (const raw of selecting) {
     const filter = normalizeProviderPath(raw);
     if (isProtectedFilePath(filter) || filterNamesCredentialStore(filter))
       return filter;
@@ -419,7 +485,7 @@ export function protectedProviderFile({
   return undefined;
 }
 
-/** Remove query text and ZIP exclusion patterns. File-valued options remain inspectable. */
+/** Remove query text and archive exclusion patterns. File-valued options remain inspectable. */
 function pathInputWithoutData(input: string, commandVerb: string): string {
   const words = splitPolicyShellWords(input);
   const nonFileIndices = nonFileArgumentIndices(words, commandVerb);
@@ -452,32 +518,9 @@ const envFileReaders = new Set(
 const envWildcard = /(^|[ \t\r\n\v\f=:/"'])\.[Ee][Nn][Vv][A-Za-z0-9_.-]*[*?[]/u;
 
 /** A wildcard can select credentials when the command consumes file contents. */
-function readsEnvWildcard(
-  candidate: string,
-  commandVerb: string,
-  input: string,
-): boolean {
+function readsEnvWildcard(candidate: string, commandVerb: string): boolean {
   if (!envWildcard.test(candidate)) return false;
-  if (commandVerb && !envFileReaders.has(commandVerb)) return false;
-  if (!["tar", "rsync"].includes(commandVerb)) return true;
-  // Only the original quoting tells us where an exclusion with spaces ends.
-  return archiveReadsEnvWildcard(splitPolicyShellWords(input));
-}
-
-/** Keep archive exclusion patterns separate from the files the archive will contain. */
-function archiveReadsEnvWildcard(words: readonly string[]): boolean {
-  let options = true;
-  for (let index = 0; index < words.length; index++) {
-    const word = words[index] ?? "";
-    if (word === "--") options = false;
-    if (options && word === "--exclude") {
-      index++;
-      continue;
-    }
-    if (options && word.startsWith("--exclude=")) continue;
-    if (envWildcard.test(word)) return true;
-  }
-  return false;
+  return !commandVerb || envFileReaders.has(commandVerb);
 }
 
 /**
@@ -497,7 +540,8 @@ export function isSecretPathTouch(
   const envScan = candidate.includes(".env.example")
     ? maskEnvExamples(candidate)
     : candidate;
-  const storeScan = asciiLowerCase(candidate);
+  // `.codex//auth.json` and `.codex/./auth.json` open the same file as `.codex/auth.json`.
+  const storeScan = asciiLowerCase(candidate).replace(/\/(?:\.?\/)+/gu, "/");
   return (
     /(^|[ \t\r\n\v\f=:/"'])\.[Ee][Nn][Vv][A-Za-z0-9_.-]*([ \t\r\n\v\f]|$|["'])/u.test(
       envScan,
@@ -505,7 +549,7 @@ export function isSecretPathTouch(
     /(>>|>\||>)[ \t\r\n\v\f]*["']?\.[Ee][Nn][Vv][A-Za-z0-9_.-]*([ \t\r\n\v\f]|$|["'])/u.test(
       envScan,
     ) ||
-    readsEnvWildcard(envScan, commandVerb, input) ||
+    readsEnvWildcard(envScan, commandVerb) ||
     secretStorePatterns.some((pattern) => pattern.test(storeScan)) ||
     shellNamesCredentialFile(storeScan) ||
     keyMaterialPathTouch(input, commandVerb)

@@ -1,6 +1,6 @@
 ---
 category: verification-validators
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 ---
 
 **Scope:** Getting a checker itself right - regex and wildcard construction, path resolution inside guards, what a validator must inventory, and counting contracts between a check and what it reports. Whether a claim was verified at all is [verification.md](verification.md).
@@ -89,7 +89,7 @@ last_reviewed: 2026-12-30
 
 **Status:** active | **Created:** 2026-05-04
 **Severity:** INTEGRATION
-**Incident count:** 9 | **Latest occurrence:** 2026-10-27
+**Incident count:** 10 | **Latest occurrence:** 2027-01-01
 
 **Prevention:** Before the first focused run, grep implementation and adjacent tests for old flags, phrases, counts, routes, and errors; include install/round-trip suites when generated config shape changes. For every replaced sentence, grep its opening fragment as well as its changed terms, because an assertion may parse a sentence by its opener without naming the words being changed. Update those assertions with the behavior. Evidence anchors: `src/cli/server/terminal.ts` (search: `initialInput`), `test/integration/audit-drift.test.ts` (search: `expectedDeprecatedHookComparisons`), `test/contract/skill-hardening-shared-1.test.ts` (search: `carries explicit build intent through planning into ordinary ACT`), `test/unit/evidence-envelope.test.ts` (search: `keeps append failures non-fatal`).
 
@@ -103,7 +103,7 @@ last_reviewed: 2026-12-30
 
 **Latest recurrence (2026-08-01):** the first RED used heading helpers at the wrong Markdown levels, and a later GREEN assertion treated `same-file` capitalization as semantic. Re-reading the helper contract produced the genuine four-failure RED; matching prose case-insensitively removed the false GREEN failure. Validate assertion machinery before accepting RED, and copy exact source text unless case is intentionally irrelevant.
 
-**Latest recurrence (2026-08-03):** The active Timing Receipt regression correctly failed strict validation, but its new assertion guessed `duplicate segment id` instead of copying the parser's emitted `timing receipt segment ids must be unique`. The focused run stopped at 62/63 despite correct product behaviour. Run the reproduction once or inspect the parser warning before pinning diagnostic text; do not invent a more specific contract than the implementation emits.
+**Recurrence (2026-08-03):** A new assertion guessed `duplicate segment id`, but the parser emits `timing receipt segment ids must be unique`. Copy the emitted text before pinning it.
 
 **Latest recurrence (2026-08-06):** Replacing Copilot's `Get-Command bash` fallback with the shared Node launcher cleared the focused registrar and drift suites, but the full installer matrix still required the retired PowerShell marker in two cases. The corrected assertion now requires `run-with-bash.mjs` and rejects `Get-Command bash`. Evidence anchors: `test/integration/setup-install-agent-matrix.test.ts` (search: `must use the managed Node launcher`) and `src/cli/server/agent-hook-writer.ts` (search: `function copilotEntry`).
 
@@ -114,6 +114,8 @@ A relocation also destroys its own evidence: once the inline list was deleted, t
 **Recurrence 2026-09-07:** The change rewrote the security root's inventory sentence and grepped both security contract suites for the changed nouns (`attackers`, `completeness proof`, `descriptor-anchored`). That found every affected assertion except one: `test/contract/skill-hardening-security-2.test.ts` (search: `current exhaustive baseline must retain 12 inventory kinds`) parsed the kind list from the sentence opener `Every authoritative assessment-driving inventory—` and failed the first GREEN run at 16 of 17 while the four intentionally revised cases passed. The assertion now parses the reconciled list and the declared pair separately, so the same 12-kind baseline holds.
 
 **Recurrence 2026-10-27:** Antigravity's move to a managed bootstrap left audit fixtures rejecting its provider shell and replaying from the old directories; three focused tests failed. Copilot's fixture also read `commandWindows` instead of its saved `powershell` field. A fresh Bash install then omitted the bootstrap even though the TypeScript installer copied it. Before verifying a transport change, check fixture process permissions, cwd, saved platform fields and every supported installer. Select the Bash installer explicitly in its regression: the shared installer helper defaults to TypeScript. Evidence: `test/integration/hook-native-audit-configured.test.ts` (search: `probeCwds`), `test/integration/hook-native-audit-discovery.test.ts` (search: `rows.length`), and `test/integration/setup-install.test.ts` (search: `public Antigravity install runs both saved policy hooks`).
+
+**Recurrence 2027-01-01:** Install stopped copying inherited hook settings, but its preview still said it would. Only the slow suite noticed: `test/integration/setup-install-upgrade-1150.test.ts` (search: `names only the real edits`). Check what each caller of a changed function tells the user.
 
 ---
 

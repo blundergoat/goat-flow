@@ -205,11 +205,16 @@ function dashboardHandleTerminalSocketOpen(
     target.connected = true;
   });
   // A session that already printed output has started. Covering it on reconnect would offer a Retry that ends the user's running work.
-  const tail =
-    (ctx.sessions.find((s) => s.id === sessionId) ?? session).outputTail ?? "";
+  const current = ctx.sessions.find((s) => s.id === sessionId) ?? session;
+  const tail = current.outputTail ?? "";
   const hasStarted =
-    tail.length > 0 &&
-    !dashboardOutputLooksRunnerStartupFailure(tail, session.runner);
+    current.hasStarted === true ||
+    (tail.length > 0 &&
+      !dashboardLaunchFailedAtStartup(
+        ctx._terminalRefs[sessionId],
+        tail,
+        session.runner,
+      ));
   dashboardSetTerminalLoadingPhase(
     ctx,
     sessionId,
@@ -288,7 +293,8 @@ function dashboardApplyTerminalOutput(
     previousTail,
     output,
   );
-  const runnerStartupFailed = dashboardOutputLooksRunnerStartupFailure(
+  const runnerStartupFailed = dashboardLaunchFailedAtStartup(
+    refs,
     tail,
     session.runner,
   );
@@ -687,6 +693,8 @@ function dashboardConnectTerminal(
     const lastInputTime = Date.now();
     dashboardClearAwaitingInputTimer(ctx, sessionId);
     dashboardClearPasteSubmitState(ctx, sessionId);
+    const refs = ctx._terminalRefs[sessionId];
+    if (refs) refs.inputSent = true;
     dashboardMutateLocalSession(ctx, sessionId, session, (target) => {
       target.lastInputTime = lastInputTime;
       target.awaitingInput = false;

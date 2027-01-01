@@ -72,11 +72,17 @@ describe("setup --apply installer upgrade migrations", () => {
       const migrated = ensureConfigHooks(settings + eol + source + eol);
       assert.ok(migrated.startsWith(settings + eol));
       const parsed = load(migrated) as { hooks: Record<string, unknown> };
-      assert.equal(Object.hasOwn(parsed.hooks, "milestone-timing"), false);
+      // An inherited switch stays: removing it would copy the shared settings, and later edits to them would be ignored.
+      assert.equal(Object.hasOwn(parsed.hooks, "milestone-timing"), inherited);
       assert.equal(ensureConfigHooks(migrated), migrated);
       if (inherited) {
+        const edited = migrated.replace("enabled: true", "enabled: false");
+        const reread = load(edited) as { hooks: Record<string, unknown> };
         assert.ok(migrated.includes(defaults + eol));
         assert.deepEqual(parsed.hooks["gruff-code-quality"], { enabled: true });
+        assert.deepEqual(reread.hooks["gruff-code-quality"], {
+          enabled: false,
+        });
       }
     }
     const shared =

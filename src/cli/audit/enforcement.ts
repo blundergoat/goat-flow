@@ -292,7 +292,7 @@ function secretFileReadCapability(
       "secret-file-read",
       "limited",
       ["local-hook"],
-      "Script-only deny can block shell reads, but no file-read deny layer is available",
+      "A registered deny hook can check file-tool requests as well as shell reads, but no settings-level file-read deny backs it up",
       ["AgentProfile.denyMechanism"],
     );
   }

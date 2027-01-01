@@ -531,7 +531,7 @@ function pendingConfigMigration(
   const preservationClaim =
     migratesConfigVersion && edits.length === 1
       ? "All other lines stay byte-stable."
-      : "Other settings and saved choices keep their values. An inherited hooks mapping may be written out in place.";
+      : "Other settings and saved choices keep their values.";
   return `Install edits this user-owned file in place to ${edits.join(", ")}. ${preservationClaim}`;
 }
 

@@ -28,18 +28,15 @@ import {
 } from "../policy-words.mjs";
 
 /**
- * Require rm's basename and a recursive option, preserving the reference's short bundles.
+ * Require rm's basename and a recursive option. The shell removes quotes, so `rm '-rf' src` is recursive too.
  *
  * @param command - normalized shell command before recursive flag inspection
  * @returns true when rm has a recursive option in its arguments
  */
 export function rmHasRecursive(command: string): boolean {
   if (firstPolicyWordBase(command) !== "rm") return false;
-  return (
-    /(^|[ \t\r\n\v\f])--recursive([ \t\r\n\v\f]|$)/u.test(command) ||
-    /(^|[ \t\r\n\v\f])-[^- \t\r\n\v\f]*[rR][^ \t\r\n\v\f]*([ \t\r\n\v\f]|$)/u.test(
-      command,
-    )
+  return splitPolicyShellWords(command).some(
+    (word) => word === "--recursive" || /^-[^-]*[rR]/u.test(word),
   );
 }
 
@@ -77,17 +74,22 @@ function cleanupTargetIsScoped(target: string): boolean {
  * @returns true when every target can be admitted as scoped cleanup
  */
 export function rmIsSafelyScoped(command: string): boolean {
-  const targets = stripPolicyShellRedirections(
-    dropFirstPolicyShellWord(command),
-  )?.replace(/^[ \t\r\n\v\f]+|[ \t\r\n\v\f]+$/gu, "");
-  if (!targets) return false;
-  for (const word of targets.split(/[ \t\n]+/u)) {
-    let target = stripPolicyShellQuotesForPathScan(word);
-    if (target.startsWith("-")) continue;
-    target = target.replace(/^\.\//u, "").replace(/\/+$/u, "");
-    if (!cleanupTargetIsScoped(target)) return false;
-  }
-  return true;
+  const words = splitPolicyShellWords(
+    stripPolicyShellRedirections(dropFirstPolicyShellWord(command)) ?? "",
+  );
+  // Every word after `--` is a target, even one that starts with a dash.
+  const optionsEnd = words.indexOf("--");
+  const targets = words.filter(
+    (word, index) =>
+      index !== optionsEnd &&
+      (!word.startsWith("-") || (optionsEnd >= 0 && index > optionsEnd)),
+  );
+  return (
+    words.length > 0 &&
+    targets.every((target) =>
+      cleanupTargetIsScoped(target.replace(/^\.\//u, "").replace(/\/+$/u, "")),
+    )
+  );
 }
 
 const shellNames = new Set([
@@ -1057,7 +1059,7 @@ const leadingInfrastructureCommand =
 type SegmentRule = (context: PolicySegmentContext) => string | null;
 
 /** GNU `parallel` launching `rm`, which appends targets from its input just as `xargs` does. */
-const parallelRemoval = /(?:^|[ \t/])parallel(?=[ \t])[^]*[ \t/"']rm[ \t]/u;
+const parallelRemoval = /(?:^|[ \t/])parallel(?=[ \t])[^]*[ \t/]rm[ \t]/u;
 
 /** Recursive cleanup needs a resolved, scoped target before it can run. */
 function recursiveRemovalReason(context: PolicySegmentContext): string | null {
@@ -1066,7 +1068,9 @@ function recursiveRemovalReason(context: PolicySegmentContext): string | null {
     return "rm -r with path traversal (..). Resolve the full path first.";
   if (!rmIsSafelyScoped(context.normalized))
     return "rm -r without safe scoping. It can delete a folder and everything in it. Only for already-approved deletion of a tracked project folder, use git rm -r -- <folder>. Confirm 5+ files first. Ask the user to handle other targets. Protected files and human-only operations still require their usual safeguards.";
-  return parallelRemoval.test(context.trimmed)
+  return parallelRemoval.test(
+    stripPolicyShellQuotesForPathScan(context.trimmed),
+  )
     ? "parallel feeding rm -r hides recursive deletion targets. Review the input list and run manually."
     : null;
 }

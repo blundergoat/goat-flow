@@ -23,8 +23,8 @@ Putting these inside every `.claude/skills/<name>/references/` would mean 8-fold
 ## How goat-flow uses these files
 
 The skill-quality composition step:
-1. Always pulls in `skill-preamble.md` if `quality.composition.skillPreamblePath` resolves.
+1. Always pulls in `skill-preamble.md` if the file at `quality.composition.skill-preamble-path` exists.
 2. Pulls in `skill-conventions.md` only when the skill body mentions `skill-conventions`.
 3. Concatenates with the SKILL.md to form the *composed surface* that scorers see - so gate vocabulary inherited from the preamble counts.
 
-Override these paths in `.goat-flow/config.yaml` `quality.composition` if a consumer project ships its own preamble.
+If a consumer project ships its own copies, set `skill-preamble-path` and `skill-conventions-path` under `quality.composition` in `.goat-flow/config.yaml`.

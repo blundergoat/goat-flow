@@ -68,6 +68,7 @@ const POST_TURN_SCANNER_VARIANTS = [
 ] as const;
 
 const TEST_STRIPE_KEY = `sk_live_${"9aB8cD7eF6gH5iJ4kL3mN2oP"}`;
+const TEST_GOOGLE_KEY = `AIza${"Sy9-aB8cD7eF6gH5iJ4kL3mN2oP1qR0sT_u"}`;
 
 const CONFLICT_TEXT = "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> topic\n";
 
@@ -170,6 +171,18 @@ describe("registered Stop credential warning", () => {
       "a Stripe key after an underscore",
       `backups/old_${TEST_STRIPE_KEY}.mjs`,
       TEST_STRIPE_KEY,
+      "backups/[redacted path]",
+    ],
+    [
+      "a Google key before an underscore",
+      `backups/${TEST_GOOGLE_KEY}_backup.mjs`,
+      TEST_GOOGLE_KEY,
+      "backups/[redacted path]",
+    ],
+    [
+      "a Google key before a hyphen in a folder name",
+      `backups/${TEST_GOOGLE_KEY}-prod/till.mjs`,
+      TEST_GOOGLE_KEY,
       "backups/[redacted path]",
     ],
     [

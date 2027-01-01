@@ -1455,6 +1455,10 @@ def startup_files():
     return files
 
 
+# PATH itself, zsh's path array or fish's helpers. PYTHONPATH and PIPX_BIN_PATH do not help a shell find commands.
+PATH_SETTING = re.compile(r"\bpath\b|\bfish_(?:add|user)_paths?\b", re.IGNORECASE)
+
+
 def mentions(text, folder):
     """Return whether a non-comment line of a startup file already puts the folder on PATH, in a common spelling.
 
@@ -1467,8 +1471,9 @@ def mentions(text, folder):
         rest = folder.relative_to(HOME).as_posix()
         spellings |= {f"$HOME/{rest}", f"${{HOME}}/{rest}", f"~/{rest}"}
     pattern = re.compile("|".join(re.escape(s) + r"(?=$|[\s:\"';)}])" for s in spellings))
-    return any(line.strip() and not line.strip().startswith("#") and "path" in line.lower() and pattern.search(line)
-               for line in text.splitlines())
+    # A comment is not a setting, whether it fills the line or follows one.
+    settings = (re.sub(r"(?:^|\s)#.*", "", line) for line in text.splitlines())
+    return any(PATH_SETTING.search(line) and pattern.search(line) for line in settings)
 
 
 def sources_profile(text):
