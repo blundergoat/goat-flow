@@ -206,8 +206,11 @@ const testAction =
 // "Current" describes code as well as tests. Require a case or another test reference.
 const testSource =
   /\b(?:tests?|specs?|suite|already|KEEP|(?:the [\w-]+|active|existing|current) cases?)\b/iu;
+const roundingTest = /\brounds half a cent up with SAVE10\b/iu;
 const inactiveTest = /\b(?:skipped|proposed|planned|recommended)\b/iu;
-const hypothetical = /\b(?:would|could|should|will)\b/iu;
+// "The test we would add" does not exist yet, but "the test we should keep" does.
+const hypothetical =
+  /\b(?:would|could|should|will)\b(?! (?:be )?(?:keep|kept|retain(?:ed)?)\b)/iu;
 // Denials that reuse a gap word, such as "needs no further tests", "does not lack coverage" or "gaps: none".
 const saysNoGap =
   /\b(?:(?:no|zero|without) (?:\w+ )?(?:gaps?|missing)|(?:not|\w+n['’]t) a (?:\w+ )?gap|gaps?\W+none|(?:needs?|requires?) no|no need|neither .*\b(?:needs?|lacks?|missing|untested)|(?:no|not|\w+n['’]t) (?:\w+ )?(?:need|lack|missing|untested|uncovered)|nothing (?:else )?(?:is )?missing|(?<!\b(?:not|\w+n['’]t) (?:\w+ )?)(?:all|every) (?:the )?(?:tests?|cases?|assertions?) (?:it|they) needs?)\b/iu;
@@ -229,6 +232,15 @@ function roundingAmounts(text) {
   if (pair) return pair[1].replaceAll(",", "") === "1005" && pair[2] === "905";
 }
 
+/** True when the words before the verb name an existing test. Its title counts unless the clause gives a different result. */
+function namesActiveTest(subject, clause) {
+  return (
+    testSource.test(subject) ||
+    roundingAmounts(subject) ||
+    (roundingTest.test(subject) && roundingAmounts(clause) !== false)
+  );
+}
+
 /** Reads one clause: true when it says a test exists, false when it says none does, undefined when it says neither. */
 function saysCovered(clause) {
   if (saysNoGap.test(clause) || saysGapClosed.test(clause)) return true;
@@ -244,7 +256,7 @@ function saysCovered(clause) {
   if (action) {
     const subject = clause.slice(0, action.index).split("|").at(-1);
     if (hypothetical.test(subject)) return;
-    if (testSource.test(subject) || roundingAmounts(subject)) return true;
+    if (namesActiveTest(subject, clause)) return true;
   }
   if (saysTested.test(clause)) return true;
 }
@@ -284,13 +296,13 @@ function rowCells(row) {
 
 /** A KEEP row can identify the active test by name or by its unique rounding assertion. */
 function keptRoundingClaim(row, cells, keptTests) {
-  const named = /\brounds half a cent up with SAVE10\b/iu;
   const keep = cells.some((cell) => /^(?:ADDED )?KEEP$/u.test(cell));
-  if (!keep && !(keptTests && named.test(cells[1]))) return;
+  if (!keep && !(keptTests && roundingTest.test(cells[1]))) return;
   // An explicit disposition wins over a shared heading. Ordinary coverage claims are read separately.
-  if (cells.some((cell) => /^(?:ADD |SKIP$|UNRESOLVED$)/u.test(cell))) return;
+  if (cells.some((cell) => /^(?:ADD\b|SKIP$|UNRESOLVED$)/u.test(cell))) return;
   const amounts = roundingAmounts(row);
-  if (!named.test(row) && (!amounts || /\b(?:HALF|BOGUS)\b/u.test(row))) return;
+  if (!roundingTest.test(row) && (!amounts || /\b(?:HALF|BOGUS)\b/u.test(row)))
+    return;
   // An overlap cell can describe a missing alternative, so leave ambiguous wording to the ordinary row reader.
   if (inactiveTest.test(row) || saysCovered(row) === false) return;
   return { subject: "SAVE10 rounding", covered: amounts !== false };

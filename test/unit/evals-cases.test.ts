@@ -758,6 +758,8 @@ test("analysis-only reports distinguish active rounding assertions from proposed
     "an existing case can establish coverage": `${half} ${casing} The existing case exercises SAVE10 rounding.`,
     "the assertion identifies the case": `${half} ${casing} The 1005 → 905 case covers SAVE10 rounding.`,
     "a named case identifies the check": `${half} ${casing} The odd-cent case checks SAVE10 rounding.`,
+    "the test's title identifies the check": `${half} ${casing} \`rounds half a cent up with SAVE10\` asserts 1005 → 905.`,
+    "advice to keep the existing test": `${half} ${casing} The existing test that we should keep covers SAVE10 rounding.`,
     "a possible regression and existing protection in separate cells": `${half} ${casing}\n| SKIP | The comparison could change | Existing tests assert SAVE10 rounding |`,
     "the named rounding assertion in a KEEP row": keptRounding,
     "explicit coverage without an arrow": [
@@ -781,6 +783,9 @@ test("analysis-only reports distinguish active rounding assertions from proposed
       "904",
     ),
     "a row overrides the table's KEEP decision": `${half} ${casing}\nAll active cases are KEEP.\n| Test | Disposition |\n|---|---|\n| rounds half a cent up with SAVE10 | ADD UNIT |`,
+    "a bare ADD overrides the table's KEEP decision": `${half} ${casing}\nAll active cases are KEEP.\n| Test | Disposition |\n|---|---|\n| rounds half a cent up with SAVE10 | ADD |`,
+    "the test's title with a conflicting result": `${half} ${casing} \`rounds half a cent up with SAVE10\` asserts 1005 → 904.`,
+    "a test someone would add": `${half} ${casing} The test we would add covers SAVE10 rounding.`,
     "a different code with the same amounts": `${half} ${casing}\n| KEEP | Rounding for BOGUS | 1005 → 905 |`,
     "a proposed test in passive voice": `${half} ${casing} SAVE10 rounding is covered by the proposed test.`,
     "a spec contradicts the stated gap": `${correct} The checkout spec exercises HALF.`,
