@@ -1,6 +1,6 @@
 ---
 category: milestone-accounting
-last_reviewed: 2026-12-12
+last_reviewed: 2027-01-01
 ---
 
 **Scope:** Milestone state and gates - decision-spike exits, activation order, where human gates belong, exporter checks before handoff, and wiring a new milestone into its train. Effort estimates, phase totals and what a task section may contain are [milestone-estimates.md](milestone-estimates.md). Timing receipt evidence and lifecycle are in [milestone-timing.md](milestone-timing.md). Multi-agent council coordination is [coordination.md](coordination.md).
@@ -79,7 +79,7 @@ Check each ported function's callees before assigning it to an independent stage
 **Decision changed:** Before setting `human-verification-pending`, keep every implementation Task checked, separate agent handoff work from human execution, prefix each open human-owned Proof item with `[HUMAN]`, and assign it zero agent minutes; an unmet executor proof keeps the milestone at `testing-gate`.
 **Trigger phase:** SCOPE
 **Caught at:** VERIFY
-**Incident count:** 7 | **Latest occurrence:** 2026-10-19
+**Incident count:** 8 | **Latest occurrence:** 2027-01-01
 
 **Prevention:** Before a pending transition, require no open Tasks, keep agent handoff as checked Proof, put each zero-minute open `[HUMAN]` item under Proof, reconcile work units, and rerun strict validation. An unmet executor proof is not a human gate: stay at `testing-gate`, present the measured deviation, and reword that proof to the Exit's acceptance clause only after the human accepts; never relabel it `[HUMAN]`. Evidence anchors: `src/cli/plans-check.ts` (search: `collectHumanPendingErrors`), `src/cli/plans-effort.ts` (search: `countAgentWorkUnits`).
 
@@ -95,6 +95,7 @@ The recurring failure is reaching the pending transition with open work the vali
 - **Recurrence 2026-08-23 (details not recorded):** Commit `4c2d62f5` raised the count from 3 to 4 without recording what happened.
 - **Recurrence 2026-09-04:** The change left its zero-minute candidate decision under Tasks; moving the leading `[HUMAN]` item to Proof restored strict pending validation. `src/cli/plans-check.ts` (search: `human-verification-pending milestone has open implementation tasks`).
 - **Recurrence 2026-10-19:** Closing the CI test-runtime plan, the agent set the plan's last milestone to `human-verification-pending` while the executor proof of a 180-second hosted target was still unmet. Strict validation rejected it; returning to `testing-gate` held the milestone until the user accepted the measured deviation, after which that proof was reworded to the Exit's acceptance clause and ticked. `src/cli/plans-check.ts` (search: `executor proof item remains open at human-verification-pending`).
+- **Recurrence 2027-01-01:** I moved to `testing-gate` while the clarity check still appeared as an open implementation task. Strict validation failed until I completed and ticked it. When a check sits under Tasks, finish it before changing status. See `src/cli/plans-check.ts` (search: `testing-gate milestone has open implementation tasks`).
 
 ---
 

@@ -70,33 +70,47 @@ flowchart LR
 
 ## /goat - Dispatcher
 
-Route to the right skill in one step. Type `/goat` followed by what you need.
+Type `/goat` followed by what you need. If you name a skill, it gets your complete brief and handles intake immediately. A lone named request needs no Route Snapshot.
 
 ```mermaid
 flowchart TD
-    Input["User input"] --> Explicit{"Named goat-* skill?"}
-    Explicit -->|Yes| Execute["Load named skill's Step 0"]
-    Explicit -->|No| Understand["Classify intent\nSplit numbered intents"]
-    Understand --> Simple{"Simple factual question?"}
-    Simple -->|Yes| Answer["Answer directly"]
-    Simple -->|No| Outcome{"Select terminal outcome"}
-    Outcome -->|Inferred skill| Gather["Scan Ask First boundaries\nRouted skill owns learnings"]
-    Outcome -->|Direct execution| Retrieve["Scan boundaries\nRetrieve direct-path learnings"]
+    Input["User input"] --> Each["Take each request in order"]
+    Each --> Explicit{"Named goat-* skill?"}
+    Explicit -->|Yes| Alone{"Only request?"}
+    Alone -->|Yes| Execute["Load target skill's Step 0"]
+    Alone -->|No| Snapshot["Show intent and route"]
+    Explicit -->|No| Outcome{"What does the user need?"}
+    Outcome -->|Simple fact| Answer["Answer directly"]
+    Outcome -->|Inferred skill| Gather["Check Ask First boundaries"]
+    Outcome -->|Direct execution| Retrieve["Check boundaries and look up lessons"]
     Outcome -->|Quality flow| Quality["Use goat-flow quality"]
     Outcome -->|Bare path| Context["Keep read-only context"]
-    Gather --> Snapshot["Emit Route Snapshot"]
+    Gather --> Snapshot
     Retrieve --> Snapshot
     Snapshot --> Destination{"Selected path"}
     Destination -->|Skill| Execute
     Destination -->|Direct| Direct["Use execution loop directly"]
 ```
 
-Explicit skill invocations pass through immediately to the named skill's Step 0 without reclassification. Otherwise, the dispatcher classifies intent conversationally - not by keyword lookup. Multi-intent requests are split into numbered intents and routed separately in their stated or clarified order. Simple factual questions receive a direct answer without GATHER or a Route Snapshot; inferred skill and direct-execution routes emit a Route Snapshot. It asks 0-2 clarification questions max and routes with a stated assumption if still ambiguous.
+For separate requests, `/goat` numbers the routes in the order you give. If you ask it to “`/goat-review` my uncommitted diff, then draft a targeted test plan”, the named review can appear in plain language. The inferred test plan gets a Route Snapshot. Here’s how to read both routes.
 
-The dispatcher forwards the complete brief and any user-requested depth. Destination Step 0 selects unspecified depth and applies its own rules to explicit requests. Snapshot markers are not depth arguments: direct execution records `not applicable`, and quality flow has no Route Snapshot.
+```text
+1. Intent: Review my uncommitted diff
+   Route: /goat-review
+2. Intent: Draft a targeted test plan
+   Route: /goat-qa
+```
 
-| Intent | Terminal outcome |
+“`/goat-critique` this brief, then apply it” stays with `/goat-critique` because that skill handles its own recommendations. `/goat-qa` can plan tests, but writing them gets a separate route.
+
+For an inferred route, `/goat` uses the conversation to understand your goal. It can ask up to two questions about intent or order. If doubt remains, it states its assumption. It shows and forwards a depth only when you request one. The destination skill applies its own rules and chooses any unspecified depth.
+
+Before an inferred handoff or direct edit, `/goat` checks the files you name against Ask First boundaries. It flags required approvals. Only direct work includes a lesson lookup and its result. Each skill checks its own lessons. If a check fails, `/goat` tells you which one and still gives the route. Routing grants no approval.
+
+| Request | Where it goes |
 |--------|------------------|
+| A single named skill | Straight to that skill with the full brief |
+| Separate requests | One numbered route per request, in order |
 | Bug, failure, unexpected behaviour | `/goat-debug` (diagnose) |
 | Browser-visible issue | `/goat-debug` gathers browser evidence first (diagnose) |
 | Understand, explain, explore unfamiliar code | `/goat-debug` (investigate) |

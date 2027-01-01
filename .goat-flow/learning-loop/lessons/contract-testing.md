@@ -1,6 +1,6 @@
 ---
 category: contract-testing
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 ---
 
 **Scope:** Tests that pin a contract rather than behaviour - exact wording, path semantics, word budgets, and user-visible serialization. Changing text that a test already pins, and searching for the pin first, is [contract-pinned-wording.md](contract-pinned-wording.md). When the thing under test is a hook, dashboard surface, or fixture, use the bucket that owns it.
@@ -17,9 +17,9 @@ Related evidence moved intact to [instruction-word-budgets.md](instruction-word-
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Incident count:** 24
+**Incident count:** 26
 
-**Latest occurrence:** 2026-12-31
+**Latest occurrence:** 2027-01-01
 
 **Prevention:** Search indexes, contracts, and tracked semantic-anchor references before changing headings or compacting prose; run focused contracts and `stats --check`; repair anchors together. Before moving entries, search the source bucket path as well as each heading; citations can target text inside an entry. Never head-cap or single-line that sweep: the pinned citation listed thirteenth, or split across a line break, is the one that breaks.
 
@@ -55,7 +55,7 @@ The follow-up meaning review found further losses that the passing contracts had
 - Review lost mutation/default checks and the requirement for visible success: `workflow/skills/goat-review/SKILL.md` (search: `without visible success`).
 - Clarity broadened semantic authority drift to any drift: `workflow/skills/goat-clarity/SKILL.md` (search: `Semantic authority drift`).
 - Security shortened unavailable tools to tools: `workflow/skills/goat-security/SKILL.md` (search: `unavailable tools are not evidence`).
-- Proof wording lost its explicit freshness rule: `workflow/skills/reference/skill-preamble.md` (search: `never from recall or a prior turn`).
+- Proof wording lost its explicit freshness rule: `workflow/skills/reference/skill-preamble.md` (search: `after the last change it covers, never from recall`).
 
 Restoring these qualifiers and their installed mirrors passed 280 focused checks; this proves contract acceptance, not full runtime skill qualification.
 Compare the decisions a reader would make before and after compression, including qualifiers that no assertion pins.
@@ -76,6 +76,8 @@ Preserve applicability when consolidating procedures; test relocated fields thro
 - **Recurrence 2026-12-24:** Trimming `workflow/skills/goat-critique/SKILL.md` dropped a pinned sentence that a search for `A/B/C/D` had reported as unpinned, because the test's regex writes it as `A\/B\/C\/D`. Search for a slash-free part of the phrase before cutting. The same change's first failing run also counted a test that had stopped on a missing import: read each failure message before accepting it as the expected failure. `test/contract/skill-hardening-skills-2.test.ts` (search: `keeps goat-critique host-owned so human gates cannot auto-convert`).
 - **Recurrence 2026-12-31:** Trimming `workflow/skills/goat-review/SKILL.md` broke seven pinned rules. The five planned contract files caught six. The seventh sat in a shared file outside that list, and a search for its heading missed it because the test's regex escapes the slash. Run every file in `test/contract` after each trim, not a chosen list. `test/contract/skill-hardening-shared-2.test.ts` (search: `keeps direction audits advisory, grounded, and separate from defect verdicts`).
 - **Recurrence 2026-12-12:** The focused playbook tests missed two edits that broke four lesson citations. `stats --check` caught both a rewording in `.goat-flow/skill-docs/playbooks/naming-and-placement.md` (search: `Reconcile work using one unit per equation`) and a capitalisation change in `.goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md` (search: `report only current-run counts`). Check quoted phrases with their original case before editing.
+- **Recurrence 2027-01-01:** All browser discovery tests passed after the shared rule changed, but `stats --check` caught a broken citation in `.goat-flow/learning-loop/lessons/skill-trial-evidence.md` (search: `A goat-qa change planned a browser-check rule`). Searching only the end of the sentence missed the quoted trigger at the start. Restoring that trigger kept the guide reachable and the citation valid. The first full run also caught two missing interface checks in `test/unit/dashboard-custom-prompts.test.ts` (search: `preset through the detected CLI interface`). Check dashboard prompts against both their unit tests and the shared instruction contracts.
+- **Recurrence 2027-01-01:** A dispatcher edit kept the approval requirement but rephrased it. The search covered the reply fields and missed the separate planning handoff check in `test/contract/skill-hardening-shared-1.test.ts` (search: `carries explicit build intent through planning into ordinary ACT`). The focused suite caught the mismatch before the trials. Search for the handoff flag as well as the reply fields.
 
 **Root cause:** Edited prose carried both durable anchors and conditions that token checks did not fully protect.
 

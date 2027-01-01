@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   assertForEachTarget,
+  assertMatchesAll,
   canonicalSkillPaths,
   canonicalSkillReferencePaths,
   readMarkdownSection,
@@ -312,12 +313,11 @@ describe("skill hardening contracts: shared surfaces (1/3)", () => {
     });
   });
 
-  it("requires minimum evidence and rejects false proof for every claim type", () => {
-    // Users may request counts, accept check results, or compare timings; every installed preamble must demand evidence that fits each claim.
-    for (const preamblePath of [
-      "workflow/skills/reference/skill-preamble.md",
-      ".goat-flow/skill-docs/skill-preamble.md",
-    ]) {
+  for (const preamblePath of [
+    "workflow/skills/reference/skill-preamble.md",
+    ".goat-flow/skill-docs/skill-preamble.md",
+  ]) {
+    it(`requires minimum evidence and rejects false proof for every claim type in ${preamblePath}`, () => {
       const evidenceStandard = readMarkdownSection(
         preamblePath,
         "Evidence Standard",
@@ -371,11 +371,16 @@ describe("skill hardening contracts: shared surfaces (1/3)", () => {
       );
       assert.match(
         proofGate,
+        /^2\. \*\*Run\*\* it this session, after the last change it covers, never from recall\.$/mu,
+        preamblePath,
+      );
+      assert.match(
+        proofGate,
         /all output, the process exit code, and every parsed result row/iu,
         preamblePath,
       );
-    }
-  });
+    });
+  }
 
   it("records the current ceremony contract in ADR-006", () => {
     const decision = readProjectFile(
@@ -426,24 +431,15 @@ describe("skill hardening contracts: shared surfaces (1/3)", () => {
     }
   });
 
-  it("assigns learning-loop retrieval to exactly one route owner", () => {
+  it("leaves lesson lookup to the routed skill or checks before direct work", () => {
     assertForEachTarget(canonicalSkillPaths("goat"), (skillPath) => {
-      const routingFlow = readMarkdownSection(skillPath, "How It Works");
+      const flow = readMarkdownSection(skillPath, "How It Works");
       assert.match(
-        routingFlow,
-        /Routed skills own learning-loop retrieval; do not pre-read their learning-loop indexes in the dispatcher/u,
+        flow,
+        /GATHER[\s\S]*Routed skills own lesson lookups[\s\S]*Only for direct work[^\n]+INDEX-first lookup before routing and report its result[\s\S]*\*\*ROUTE\*\*/u,
         skillPath,
       );
-      assert.match(
-        routingFlow,
-        /Direct execution only: run the shared preamble's INDEX-first retrieval before emitting the Route Snapshot/u,
-        skillPath,
-      );
-      assert.doesNotMatch(
-        routingFlow,
-        /Footgun matches: grep/u,
-        `${skillPath}: dispatcher must not duplicate the routed skill's Step 0 retrieval`,
-      );
+      assert.doesNotMatch(flow, /Footgun matches: grep/u, skillPath);
     });
   });
 
@@ -472,38 +468,24 @@ describe("skill hardening contracts: shared surfaces (1/3)", () => {
     });
   });
 
-  it("records routing depth and direct-execution learnings in the Route Snapshot", () => {
+  it("shows two routine fields and reports failed checks without granting approval", () => {
     assertForEachTarget(canonicalSkillPaths("goat"), (skillPath) => {
-      const routingFlow = readMarkdownSection(skillPath, "How It Works");
-      assert.match(
-        routingFlow,
-        /Depth: <user request \| destination Step 0 \| not applicable>/u,
+      const flow = readMarkdownSection(skillPath, "How It Works");
+      assertMatchesAll(
+        flow,
+        [
+          /check files named in the request against Ask First boundaries/u,
+          /If either check fails, say which failed and route anyway\. Never imply approval/u,
+          /`{3}\nIntent: [^\n]+\nRoute: [^\n]+\n`{3}/u,
+          /Show and forward depth only when requested[^\n]+let the skill choose silently/u,
+          /Mention approval only when required/u,
+          /Omit rationale, placeholders and phase codes/u,
+        ],
         skillPath,
       );
-      assert.match(
-        routingFlow,
-        /Only user-requested depth is forwarded/u,
-        skillPath,
-      );
-      assert.match(
-        routingFlow,
-        /otherwise destination Step 0 selects/u,
-        skillPath,
-      );
-      assert.match(routingFlow, /Markers are not depth arguments/u, skillPath);
-      assert.match(
-        routingFlow,
-        /Direct: not applicable; quality: no Route Snapshot/u,
-        skillPath,
-      );
-      assert.match(
-        routingFlow,
-        /Relevant prior learnings: <direct route: matches \| none \| retrieval miss; routed skill: omit>/u,
-        skillPath,
-      );
-      assert.match(
-        routingFlow,
-        /Only direct-execution snapshots include the retrieval result/u,
+      assert.doesNotMatch(
+        flow,
+        /target-files=unknown|gather-degraded|destination Step 0|not applicable|Rationale:|^Depth:/mu,
         skillPath,
       );
     });

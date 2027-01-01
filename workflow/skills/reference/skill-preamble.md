@@ -36,7 +36,7 @@ Order by severity, not discovery.
 ## Engineering Standards
 
 - NEVER suppress linter warnings or bypass types without a same-line `-- rationale` naming the load-bearing reason
-- Before changing, reviewing or testing a file, or using a tool, open any matching playbook listed in `.goat-flow/skill-docs/playbooks/README.md`, even if unrequested. URLs, localhost and other browser-visible work use `browser-use.md`
+- Before edits, reviews, tests or tool use, open matching playbooks in `.goat-flow/skill-docs/playbooks/README.md` even if unrequested. URLs, localhost and other browser-visible work use `.goat-flow/skill-docs/playbooks/browser-use.md` → Availability Check.
 - Read surrounding files; keep edits surgical, idiomatic, and convention-aligned
 - Before editing a budgeted file (`line_target`, `line-limits`), state its count/threshold; if over, name the gap before adding content
 - Human-read reports, `ISSUE.md`, milestone and testing-plan narrative, decisions, learning entries, releases, and changelog text follow `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md`; fixed schema fields, exact paths, commands, approved requirements and acceptance/proof/verification/exit criteria, task/proof checklists, tables, catalogues, and deliberate control repetition stay exempt
@@ -75,7 +75,7 @@ Mid-implementation proof MUST name a command or smoke check.
 Before completion/fix/"passing" claims:
 
 1. **Identify** the exact command, reproduction, diff, or artifact.
-2. **Run** it fresh this session, never from recall or a prior turn.
+2. **Run** it this session, after the last change it covers, never from recall.
 3. **Read** all output, the process exit code, and every parsed result row.
 4. **Verify** it proves this claim, not an adjacent one.
 5. **Cite** `file + semantic anchor`, a durable-artifact anchor, or the literal command pass/fail line.

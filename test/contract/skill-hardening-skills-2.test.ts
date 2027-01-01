@@ -1013,25 +1013,44 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
     });
   });
 
-  it("lets simple factual questions bypass dispatcher ceremony", () => {
+  it("limits fact gathering and keeps the routing handoff ahead of implementation", () => {
     assertForEachTarget(canonicalSkillPaths("goat"), (skillPath) => {
-      const skillGuidance = readProjectFile(skillPath);
-      assert.match(skillGuidance, /Simple-fact fast path/, skillPath);
-      assert.match(
-        skillGuidance,
-        /answer directly after UNDERSTAND; skip GATHER and the Route Snapshot/,
+      const constraints = readMarkdownSection(skillPath, "Constraints");
+      assertMatchesAll(
+        readMarkdownSection(skillPath, "How It Works"),
+        [
+          /EXPLICIT PASS-THROUGH[^\n]+Skip UNDERSTAND and GATHER/u,
+          /\*\*UNDERSTAND\*\*[\s\S]*For one factual question, read only the minimum source or reference needed\. Answer directly\. Skip GATHER and the Route Snapshot[\s\S]*\*\*GATHER\*\*/u,
+          /Bare paths and the quality flow[^\n]+without a snapshot/u,
+          /lone named skill, skip the snapshot/u,
+          /Keep permitted follow-ups together[^.]*applying a critique/u,
+          /Route others separately\. QA never writes tests/u,
+          /Number separate requests in order, including named skills/u,
+        ],
         skillPath,
       );
-      assert.match(
-        skillGuidance,
-        /Route Snapshot for every inferred skill or direct-execution dispatch/,
+      assert.deepEqual(
+        constraints.match(/^- MUST .+$/gmu),
+        [
+          "- MUST NOT investigate implementation or make changes before routing",
+          "- MUST split multi-intent requests into numbered intents and route each",
+        ],
+        skillPath,
+      );
+      assertMatchesAll(
+        constraints,
+        [
+          /Respect explicit skill invocations without reclassification/u,
+          /Understand intent conversationally[^\n]+at most two questions/u,
+          /Emit a Route Snapshot before handing off to an inferred skill or starting direct work/u,
+          /Pass the complete brief and preserve context/u,
+        ],
         skillPath,
       );
     });
   });
 
   it("documents every dispatcher terminal outcome without collapsing endpoints", () => {
-    const skillsDocumentation = readProjectFile("docs/skills.md");
     const dispatcherDocumentation = readMarkdownSection(
       "docs/skills.md",
       "/goat - Dispatcher",
@@ -1040,71 +1059,31 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
     assertMatchesAll(
       dispatcherDocumentation,
       [
-        /Explicit -->\|Yes\| Execute\["Load (?:named|target) skill's Step 0"\]/u,
-        /Explicit skill invocations pass through immediately to the named skill's Step 0 without reclassification/u,
-        /Multi-intent requests are split into numbered intents and routed separately/u,
-        /Destination Step 0 selects unspecified depth/u,
-        /applies its own rules to explicit requests/u,
-        /Snapshot markers are not depth arguments/u,
-        /direct execution records `not applicable`/u,
-        /quality flow has no Route Snapshot/u,
+        /Explicit -->\|Yes\| Alone[\s\S]*Alone -->\|Yes\| Execute\["Load target skill's Step 0"\]/u,
+        /Alone -->\|No\| Snapshot/u,
+        /1\. Intent: [^\n]+\n +Route: \/goat-review\n2\. Intent: [^\n]+\n +Route: \/goat-qa/u,
+        /then apply it[^\n]+stays with `\/goat-critique`/u,
+        /\/goat-qa` can plan tests[^\n]+writing them gets a separate route/u,
+        /shows and forwards a depth only when you request one/u,
+        /destination skill applies its own rules and chooses any unspecified depth/u,
+        /Only direct work includes a lesson lookup and its result/u,
+        /Routing grants no approval/u,
+        /Snapshot --> Destination/u,
+        /Destination -->\|Skill\| Execute/u,
+        /Destination -->\|Direct\| Direct\["Use execution loop directly"\]/u,
+        /Outcome -->\|Quality flow\| Quality\["Use goat-flow quality"\]/u,
+        /Outcome -->\|Bare path\| Context\["Keep read-only context"\]/u,
+        /GOAT Flow setup\/process\/harness\/skills quality assessment[^\n]+`goat-flow quality` CLI\/dashboard prompt flow; no goat skill wrapper/u,
+        /Comment, documentation, naming, or private-placement remediation[^\n]+`\/goat-clarity`/u,
+        /Bare task path \(no action verb\)[^\n]+Read-only context; do not update `\.active`, milestone status, or code/u,
+        /Hotfix or simple implementation \(1-2 files, obvious change\)[^\n]+Direct execution loop with a Route Snapshot; no skill/u,
+        /Simple question[^\n]+Direct answer; no GATHER or Route Snapshot/u,
       ],
-      "docs/skills.md dispatcher invocation, intent order, and depth ownership",
-    );
-
-    assert.match(
-      dispatcherDocumentation,
-      /Snapshot --> Destination/u,
-      "every inferred route must emit its Route Snapshot before dispatch",
-    );
-    assert.match(
-      dispatcherDocumentation,
-      /Destination -->\|Skill\| Execute/u,
-      "inferred skill routes must load the target skill",
-    );
-    assert.match(
-      dispatcherDocumentation,
-      /Destination -->\|Direct\| Direct\["Use execution loop directly"\]/u,
-      "direct execution must not load a skill Step 0",
-    );
-    assert.match(
-      dispatcherDocumentation,
-      /Outcome -->\|Quality flow\| Quality\["Use goat-flow quality"\]/u,
-      "framework quality assessment must use its dedicated flow",
-    );
-    assert.match(
-      dispatcherDocumentation,
-      /Outcome -->\|Bare path\| Context\["Keep read-only context"\]/u,
-      "a bare path must remain a non-writing context outcome",
-    );
-    assert.match(
-      dispatcherDocumentation,
-      /GOAT Flow setup\/process\/harness\/skills quality assessment[^\n]+`goat-flow quality` CLI\/dashboard prompt flow; no goat skill wrapper/u,
-      "the quality-flow table row must not imply a skill wrapper",
-    );
-    assert.match(
-      dispatcherDocumentation,
-      /Comment, documentation, naming, or private-placement remediation[^\n]+`\/goat-clarity`/u,
-      "clarity remediation must have a public route",
-    );
-    assert.match(
-      dispatcherDocumentation,
-      /Bare task path \(no action verb\)[^\n]+Read-only context; do not update `\.active`, milestone status, or code/u,
-      "bare task paths must remain read-only",
-    );
-    assert.match(
-      dispatcherDocumentation,
-      /Hotfix or simple implementation \(1-2 files, obvious change\)[^\n]+Direct execution loop with a Route Snapshot; no skill/u,
-      "a hotfix or simple implementation must terminate in direct execution",
-    );
-    assert.match(
-      dispatcherDocumentation,
-      /Simple question[^\n]+Direct answer; no GATHER or Route Snapshot/u,
-      "simple questions must terminate in a direct answer",
+      "docs/skills.md dispatcher routes, handoff order and depth",
     );
 
     assert.doesNotMatch(
-      skillsDocumentation,
+      readProjectFile("docs/skills.md"),
       /Snapshot --> Execute(?:\s|$)/u,
       "a shared endpoint collapses direct execution into skill loading",
     );

@@ -31,6 +31,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
 - `/goat-clarity` leaves test-value audits to `/goat-qa` and hides full snapshots in chat until asked. [Guide](docs/skills.md#goat-clarity)
 - `/goat-clarity` edits when you ask it to check and shorten. It saves drafts you cannot recover from Git before editing, including in folders without Git. It skips files it cannot protect or where it finds credentials, other than obvious samples.
+- [`/goat`](docs/skills.md#goat---dispatcher) omits defaults, numbers separate requests and keeps only permitted follow-ups with the named skill.
+- Agents can reuse a check from earlier in the same session if everything it covered is still unchanged. Required final checks still run.
 - `/goat-clarity` rewords text you name in a data file or table and leaves the rest of the file unchanged. [Guide](docs/skills.md#goat-clarity)
 - `/goat-clarity` runs Gruff before and after editing in projects set up for it, and says which findings it fixed, moved or left.
 - In edit mode, `/goat-clarity` adds missing comments that Gruff flags on selected code, including private helpers and renamed functions.
@@ -117,6 +119,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- Setup instructions and dashboard prompts use the [browser guide](workflow/skills/playbooks/browser-use.md#availability-check) to find tools outside `PATH`. In existing projects, run `goat-flow upgrade .` with this release to update the guide. Then replace the `command -v` browser check in your agent instructions with a link to the Availability Check in `.goat-flow/skill-docs/playbooks/browser-use.md`.
 - `/goat-security` starts a Quick review for uncommitted changes or a named folder. It distinguishes an empty checkout from an incomplete inventory and requires independent evidence before applying a policy from local edits. [Guide](docs/skills.md#goat-security)
 - `/goat-security` rates severity separately from confidence and describes unproven Critical or High impact as a possibility.
 - If a security test passes before the fix, the [regression guide](workflow/skills/playbooks/security-regression-testing.md) now asks you to check the code path, test data and assertions.
