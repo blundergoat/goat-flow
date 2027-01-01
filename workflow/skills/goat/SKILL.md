@@ -23,7 +23,7 @@ Read `.goat-flow/skill-docs/skill-preamble.md` for shared conventions.
 
 0. **EXPLICIT PASS-THROUGH** - give the named skill its brief. Skip UNDERSTAND and GATHER. Keep permitted follow-ups together, including applying a critique. Route others separately. QA never writes tests.
 1. **UNDERSTAND** - classify each request. Clarify order if needed.
-   - For one factual question, read only the minimum source or reference needed. Answer directly. Skip GATHER and the Route Snapshot.
+   - For one fact requiring no investigation, read only the necessary source or reference. Answer directly. Skip GATHER and the Route Snapshot.
    - Bare paths and the quality flow go straight to the map without a snapshot.
 2. **GATHER** - check files named in the request against Ask First boundaries.
    - Routed skills own lesson lookups. Only for direct work, run the preamble’s INDEX-first lookup before routing and report its result.

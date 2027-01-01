@@ -628,7 +628,7 @@
     "id": "browser-debug",
     "name": "Debug UI in Browser",
     "desc": "Diagnose a browser-visible bug using browser-use for live evidence",
-    "prompt": "/goat-debug diagnose a UI bug using browser evidence. Start with `.goat-flow/skill-docs/playbooks/browser-use.md` → Availability Check. If the guide finds the CLI, use its absolute path for `browser-use --help` and follow the branch matching the output. Otherwise, follow the guide's fallback steps. Ask me for the URL and what's broken. Apply the playbook's browser-state approval boundary, capture fresh state and a screenshot with its version-matched Observation Workflow, then read the relevant source files and write hypotheses. Use browser evidence to confirm or eliminate each hypothesis - don't guess from code alone. Stop at D2 with the diagnosis and browser evidence before proposing a fix.",
+    "prompt": "/goat-debug diagnose a UI bug using browser evidence. Start with `.goat-flow/skill-docs/playbooks/browser-use.md` → Availability Check. If the guide is missing, ask for a screenshot or console output instead of opening a browser. If the guide finds the CLI, use its absolute path for `browser-use --help` and follow the branch matching the output. Otherwise, follow the guide's fallback steps. Ask me for the URL and what's broken. Apply the playbook's browser-state approval boundary, capture fresh state and a screenshot with its version-matched Observation Workflow, then read the relevant source files and write hypotheses. Use browser evidence to confirm or eliminate each hypothesis - don't guess from code alone. Stop at D2 with the diagnosis and browser evidence before proposing a fix.",
     "cat": "debug",
     "route": "goat-debug",
     "source": "goat-flow-catalog",

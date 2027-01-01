@@ -123,7 +123,7 @@ Before an inferred handoff or direct edit, `/goat` checks the files you name aga
 | Bare task path (no action verb) | Read-only context; do not update `.active`, milestone status, or code |
 | Plan/design or non-trivial build/change | `/goat-plan`; build/change carries `return-to-implement`, while plan/design stops after planning |
 | Hotfix or simple implementation (1-2 files, obvious change) | Direct execution loop with a Route Snapshot; no skill |
-| Simple question | Direct answer; no GATHER or Route Snapshot |
+| Simple question requiring no investigation | Answer directly without GATHER or a Route Snapshot |
 
 If the fix came from an approved `/goat-debug` D3 plan, verification resumes at D4, even in a later session. Other applied fixes use QA’s Fix Replay.
 

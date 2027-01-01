@@ -1020,7 +1020,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         readMarkdownSection(skillPath, "How It Works"),
         [
           /EXPLICIT PASS-THROUGH[^\n]+Skip UNDERSTAND and GATHER/u,
-          /\*\*UNDERSTAND\*\*[\s\S]*For one factual question, read only the minimum source or reference needed\. Answer directly\. Skip GATHER and the Route Snapshot[\s\S]*\*\*GATHER\*\*/u,
+          /\*\*UNDERSTAND\*\*[\s\S]*For one fact requiring no investigation, read only the necessary source or reference\. Answer directly\. Skip GATHER and the Route Snapshot[\s\S]*\*\*GATHER\*\*/u,
           /Bare paths and the quality flow[^\n]+without a snapshot/u,
           /lone named skill, skip the snapshot/u,
           /Keep permitted follow-ups together[^.]*applying a critique/u,
@@ -1077,7 +1077,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         /Comment, documentation, naming, or private-placement remediation[^\n]+`\/goat-clarity`/u,
         /Bare task path \(no action verb\)[^\n]+Read-only context; do not update `\.active`, milestone status, or code/u,
         /Hotfix or simple implementation \(1-2 files, obvious change\)[^\n]+Direct execution loop with a Route Snapshot; no skill/u,
-        /Simple question[^\n]+Direct answer; no GATHER or Route Snapshot/u,
+        /Simple question requiring no investigation[^\n]+Answer directly without GATHER or a Route Snapshot/u,
       ],
       "docs/skills.md dispatcher routes, handoff order and depth",
     );

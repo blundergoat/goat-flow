@@ -1045,9 +1045,11 @@ describe("setup-facing learning-loop retrieval", () => {
         /If the guide finds the CLI,[^.]*absolute path[^.]*`browser-use --help`/u,
         id,
       );
-      if (id === "browser-verify") {
-        assert.match(preset.prompt, /If the guide is missing,[^.]*screenshot/u);
-      }
+      assert.match(
+        preset.prompt,
+        /If the guide is missing,[^.]*screenshot or console output instead of opening a browser/u,
+        id,
+      );
     });
   }
 
