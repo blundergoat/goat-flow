@@ -85,13 +85,15 @@ Budget determines must-deliver scope, ranked stretch work, and cut order. Risk s
 
 Archetypes are optional lenses: **Prove It Works**, **Make It Real**, **Make It Solid**, **Make It Shine**. Merge shared outcomes/proof; omit valueless lenses.
 
-**Spike-first rule:** Library/API, performance or integration uncertainty belongs in Milestone 1 as a spike, not Milestone 3 as a risk.
+**Spike-first rule:** Investigate library/API, performance or integration uncertainty in a Milestone 1 spike.
 
 Never drop a spike, intake, or Stop / rescope conditions for milestone count, deadline, or reduced ceremony.
 
-### For each milestone, produce:
+### For each milestone
 
 Choose a Small, Standard, or high-risk rendering from `references/milestone-examples.md`. Include outcome, Status, agent-time estimate, scope, executable Tasks, binary Exit, claim-based Proof, and Stop/rescope. Standard+ adds `## What problem are we solving` and `## Who benefits and how` between Objective and Context, one plain line each. Multiple milestones require title IDs and dependencies. Actual, context, assumptions, Mid-implementation proof, boundaries, rollback, deferred work, and maintenance are conditional.
+
+When drafting or revising milestone work, link relevant standards and playbooks per `references/milestone-examples.md` → Project guidance.
 
 ### Risk-weighted task ordering
 
@@ -103,9 +105,9 @@ State claim, evidence and proof-class tag. Omit inapplicable classes; manual pro
 
 ### Quality rules
 
-**Tasks:** One action, target and done condition; supporting rationale/paths/proof only when needed. Pin paths for downstream dependencies.
+**Tasks:** Start with one operation, target and done condition. Pin downstream dependency paths. Add other paths, rationale or proof as needed.
 
-Start task text with the operation. Validation, saving and history loading are separate observable changes: give each its own counted task. Separate test authoring from test execution. Read `references/milestone-examples.md` → Short task example before rendering checkboxes.
+Count validation, saving and history loading separately. Separate test authoring from execution. Read `references/milestone-examples.md` → Short task example before rendering checkboxes.
 
 Verify paths/symbols/behavior against the target revision. Label proposed paths new and unresolved anchors `(confirm: what)`; investigate before dependent implementation.
 
@@ -155,7 +157,7 @@ Edit the named file in place; a path alone does not qualify. Preserve unaffected
 
 Present Phase 1 inline and stop; no files or `.goat-flow/plans/` changes. Skip Phase 3.
 
-**Transition out:** When the user explicitly requests files for an inline plan, reuse Phase 1: Hotfix/Small Feature selects Mode 3; Standard+ selects Mode 4. Across turns, re-read instructions, `.active`, and named sources; do not repeat breakdown. Clarify an ambiguous "let's go ahead".
+**Transition out:** When explicitly asked to save, reuse Phase 1. Rewrite inline links relative to each milestone file. Hotfix/Small Feature selects Mode 3. Standard+ selects Mode 4. Across turns, re-read instructions, `.active`, and named sources. Do not repeat breakdown. Clarify an ambiguous "let's go ahead".
 
 ### Mode 3: Small File-Write (Hotfix / Small Feature)
 

@@ -3,7 +3,15 @@ goat-flow-reference-version: "1.22.0"
 ---
 # Milestone Formats
 
-Small preserves execution, proof and recovery; Standard adds cold-start context; high-risk adds protections for named failures.
+Small keeps execution, proof and recovery. Standard adds context. High-risk addresses named failures.
+
+## Project guidance
+
+Follow project instructions and handbook indexes by task or symptom. Check `docs/coding-standards/`, `docs/playbooks/`, `.goat-flow/skill-docs/playbooks/`, project-owned `playbooks/` directories at any depth and other named locations. Include unindexed playbooks.
+
+Match guidance to each milestone's tasks and affected files. Open candidates and verify each path and heading or unique search anchor. Skip missing, duplicate or irrelevant references.
+
+In Context, link directly to verified sections affecting implementation or proof. Add one `Read first` bullet per match explaining why it matters. Keep verified heading fragments. Omit empty sections. Use paths relative to the milestone file (project root for inline plans).
 
 ## Compact Small rendering
 
@@ -35,7 +43,7 @@ Omit both plain-language summaries or add both. With neither, `plans check` prin
 - Stop/rescope if <failed premise or boundary>.
 ```
 
-For two milestones, put `none` on the first and its ID on the second. Add only material assumptions, drift context, manual proof or rollback.
+For two milestones, set dependencies to `none` then the first ID. Add `Read first` under Context only for matches. Include assumptions, drift context, manual proof or rollback only when material.
 
 ## Handoff-grade milestone template
 
@@ -64,7 +72,7 @@ Mode 4 uses Standard: at most ten H2 headings, excluding the generated Timing Re
 <One sentence, 70-120 characters: what you can now do.>
 
 ## Context
-- Read first: `<file>` (search: `<semantic anchor>`) - <non-obvious convention or reference>.
+- Read first: [<non-obvious convention or reference>](<file>) (search: `<semantic anchor>`).
 - Investigation: link relevant topic notes and semantic anchors; keep tasks/proof here. Read other notes only when needed.
 - Drift: `git diff --stat <sha> -- <paths>` and `git status --short -- <paths>`.
 
@@ -94,15 +102,15 @@ Mode 4 uses Standard: at most ten H2 headings, excluding the generated Timing Re
 - Stop if <a premise fails, scope changes, or evidence conflicts>.
 ```
 
-Commands owns each invocation: a literal command appears once per milestone; other sections reference its purpose. The Objective is one plain sentence; ids/paths belong in Context/Scope. Done conditions state claims; cases belong in tests/Commands.
+In Commands, a literal command appears once per milestone. Elsewhere cite its purpose. The Objective is one plain sentence. Put IDs/paths in Context/Scope, claims in done conditions and cases in tests/Commands.
 
 ### Concise narrative and specific tasks
 
-Apply `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` to non-checkbox explanation. Keep the facts needed to act; remove repeated background and place supporting evidence in its named owner. Short paragraphs and flat lists help readers find scope, uncertainty and the next decision.
+Apply `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` to non-checkbox explanations. Keep actionable facts in short paragraphs or flat lists. Leave evidence with its owner.
 
-Each task must name the operation, its technical target and an observable done condition. Use a verified file, function, command, field or behavior when it identifies the work. Verbs such as "fix", "update" or "verify" need that target and result. Split distinct deliverables into separate checkboxes; keep rationale and detailed cases beneath the task or in Commands. Preserve exact requirements and proof criteria when shortening prose.
+Give each deliverable one checkbox with an operation, verified target (file, function, command, field or behavior) and observable result. Keep rationale and cases beneath tasks or in Commands. Preserve exact requirements and proof criteria.
 
-Write from the incident in Context, not by shortening the Objective - that sentence is for the implementer. One sentence each. `goat-flow plans check --strict` enforces current-heading length and internal identifiers. Name commands with their tool; visible user surfaces are not internal. The problem sentence names who hits it. The benefit sentence names what they can now do, never what ships. Neither restates the other. A spike that ships nothing says so.
+Write each sentence from the incident in Context, not by shortening the Objective. `goat-flow plans check --strict` enforces current-heading length and internal identifiers. Name commands with their tool; visible user surfaces are not internal. The problem sentence names who hits it. The benefit sentence names what they can now do, never what ships. Neither restates the other. A spike that ships nothing says so.
 
 - BAD: "Runtime proof executing target-controlled launchers needs a trusted-target choice."
 - GOOD: "Reviewing a stranger's repository cannot run its code on your machine without your approval."
@@ -111,7 +119,7 @@ Write from the incident in Context, not by shortening the Objective - that sente
 
 ## Short task example
 
-Illustrative placeholders for shape only; paths and estimates are not repository evidence. Keep estimates before indented details so the parser counts the task. Each path supports its parent; it adds no work unit.
+Illustrative placeholders only, never evidence. Put estimates before indented details for counting. Supporting paths add no work units.
 
 ```markdown
 - [ ] [CORE] Validate assessment metadata when parsing reports. (est: 1 min product)
@@ -124,7 +132,7 @@ Illustrative placeholders for shape only; paths and estimates are not repository
   - `<test-file>`.
 ```
 
-Name observable checks in Proof and exact invocations once in Commands. Shared checks may cover several tasks; count each required execution without repeating it mechanically. For a bug, reproduce the failing observable before changing it. For new work, check prerequisites first.
+Name checks in Proof. Count each required execution once across tasks. Reproduce bugs before changes. Check prerequisites before new work.
 
 ## Status reason
 

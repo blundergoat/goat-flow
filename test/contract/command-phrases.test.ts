@@ -1005,12 +1005,55 @@ describe("setup-facing learning-loop retrieval", () => {
     });
   }
 
-  // Check browser discovery and ignored-state retrieval in each agent’s instructions so these rules do not depend on the provider.
-  for (const relativePath of allInstructionPaths) {
-    it(`routes browser syntax through the detected playbook branch in ${relativePath}`, () => {
-      assertBrowserPlaybookRouting(PROJECT_ROOT, relativePath);
+  for (const path of [
+    ...allInstructionPaths,
+    "workflow/setup/reference/execution-loop.md",
+  ]) {
+    it(`routes browser discovery and wrapper checks through the guide in ${path}`, () => {
+      const content = readProjectFile(path);
+      assertBrowserPlaybookRouting(content, path);
+      assert.doesNotMatch(
+        content,
+        /\bbrowser-use\s+--(?:help|version)\b/u,
+        path,
+      );
+      assert.match(content, /Use the paths it finds/u, path);
+      assert.match(content, /wrapper.*Python import check/u, path);
+      assert.match(content, /Ask before installing/u, path);
     });
+  }
 
+  for (const path of [
+    "workflow/skills/reference/skill-preamble.md",
+    ".goat-flow/skill-docs/skill-preamble.md",
+  ]) {
+    it(`routes browser discovery through the guide in ${path}`, () => {
+      assertBrowserPlaybookRouting(readProjectFile(path), path);
+    });
+  }
+
+  for (const id of ["browser-verify", "browser-debug"]) {
+    it(`routes browser discovery through the guide in ${id}`, () => {
+      const presets = JSON.parse(
+        readProjectFile("src/dashboard/preset-prompts.json"),
+      ) as Array<{ id: string; prompt: string }>;
+      const preset = presets.find((item) => item.id === id);
+      assert.ok(preset, `${id} preset must exist`);
+      assertBrowserPlaybookRouting(preset.prompt, id);
+      assert.match(
+        preset.prompt,
+        /If the guide finds the CLI,[^.]*absolute path[^.]*`browser-use --help`/u,
+        id,
+      );
+      assert.match(
+        preset.prompt,
+        /If the guide is missing,[^.]*screenshot or console output instead of opening a browser/u,
+        id,
+      );
+    });
+  }
+
+  for (const relativePath of allInstructionPaths) {
     it(`keeps ignored-state search semantics provider-neutral in ${relativePath}`, () => {
       assertProviderNeutralIgnoredSearch(PROJECT_ROOT, relativePath);
     });

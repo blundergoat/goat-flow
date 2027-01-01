@@ -283,40 +283,24 @@ export function assertIndexFirstRetrievalTemplate(
 }
 
 /**
- * Assert that one instruction file routes browser syntax through the detected playbook branch.
+ * Check that browser discovery stays with the playbook, including off-PATH installs.
  *
- * @param projectRoot - repository root containing the instruction file
- * @param relativePath - project-relative path of the instruction file to inspect
+ * @param content - Instruction text or a single dashboard prompt.
+ * @param surface - File path or preset ID to name on failure.
  */
 export function assertBrowserPlaybookRouting(
-  projectRoot: string,
-  relativePath: string,
+  content: string,
+  surface: string,
 ): void {
-  const content = readFileSync(resolve(projectRoot, relativePath), "utf-8");
-  assert.match(
-    content,
-    /command -v browser-use \|\| command -v browser-use-python/u,
-    relativePath,
-  );
-  assert.match(
-    content,
-    /`browser-use --help` only if the CLI exists/u,
-    relativePath,
-  );
-  assert.match(
-    content,
-    /If only the wrapper exists, use the playbook's Python import check/u,
-    relativePath,
-  );
-  assert.match(
-    content,
-    /\.goat-flow\/skill-docs\/playbooks\/browser-use\.md/u,
-    relativePath,
-  );
   assert.doesNotMatch(
     content,
-    /browser-use open\/state\/screenshot/u,
-    relativePath,
+    /\bcommand\s+-v\s+browser-use\b|browser-use open\/state\/screenshot/u,
+    surface,
+  );
+  assert.match(
+    content,
+    /\.goat-flow\/skill-docs\/playbooks\/browser-use\.md[^\n]*Availability Check/u,
+    surface,
   );
 }
 

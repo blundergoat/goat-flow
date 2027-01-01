@@ -556,6 +556,53 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
     }
   });
 
+  it("links verified project guidance only where a milestone needs it", () => {
+    const root = `${CANONICAL_SKILL_ROOT}/goat-plan`;
+    const examples = `${root}/references/milestone-examples.md`;
+    const breakdown = readMarkdownSection(
+      `${root}/SKILL.md`,
+      "Phase 1 - Milestone Breakdown",
+    );
+    assert.match(
+      breakdown,
+      /standards and playbooks.*`references\/milestone-examples\.md` → Project guidance/u,
+    );
+    assert.match(
+      readMarkdownSection(`${root}/SKILL.md`, "Phase 2 - Deliver Milestones"),
+      /Transition out:.*inline links relative to each milestone/u,
+    );
+
+    const guidance = readMarkdownSection(examples, "Project guidance");
+    for (const directory of [
+      "docs/coding-standards/",
+      "docs/playbooks/",
+      ".goat-flow/skill-docs/playbooks/",
+    ]) {
+      assert.ok(guidance.includes(directory), directory);
+    }
+    assert.match(guidance, /project instructions/iu);
+    assert.match(guidance, /handbook.*(?:task|symptom)/iu);
+    assert.match(guidance, /project-owned `playbooks\/`.*any depth/iu);
+    assert.match(guidance, /unindexed/iu);
+    assert.match(guidance, /tasks and affected files/iu);
+    assert.match(guidance, /verify .*path.*(?:heading|anchor)/iu);
+    assert.match(guidance, /link directly to .*sections/iu);
+    assert.match(guidance, /Read first[^.\n]*why it matters/iu);
+    assert.match(guidance, /relative to the milestone/iu);
+    assert.match(guidance, /skip .*missing.*irrelevant/iu);
+
+    const small = readMarkdownSection(examples, "Compact Small rendering");
+    const standard = readMarkdownSection(
+      examples,
+      "Handoff-grade milestone template",
+    );
+    assert.match(small, /Read first[^.\n]*only for matches/iu);
+    assert.match(
+      standard,
+      /## Context\n- Read first: .*\[.+\]\(.+\).*<semantic anchor>/u,
+    );
+  });
+
   // A user handing work to a fresh agent needs the same drift-safe plan in every runner.
 
   it("keeps goat-plan handoff artifacts drift-aware without burdening small plans", () => {
