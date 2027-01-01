@@ -6,6 +6,10 @@
  * because a fact extractor must survive any settings file a user hands it.
  * Antigravity is special-cased - its deny hook lives in a top-level keyed definition with its own enabled flag, not under the shared `hooks` object.
  */
+import {
+  commandsReferenceScriptToken,
+  normalizeHookSeparators,
+} from "../../hook-script-path.js";
 import type { AgentProfile, ReadonlyFS } from "../../types.js";
 import { pushUniquePath } from "./routing.js";
 
@@ -23,7 +27,6 @@ function normalizeHookPath(candidate: string): string | null {
   path = path.replace(/^['"`]|['"`]$/g, "");
   // Hook launchers prefix the script path with a root substitution or variable in legacy registrations.
   // Strip that prefix before comparing either script extension as a project-relative path.
-  // Strip either prefix so callers see a repo-relative script path.
   const substitutionMatch = path.match(
     /\$(?:\([^)]*\)|\{?\w+\}?)\/(.*\.(?:mjs|sh))$/,
   );
@@ -31,7 +34,7 @@ function normalizeHookPath(candidate: string): string | null {
     path = substitutionMatch[1];
   }
   if (!/\.(?:mjs|sh)$/u.test(path)) return null;
-  return path;
+  return normalizeHookSeparators(path).replace(/^\.\//u, "");
 }
 
 /** Extract native and legacy script operands from one configured hook command. */
@@ -56,6 +59,21 @@ function extractHookPathsFromCommand(command: string): string[] {
   return pathCandidates;
 }
 
+/** Prefer a managed registration over a same-named user script, keeping stale paths for audit diagnostics. */
+function preferredScriptPath(
+  paths: string[],
+  hookId: string,
+): string | undefined {
+  const native = `${hookId}.mjs`;
+  const legacy = `${hookId}.sh`;
+  return (
+    paths.find((path) => commandsReferenceScriptToken(path, native)) ??
+    paths.find((path) => commandsReferenceScriptToken(path, legacy)) ??
+    paths.find((path) => path === native || path.endsWith(`/${native}`)) ??
+    paths.find((path) => path === legacy || path.endsWith(`/${legacy}`))
+  );
+}
+
 /**
  * Return the preferred shell-script path referenced by a list of hook commands.
  * Use when audit needs one readable hook target for the user's agent setup evidence.
@@ -64,21 +82,10 @@ function extractHookPathsFromCommand(command: string): string[] {
  * @returns preferred hook script path, or `null` when commands do not reference a known script
  */
 function preferredHookPathFromCommands(commands: string[]): string | null {
-  const paths: string[] = [];
-
-  // Every command may reference a hook script the user expects audit to recognize.
-  for (const command of commands) {
-    const candidates = extractHookPathsFromCommand(command);
-
-    // Candidate paths are de-duplicated so audit reports one preferred hook target.
-    for (const candidate of candidates) pushUniquePath(paths, candidate);
-  }
-
+  const paths = commands.flatMap(extractHookPathsFromCommand);
   return (
-    paths.find((path) => path.endsWith("/post-turn-safety.mjs")) ??
-    paths.find((path) => path.endsWith("/post-turn-safety.sh")) ??
-    paths.find((path) => path.endsWith("/deny-dangerous.mjs")) ??
-    paths.find((path) => path.endsWith("/deny-dangerous.sh")) ??
+    preferredScriptPath(paths, "post-turn-safety") ??
+    preferredScriptPath(paths, "deny-dangerous") ??
     paths.find((path) => path.endsWith("/guard-repository-writes.sh")) ??
     paths.find((path) => !path.endsWith("/plan-checkbox-guard.sh")) ??
     null
@@ -210,16 +217,9 @@ function normalizePolicyEventConfig(
   const paths = extractCommandsFromEventConfig(hooks, event).flatMap(
     extractHookPathsFromCommand,
   );
-  const exact =
-    paths.find(
-      (path) => path === `${hookId}.mjs` || path.endsWith(`/${hookId}.mjs`),
-    ) ??
-    paths.find(
-      (path) => path === `${hookId}.sh` || path.endsWith(`/${hookId}.sh`),
-    );
   // Retain wrong-path evidence for the existing guard's remediation, without mistaking the Git sibling for it.
   const path =
-    exact ??
+    preferredScriptPath(paths, hookId) ??
     (hookId === "deny-dangerous"
       ? paths.find(
           (candidate) =>

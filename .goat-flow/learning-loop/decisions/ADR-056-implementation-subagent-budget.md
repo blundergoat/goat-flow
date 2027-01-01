@@ -4,6 +4,7 @@
 **Date:** 2026-08-23
 **Updated:** 2026-10-11 - test coverage is stated per surface; only the skill-conventions wording is pinned.
 **Updated:** 2026-12-23 - skill trial runs have their own budget.
+**Updated:** 2027-01-01 - the saved QA scenario check uses the project task allowance.
 
 ## Context
 
@@ -44,5 +45,6 @@ Ownership is unchanged: a delegated return is product evidence, while the host r
 
 - The cap derives from notation goat-plan already requires. The formula is a policy limit, not a calibrated calls-per-minute ratio, and measured data can change the base or ceiling without reopening the decision to separate the budgets.
 - Rolled out 2026-08-29 as single-line replacements in `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.goat-flow/skill-docs/skill-conventions.md`, `workflow/skills/reference/skill-conventions.md`, and `workflow/setup/reference/execution-loop.md`. Only the skill-conventions wording is pinned, by `test/contract/skill-hardening-skills-2.test.ts` (search: `Scouts get 5 tool calls; implementation gets 5 plus`). The three instruction files share their sentence under the ADR-020 `Hard Rules` parity check, and `execution-loop.md` states the rule in its own words; no test pins either wording to this record.
-- The trial budget was set on 2026-12-08 and later trials used it. Since 2026-12-11 a trial may exceed 20 calls when someone has walked through its task and counted the calls it needs; the extra quarter leaves room for a different route. It ships in the trial guide, `workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md` (search: `State the run's tool-call allowance`), pinned by `test/contract/skill-quality-testing-doctrine.test.ts` (search: `tool-call allowance in the prompt`). The saved checks keep five calls, set in `evals/run.mjs` (search: `Use at most five tool calls`).
+- The trial budget was set on 2026-12-08 and later trials used it. Since 2026-12-11 a trial may exceed 20 calls when someone has walked through its task and counted the calls it needs. The extra quarter leaves room for a different route. The trial guide describes the allowance in `workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md` (search: `State the run's tool-call allowance`). See `test/contract/skill-quality-testing-doctrine.test.ts` (search: `tool-call allowance in the prompt`).
+- In Codex, `qa-scenario-estimates` allows up to 20 tool calls to inspect the project and save the plan. Other saved checks keep five. See `evals/run.mjs` (search: `const callLimit`) and `test/unit/evals-cases.test.ts` (search: `the scenario trial has room`).
 - ADR-042 points at this tier for native sub-agents; goat-critique's specialist ceilings and every installed goat-critique mirror stay byte-identical.

@@ -32,6 +32,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-clarity` leaves test-value audits to `/goat-qa` and hides full snapshots in chat until asked. [Guide](docs/skills.md#goat-clarity)
 - `/goat-clarity` edits when you ask it to check and shorten. It saves drafts you cannot recover from Git before editing, including in folders without Git. It skips files it cannot protect or where it finds credentials, other than obvious samples.
 - [`/goat`](docs/skills.md#goat---dispatcher) omits defaults, numbers separate requests and keeps only permitted follow-ups with the named skill.
+- `/goat` answers a single factual question directly only when it needs no investigation.
 - Agents can reuse a check from earlier in the same session if everything it covered is still unchanged. Required final checks still run.
 - `/goat-clarity` rewords text you name in a data file or table and leaves the rest of the file unchanged. [Guide](docs/skills.md#goat-clarity)
 - `/goat-clarity` runs Gruff before and after editing in projects set up for it, and says which findings it fixed, moved or left.
@@ -97,6 +98,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-qa` remembers captures you ask for when approving, such as `S2 with a GIF`. Files sit beside the results in `evidence/r1/`, `evidence/r2/` and so on. Two sessions testing the same scenarios each take their own round, so their evidence never mixes. [Guide](docs/skills.md#goat-qa)
 - `/goat-qa` numbers the evidence on screenshots of failed scenarios and of passing ones you ask for. A footer gives the result, what was expected and what was seen. Without Python Playwright, the notes go in the report. [Guide](docs/skills.md#goat-qa)
 - The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) can save a still from the same run as the clip, so the test never runs twice for evidence. A passing check saves one only if you ask.
+- `/goat-plan` links milestones to relevant project coding standards and playbooks and explains how they apply.
 - `/goat-plan` checks each promised file before handoff. A request to verify an existing file needs no edit.
 - `/goat-plan` ends planning with the saved paths and the next authorized step, or what blocks it. It no longer says it is ready to build when you only asked for a plan.
 - `/goat-plan` records why active work is blocked, pauses the timer and stops without asking. Your request to resume counts as the approval to continue. Waiting for your answer only pauses the timer.
@@ -119,6 +121,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Fixed
 
+- Syncing or disabling a hook preserves custom registrations for scripts with the same name outside goat-flow’s hook folders.
+- The dashboard’s UI debugging prompt asks for a screenshot or console output if the browser guide is missing.
 - Setup instructions and dashboard prompts use the [browser guide](workflow/skills/playbooks/browser-use.md#availability-check) to find tools outside `PATH`. In existing projects, run `goat-flow upgrade .` with this release to update the guide. Then replace the `command -v` browser check in your agent instructions with a link to the Availability Check in `.goat-flow/skill-docs/playbooks/browser-use.md`.
 - `/goat-security` starts a Quick review for uncommitted changes or a named folder. It distinguishes an empty checkout from an incomplete inventory and requires independent evidence before applying a policy from local edits. [Guide](docs/skills.md#goat-security)
 - `/goat-security` rates severity separately from confidence and describes unproven Critical or High impact as a possibility.

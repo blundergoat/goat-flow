@@ -447,9 +447,10 @@ describe("packaged hook installation canary", () => {
     assert.equal(owned.length, 1);
     // v1.19.0 shipped the same launcher with only the Bash matcher.
     owned[0].matcher = "Bash";
+    const customCommand = "node custom-hook.mjs";
     const custom = {
       matcher: "Bash",
-      hooks: [{ type: "command", command: "node custom-hook.mjs" }],
+      hooks: [{ type: "command", command: customCommand }],
     };
     groups.push(custom);
     writeFileSync(path, JSON.stringify(settings));
@@ -470,9 +471,10 @@ describe("packaged hook installation canary", () => {
     );
     assert.equal(sync.status, 0, sync.stderr || sync.stdout);
     const updated = JSON.parse(readFileSync(path, "utf8")).hooks.PreToolUse;
+    // Check the saved user command independently of the managed-script matcher.
     assert.deepEqual(
-      updated.filter((group: unknown) =>
-        entryReferencesScript(group, "custom-hook.mjs"),
+      updated.filter((group: typeof custom) =>
+        group.hooks.some((hook) => hook.command === customCommand),
       ),
       [custom],
     );

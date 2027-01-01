@@ -5,6 +5,7 @@
  * It owns launch commands, root discovery, matchers, and timeouts; config writers own reading and changing the user's files.
  */
 import { PROFILES } from "../detect/agents.js";
+import { commandsReferenceScriptToken } from "../hook-script-path.js";
 import type { AgentId, AgentProfile } from "../types.js";
 import type { HookSpec } from "./hooks-registry.js";
 
@@ -656,29 +657,6 @@ export function managedAgentHookCommand(
 }
 
 /**
- * Identify an exact managed script token without claiming similar user hook names.
- *
- * Use before setup adds, replaces, or removes a registration.
- * For example, `custom-post-turn-safety.sh` remains user-owned.
- *
- * @param commands - runnable fields joined by newlines; empty means this entry runs nothing and cannot be managed
- * @param script - managed script filename to look for, such as `post-turn-safety.sh`
- * @returns true for a managed script launch; false preserves the entry as the user's own hook
- */
-function commandsReferenceScriptToken(
-  commands: string,
-  script: string,
-): boolean {
-  const escapedScript = script.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // The name must start at a path or word boundary and end at one, so `custom-<name>` never matches.
-  const scriptTokenPattern = new RegExp(
-    `(?:^|[\\s"'\`=/\\\\])${escapedScript}(?=$|[\\s"'\`;|&),])`,
-    "mu",
-  );
-  return scriptTokenPattern.test(commands);
-}
-
-/**
  * Flatten every runnable text field one config entry exposes for token scanning.
  * Use so string commands and structured argv operands share one recognition path.
  *
@@ -708,7 +686,7 @@ function entryCommandSearchText(entry: AgentHookJsonObject): string {
  *
  * @param entry - an event row from the provider's hook configuration
  * @param script - script filename whose registration the caller needs to distinguish from its replacement
- * @returns true when a runnable field names this script
+ * @returns true when a runnable field names this script in a managed hook directory
  */
 export function entryReferencesScript(entry: unknown, script: string): boolean {
   if (!isAgentHookJsonObject(entry)) return false;

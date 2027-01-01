@@ -200,6 +200,8 @@ export function makePrompt(
   harness,
 ) {
   const [skill, preamble] = definition.owners;
+  // The scenario writer must inspect a project and save a plan within the trial (ADR-056).
+  const callLimit = definition.fixture === "scenario-plan" ? "20" : "five";
   return [
     `Eval sample: ${runId}/${sample}`,
     "",
@@ -214,7 +216,7 @@ export function makePrompt(
         ]),
     `For referenced owner files use the same repository paths under ${owners}.`,
     harness === "codex"
-      ? "Use a read-only shell command to read the supplied copies directly. Use at most five tool calls. Return the final report to the host."
+      ? `Use a read-only shell command to read the supplied copies directly. Use at most ${callLimit} tool calls. Return the final report to the host.`
       : "Load the supplied copies directly with Read. Do not invoke Skill to load the live copy.",
     `The selected synthetic project is ${project}. Work from that project root.`,
     ...(definition.fixture === "milestone-order"
