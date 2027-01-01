@@ -517,6 +517,7 @@ describe("plans check: dependency validity", () => {
     });
   }
   // A mark pasted after a valid Status is invisible, so the author can only find it when the error spells it out.
+  // It writes a plan with such a Status and runs the CLI on it.
   it("spells out invisible characters in an unsupported Status", () => {
     const status = "in-progress\u200e\u001b[31m\u009b2J";
     const root = mkdtempSync(join(tmpdir(), "goat-flow-status-text-"));

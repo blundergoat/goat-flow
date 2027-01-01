@@ -729,6 +729,8 @@ describe("review authority across real repository state", () => {
     }
   });
 
+  // A reviewer pastes the printed anchor back into the report, so a comment quoted as evidence must survive in it.
+  // It writes an HTML page that holds such comments beside blank indentation.
   it("keeps quoted HTML comments in the printed anchor and refuses blank evidence", (test) => {
     const { root } = repository(test);
     const path = "src/panel.html";

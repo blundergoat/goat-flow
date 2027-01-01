@@ -470,8 +470,8 @@ function substitutionSpan(input, index) {
  * `"${x:-it's}"`, is plain text in `sh` and an error in Bash.
  */
 function valueUsesQuotes(input, index) {
-    const value = input.slice(index, index + 200).replace(/\\[^]/gu, "");
-    return (value.split("}", 1)[0] ?? "").split("'").length % 2 === 1;
+    const unescapedText = input.slice(index, index + 200).replace(/\\[^]/gu, "");
+    return (unescapedText.split("}", 1)[0] ?? "").split("'").length % 2 === 1;
 }
 /** Inside double quotes only commands and values open a span, and a quote only inside such a value. */
 function openingSpanInDouble(input, index, current) {
@@ -1456,6 +1456,12 @@ export function stripPolicyParallelPayload(command) {
     const words = splitPolicyCommandWords(command);
     if (!isPolicyWrapperExecutable(words, "parallel"))
         return { kind: "absent" };
+    /**
+     * Read everything after parallel's own options as the action it runs.
+     *
+     * @param count - leading words to skip: parallel, its options and any `--`
+     * @returns the action as shell text, or absent when no words remain
+     */
     const payloadAfter = (count) => finishPolicyWrapperPayload(splitPolicyShellWordsAfter(command, count), 0, "text");
     let index = 1;
     while (index < words.length) {

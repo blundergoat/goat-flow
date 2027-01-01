@@ -321,9 +321,9 @@ function gitPrefixEnvironmentCommands(raw) {
         // env accepts any word with `=` as a setting; a shell accepts only plain names.
         if (!(isEnv ? word.includes("=") : environmentAssignment.test(word)))
             break;
-        const value = gitCommandSetting(word);
-        if (value !== null)
-            hosted.push(value);
+        const hostedCommand = gitCommandSetting(word);
+        if (hostedCommand !== null)
+            hosted.push(hostedCommand);
     }
     return hosted;
 }

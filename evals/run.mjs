@@ -734,7 +734,15 @@ function collectRepair(sampleDir, before, after) {
   };
 }
 
-/** Reads the trial ledger, matches the seeded test failure to the prepared project, and compares the project with its prepared files. */
+/**
+ * Reads the trial ledger, matches the seeded test failure to the prepared project, and compares the project with its prepared files.
+ *
+ * @param {string} sampleDir - Prepared sample folder that holds the project, the trial ledger and the saved originals.
+ * @param {{commands?: object[]}} transcript - Decoded agent transcript. Without a recorded test run, the required failure stays unproven.
+ * @param {Record<string, string | null>} before - Digest of each project file at preparation, keyed by path.
+ * @param {Record<string, string | null>} after - The same digests once the agent finished. A path missing here was deleted.
+ * @returns {object} Evidence fields for the scorer. An empty ledger gives zero entries and no target tests.
+ */
 export function collectQaEvidence(sampleDir, transcript, before, after) {
   const project = join(sampleDir, "project");
   const ledger = readFileSync(join(sampleDir, "ledger/runs.log"), "utf8")

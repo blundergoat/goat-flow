@@ -418,6 +418,13 @@ describe("manual-test screenshot callouts", () => {
       encodePng(780, 1688, () => PAPER),
     );
     for (const [name, edges] of Object.entries(PINNED)) {
+      /**
+       * Paints a blank page with one dark control inside the pinned edges.
+       *
+       * @param column - pixels from the left
+       * @param row - pixels from the top
+       * @returns the colour of that pixel
+       */
       const page: Paint = (column, row) =>
         within(edges, column, row) ? INK : PAPER;
       writeFileSync(file(name), encodePng(390, 844, page));
@@ -641,8 +648,9 @@ describe("manual-test screenshot callouts", () => {
       const rows: number[] = [];
       for (let row = details.source[1]; row < image.height; row += 1)
         for (let column = 0; column < middle; column += 1) {
-          const at = column + half * middle;
-          if (same(image.at(at, row), other.at(at, row))) continue;
+          const imageColumn = column + half * middle;
+          if (same(image.at(imageColumn, row), other.at(imageColumn, row)))
+            continue;
           rows.push(row);
           break;
         }

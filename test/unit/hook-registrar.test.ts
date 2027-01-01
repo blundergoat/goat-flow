@@ -336,6 +336,12 @@ describe("hook registrar: launchers and installation", () => {
       assert.ok(handler);
       const edited = structuredClone(handler);
       edited.args.push("--mine");
+      /**
+       * Writes these rows as the whole Claude settings file, then reads back the hook state.
+       *
+       * @param rows - PostToolUse rows in file order
+       * @returns the registration problem that the Hooks page would report
+       */
       const issueWith = (
         ...rows: Array<{ matcher: string; hooks: unknown[] }>
       ) => {

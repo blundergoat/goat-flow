@@ -253,6 +253,9 @@ function isPathSafeToShow(path) {
 /**
  * Keep credentials and unsafe display characters in filenames out of owner and agent messages.
  * The short, safe folders before the first hidden name stay visible, so a blocked owner knows where to look.
+ *
+ * @param path - repository path of the reported file, with `/` separators
+ * @returns the path unchanged when it is safe to show, otherwise its safe leading folders and `[redacted path]`
  */
 export function findingTarget(path) {
     if (isPathSafeToShow(path))

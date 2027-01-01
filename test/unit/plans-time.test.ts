@@ -221,12 +221,14 @@ describe("plans time", () => {
       assert.throws(
         () => parseCLIArgs(["plans", "time", action, file]),
         /plans time requires action/u,
+        action,
       );
     }
     for (const flags of [["--current-session"], ["--session-id", "owner"]]) {
       assert.throws(
         () => parseCLIArgs(["plans", "time", "status", file, ...flags]),
         /unknown option/iu,
+        flags.join(" "),
       );
     }
   });

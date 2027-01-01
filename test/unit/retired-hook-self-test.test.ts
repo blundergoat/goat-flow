@@ -302,6 +302,12 @@ test("content audit reports each retired-path call in scripts, CI workflows and 
 // Install keeps an old guide that the project marked as its own, so advising the project to stop calling it would lose its rules.
 test("audit leaves a script alone when it reads a retired guide the project owns", () => {
   const guide = ".goat-flow/skill-docs/playbooks/writing-style.md";
+  /**
+   * Audits a project whose lint script reads the retired guide.
+   *
+   * @param guideText - full text of the project's copy of that guide
+   * @returns the advice given for retired paths, empty when the script is left alone
+   */
   const suggestionsFor = (guideText: string) => {
     const files = new Map([
       ["scripts/lint.sh", `cat ${guide}\n`],

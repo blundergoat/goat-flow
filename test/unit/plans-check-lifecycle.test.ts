@@ -760,6 +760,12 @@ describe("plans check: lifecycle states and timing receipts", () => {
     const temporaryRoot = mkdtempSync(
       join(tmpdir(), "goat-flow-plan-dropped-time-"),
     );
+    /**
+     * Builds a deferred milestone that had already recorded time.
+     *
+     * @param id - milestone number for the title, such as `M01`
+     * @returns milestone Markdown that still has its estimate line
+     */
     const dropped = (id: string) =>
       withPausedTimingReceipt(
         canonicalMilestoneBody({

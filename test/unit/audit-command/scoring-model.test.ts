@@ -215,6 +215,12 @@ describe("Audit scoring model", () => {
 describe("Audit scoring model", () => {
   it("skips the JSON permission-rule check for an agent without JSON settings", () => {
     const { agent } = stubAgentFacts();
+    /**
+     * Audits one agent that uses the given settings file.
+     *
+     * @param settingsFile - project path of the agent's settings, or null when it has none
+     * @returns the permission-rule check's status, or undefined when the audit left the check out
+     */
     const statusFor = (settingsFile: string | null) =>
       computeHarness(
         makeCtx({

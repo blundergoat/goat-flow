@@ -269,8 +269,8 @@ const gitEnv = Object.fromEntries(
 );
 
 /**
- * Prepares a real sample of a repair case, applies the edits an agent might make, and scores what collection sees.
- * The sample lives in a temporary folder that is removed when the test ends.
+ * Writes a real sample of a repair case to a temporary folder, applies the edits an agent might make, and scores what collection sees.
+ * The folder is removed when the test ends.
  *
  * @returns the IDs of the rows the edited sample fails
  */
@@ -306,13 +306,18 @@ function repairFailures(
 }
 
 /** Replaces text that must occur exactly once in a sample file, so an edit that no longer applies fails the test. */
-function replaceOnce(project: string, path: string, from: string, to: string) {
+function replaceOnce(
+  project: string,
+  path: string,
+  original: string,
+  replacement: string,
+) {
   const file = join(project, path);
   const text = readFileSync(file, "utf8");
-  assert.equal(text.split(from).length, 2, `${path}: ${from}`);
+  assert.equal(text.split(original).length, 2, `${path}: ${original}`);
   writeFileSync(
     file,
-    text.replace(from, () => to),
+    text.replace(original, () => replacement),
   );
 }
 

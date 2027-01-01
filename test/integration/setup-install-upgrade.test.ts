@@ -154,6 +154,7 @@ describe("reviewed project upgrade", () => {
   });
 
   // A project can keep an old guide by marking it as its own. Telling the user to replace a line that still works would be wrong.
+  // It writes that guide to a temporary project and runs the confirmed upgrade there.
   it("says it kept the project's own guide and leaves lines that name it alone", () => {
     const project = currentClaudeProject();
     const guides = ".goat-flow/skill-docs/playbooks";

@@ -209,6 +209,12 @@ function nonUtf8NameTestOptions(): { skip: string | false } {
  * @param underline - heading underline both branches keep; `=======` is also Git's conflict separator
  */
 function mergeConflictingTitles(root: string, underline: string): void {
+  /**
+   * Writes the guide with a new title above the shared underline.
+   *
+   * @param title - heading text that this branch gives the guide
+   * @returns nothing; the working copy holds the new title, uncommitted
+   */
   const writeTitle = (title: string) =>
     writeFile(root, "guide.md", `${title}\n${underline}\n\nBody\n`);
   writeTitle("Title");

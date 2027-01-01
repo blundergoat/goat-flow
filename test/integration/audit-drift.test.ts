@@ -247,6 +247,8 @@ describe("checkDrift: clean fixture", () => {
     }
   });
 
+  // A reflowed file still gives agents the same rule, so drift must compare the words and not the line breaks.
+  // It writes the sibling instruction files to a temporary project.
   it("accepts a shared phrase that wraps in only one sibling instruction file", () => {
     const parityRoot = setupFixture();
     try {

@@ -174,9 +174,22 @@ describe("dashboard terminal launch flow", () => {
         activeSessionId: session.id,
         sessions: [session],
         _terminalRefs: { [session.id]: { retryPrompt: "original prompt" } },
+        /**
+         * Reopens the session with the dashboard's own code, because the default context only stubs it.
+         *
+         * @param row - session as the server lists it
+         * @returns a promise that resolves once the session is reconnecting
+         */
         openServerSession(row: unknown) {
           return helpers.dashboardOpenServerSession(this, row);
         },
+        /**
+         * Attaches the terminal with the dashboard's own code, which opens the next fake socket.
+         *
+         * @param id - session to attach
+         * @param url - WebSocket path for that session
+         * @returns nothing; the new socket waits for the test to open it
+         */
         connectTerminal(id: string, url: string) {
           helpers.dashboardConnectTerminal(this, id, url);
         },

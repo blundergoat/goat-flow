@@ -234,10 +234,14 @@ describe("registered Stop credential warning", () => {
       );
       for (const provider of ["claude", "codex"] as const) {
         const { stdout, stderr } = launchRegisteredStop(root, provider);
-        assert.ok(!(stdout + stderr).includes(TEST_AWS_ACCESS_KEY));
+        assert.ok(
+          !(stdout + stderr).includes(TEST_AWS_ACCESS_KEY),
+          `${provider} shows the token`,
+        );
         assert.match(
           stdout + stderr,
           /oversized .* in logs\/\[redacted path\]/u,
+          `${provider}: ${stdout}${stderr}`,
         );
       }
     });
@@ -270,6 +274,11 @@ describe("registered Stop credential warning", () => {
         `// ${TEST_AWS_ACCESS_KEY}\n// ${TEST_API_TOKEN}\n`,
       );
       writeFile(root, "b.mjs", `// ${TEST_AWS_ACCESS_KEY}\n`);
+      /**
+       * Ends a Claude turn in the repository as it stands now.
+       *
+       * @returns the message that the hook shows the owner
+       */
       const warning = () =>
         JSON.parse(launchRegisteredStop(root, "claude").stdout).systemMessage;
       assert.match(warning(), /in a\.mjs and 1 other file\. /u);

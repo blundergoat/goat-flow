@@ -671,14 +671,16 @@ test("unavailable hooks in a timing mode stay advisory only for the timing hook"
   for (const mode of modes) {
     for (const hook of ["deny-dangerous", "deny-git-mutations", "other"]) {
       const failure = replay(`.goat-flow/hooks/${hook}.mjs`, mode);
-      assert.equal(failure.status, 2, `${hook} / ${mode} — ${failure.stderr}`);
-      assert.equal(failure.stdout, "");
+      const label = `${hook} / ${mode}`;
+      assert.equal(failure.status, 2, `${label} — ${failure.stderr}`);
+      assert.equal(failure.stdout, "", label);
       assert.equal(
         failure.stderr,
         `BLOCKED: Policy hook unavailable: ${hook}: hook script was not found.\n`,
+        label,
       );
     }
-    assert.equal(replay("../milestone-timing.mjs", mode).status, 2);
+    assert.equal(replay("../milestone-timing.mjs", mode).status, 2, mode);
   }
   assert.equal(replay(script, "timing-unknown").status, 2);
   assert.equal(existsSync(marker), false);

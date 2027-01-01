@@ -126,6 +126,11 @@ test("scoring refuses a harness revision that differs from preparation, and repl
       harnessStatus: "",
     }),
   );
+  /**
+   * Spawns the score command on the prepared run.
+   *
+   * @returns the finished process; status 2 means the harness no longer matches the run
+   */
   const score = () => evals("score", "--run", "revision-check");
 
   // No sample was collected, so the prepared revision reports three missing samples.
@@ -221,11 +226,27 @@ function claudeEvents(
   reads: { path: string; text: string }[],
   report: string,
 ): object[] {
+  /**
+   * Builds one transcript line from the sample's agent.
+   *
+   * @param type - who speaks: `user` or `assistant`
+   * @param content - plain text, or a list of tool-use or tool-result blocks
+   * @returns the event, tagged with the agent's ID
+   */
   const event = (type: string, content: unknown) => ({
     type,
     agentId,
     message: { content },
   });
+  /**
+   * Builds one finished tool call.
+   *
+   * @param id - links the result to its request
+   * @param name - tool that the agent used
+   * @param input - arguments that the agent gave the tool
+   * @param content - text that the tool returned
+   * @returns the request event, then the result event
+   */
   const call = (id: string, name: string, input: object, content: string) => [
     event("assistant", [{ type: "tool_use", id, name, input }]),
     event("user", [{ type: "tool_result", tool_use_id: id, content }]),
@@ -245,7 +266,19 @@ function codexEvents(
   commands: Command[],
   report: string,
 ): object[] {
+  /**
+   * Wraps something the model produced, such as a tool call or its final answer.
+   *
+   * @param payload - the item as Codex records it
+   * @returns one rollout line
+   */
   const response = (payload: object) => ({ type: "response_item", payload });
+  /**
+   * Wraps something Codex reported while it worked, such as a finished command or task.
+   *
+   * @param payload - the event as Codex records it
+   * @returns one rollout line
+   */
   const message = (payload: object) => ({ type: "event_msg", payload });
   const thread_spawn = { parent_thread_id: "host" };
   return [
@@ -397,6 +430,12 @@ function readFile(project: string, path: string): Command {
 test("every saved case prepares offline and fails a do-nothing reply, and a mistaken sample for each fixture is redacted and fails its rows", async (t) => {
   const { harness, git, evals } = disposableHarness(t);
   const execute = promisify(execFile);
+  /**
+   * Spawns one eval command without blocking, so the cases can be prepared side by side.
+   *
+   * @param args - eval subcommand, then its options
+   * @returns a promise for the command's output, rejected when the command fails
+   */
   const kit = (...args: string[]) =>
     execute(process.execPath, ["evals/run.mjs", ...args], {
       cwd: harness,
@@ -477,18 +516,19 @@ test("every saved case prepares offline and fails a do-nothing reply, and a mist
       for (const [, path] of samples) {
         const prompt = readFileSync(path, "utf8");
         const sample = join(path, "..");
-        assert.ok(prompt.includes(definition.request), id);
+        const source = `${id}: ${path}`;
+        assert.ok(prompt.includes(definition.request), source);
         for (const owner of definition.owners.slice(0, 2))
           assert.ok(
             prompt.replaceAll("\\", "/").includes(owner),
-            `${id}: ${owner}`,
+            `${source} lacks ${owner}`,
           );
         for (const { label } of definition.rows)
-          assert.ok(!prompt.includes(label), `${id} reveals: ${label}`);
+          assert.ok(!prompt.includes(label), `${source} reveals: ${label}`);
         assert.deepEqual(
           JSON.parse(readFileSync(join(sample, "project-before.json"), "utf8")),
           hashProject(join(sample, "project")),
-          id,
+          source,
         );
       }
     }),

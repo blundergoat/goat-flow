@@ -1145,7 +1145,13 @@ class HookChangeWithCleanup extends PreparedHookChange {
     }
   }
 
-  /** Apply the approved file set before retiring the old reminder state. */
+  /**
+   * Apply the approved file set before retiring the old reminder state.
+   *
+   * @param tracker - follows each registration change for the caller; omit it when nothing needs the progress
+   * @throws {HookManagedInstallationError} when a hook file cannot be written or published
+   * @throws {HookRegistrarError} when the hook files were applied but the old reminder state could not be cleared
+   */
   override apply(tracker?: Parameters<PreparedHookChange["apply"]>[0]): void {
     super.apply(tracker);
     try {
