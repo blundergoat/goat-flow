@@ -41,16 +41,23 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-review` answers PR bot comments only when you ask, and never takes that as permission to post.
 - `/goat-review` can say YES when checks were not needed, passed elsewhere or were not approved, or when callers were searched only as text. It opens with the verdict, how much was reviewed and the checks. [Guide](docs/skills.md#goat-review)
 - **BREAKING: `goat-flow review validate` rejects some reports saved by older versions.** They listed paths out of order, gave YES WITH CONDITIONS with unread changes, or lowered the verdict only because callers were searched as text. Run `/goat-review` again if you still need one.
-- `/goat-critique` replies say what happened, every must-fix change and what you need to do, usually in 200 words or fewer. The evidence is in the saved report. [Guide](docs/skills.md#goat-critique)
+- `/goat-critique` replies say what happened, every must-fix and optional change and what you need to do, usually in 200 words or fewer. The evidence is in the saved report. [Guide](docs/skills.md#goat-critique)
 - `/goat-critique` follows a reply format you ask for, such as ten bullets, then adds anything not checked, the next step and the report path.
 - `/goat-critique` offers to plan the fixes in stages with `/goat-plan` when there are more than five.
 - `/goat-critique` lets you choose "Show the full report" when it could not save one, so the findings are not lost.
 - `/goat-critique` offers "Start the plan" when a plan already covers the must-fix changes, so the same work is not done twice.
-- `/goat-critique` asks every question as clickable multiple choice when your app supports it, including in planning interviews. For open choices, pick an alternative, Both, Neither or Skip, or type your own answer. Both and Neither appear only when they make sense.
+- `/goat-critique` asks every question as clickable multiple choice when your app supports it, including in planning interviews. For open choices, pick one alternative, both, neither or Skip, or type your own answer.
+- `/goat-critique` finishes its report before asking you anything, then asks every question together. The reply says what it assumed for each open choice.
+- `/goat-critique` leaves out any change that depends on a choice you skipped, even from a plan.
+- `/goat-critique` asks nothing at the end when the report was saved and there is nothing to change or decide.
+- `/goat-critique` starts without asking you to confirm the criteria or a comparison with a recent critique. It still asks when the target is unclear.
 - `/goat-critique` runs `/goat-clarity` on its questions and final reply before you see them.
 - `/goat-critique` leaves phase numbers, gate names and status codes out of chat.
 - `/goat-critique` no longer says CLEAN while a must-fix change is open. The verdict is at least CONCERNS.
-- Choosing apply after a `/goat-critique` takes only the must-fix changes. Say "apply all" or name findings to get the optional ones.
+- `/goat-critique` makes small, low-risk fixes straight away when your request also asks for them, such as "critique this plan, then fix it". Bigger changes still wait for your answer. If you also say "no questions", it makes every must-fix change that needs no approval.
+- After a `/goat-critique`, "Make every change" includes the optional changes and "Make the must-fix changes" leaves them out.
+- `/goat-critique` can change a protected file on one click when its reply named the file, what was checked and how to undo it. Otherwise it asks again.
+- `/goat-critique` checks each edit after you choose, then tells you what changed, what could not be changed and what is left.
 - `/goat-critique` checks a serious finding against the source again when its evidence fails, before listing it as an open question.
 - `/goat-critique` brings disputes it cannot settle to you, and they do not set the verdict.
 - `/goat-critique` follows "no questions" by listing open decisions with defaults, and "no edits" by writing no file. Either works alone.

@@ -39,7 +39,7 @@ flowchart LR
 | [/goat-debug](#goat-debug) | Diagnosis-first debugging + investigate mode + browser evidence | No fixes until human reviews diagnosis | Bug or test failure, UI issues, exploring unfamiliar code |
 | [/goat-plan](#goat-plan) | Milestone planning with claim-based Proof | Human approval closes every milestone and the final plan | Create, update, reconcile or resume plans |
 | [/goat-review](#goat-review) | Structured code review + quality audit | Negative verification before presenting findings | Before merging, quality audits |
-| [/goat-critique](#goat-critique) | Multi-perspective critique of any artifact; planning interviews | Critique runs only with delegated sub-agents; blocks on unresolved disputes before synthesis | High-stakes decisions, plans, assessments |
+| [/goat-critique](#goat-critique) | Multi-perspective critique of any artifact; planning interviews | Critique runs only with delegated sub-agents; asks you everything once, after the report | High-stakes decisions, plans, assessments |
 | [/goat-security](#goat-security) | Threat-model-driven security assessment | MUST re-check framework/tooling mitigations before flagging findings | Before releases, after dependency changes, during audits |
 | [/goat-qa](#goat-qa) | Testing gap analysis, existing-test runs, browser checks, fix replay and manual scenario lists | Runs existing checks, prioritizes browser journeys, explains skips and replays fixes. On request, writes a ranked list of manual test scenarios to approve and a results file. Reports testing gaps and plans without writing tests. | After a milestone or 30-60 min of coding |
 | [/goat-clarity](#goat-clarity) | Bounded comment, documentation, naming, and private-placement remediation | Freezes writable paths before editing; an enumerated public-name rename set needs a second Scope v2 approval | When selected source code needs a clarity pass without behaviour changes |
@@ -306,26 +306,58 @@ Multi-perspective critique for a concrete artifact (plan, security assessment, d
 
 | Phase | Name | What happens |
 |-------|------|--------------|
-| Step 0 | Confirm the Target | Agrees what to critique and what to judge it on |
+| Step 0 | Confirm the Target | Works out what to critique and picks the closest criteria. Asks you only if the target is unclear |
 | 1 | Get Three Reviews | Three agents review it separately |
 | 2 | Check the Findings | Compares the three reviews and checks their claims against the source |
 | 3 | Settle Disagreements | Rechecks points the reviewers disagree on, and serious findings with thin support |
-| 4 | Ask the User | Asks you about open choices as clickable questions, when there are any |
+| 4 | List the Open Choices | Notes each choice only you can make, and what the report assumes for it |
 | 5 | Write the Report | Writes the full report and the short reply you read |
 | 5.5 | Check the Report (meta-audit) | A separate agent checks the report before you see it |
-| 5.6 | Record the Decision (outcome capture) | Saves which changes you chose |
+| 5.6 | Record the Decision (outcome capture) | Saves your answers, which changes you chose and whether each was made |
 
-**Questions:** When a choice would change a recommended edit, the agent asks you before writing the report. Each question offers two alternatives, Both, Neither and Skip, and you can type your own answer. If your app shows fewer options, type the missing one. A question where Both or Neither makes no sense is reworded, or leaves that option out. Skip leaves the choice open, and the report says what the agent assumed. Without a question tool, the agent asks one choice per message. `/goat-clarity` checks the wording of the questions before you see them.
+**Starting:** The agent starts without asking you to confirm anything. It tells you which criteria it picked, and compares with a critique of the same target from the last 30 days if there is one. Before the reviews, it asks a question only if the target is unclear, more than one saved critique could be the one to continue, or someone else has changed the target since that critique was saved.
 
-**What you read:** The reply says what happened, what needs fixing (every must-fix change, most serious first) and what you need to do, then gives the path to the full report. It is 200 words or fewer, unless there are more than five must-fix changes or you asked it to check facts. If you ask for your own format, such as ten bullets, you get that first, then anything serious or not checked, the next step and the path. Before you see it, `/goat-clarity` checks the wording, and the agent checks it against the report for missing fixes, serious open points and unchecked parts.
+**Questions:** The agent finishes the report first, then asks everything in one sitting: each open choice, then what to do next. Each open choice offers two alternatives, Neither and Skip, and you can type your own answer. To combine the alternatives, tick both, or choose Both if your app allows only one answer. If your app shows too few options, type the missing one. A question where Both or Neither makes no sense is reworded, or leaves that option out. Without a question tool, the agent asks one choice per message. `/goat-clarity` checks the wording of the questions before you see them.
 
-The full report is saved under `.goat-flow/logs/critiques/`. It holds the verdict, every finding with its evidence, the optional changes, what was not critiqued and how the report was checked. If nothing could be saved, the reply says why and you can choose "Show the full report".
+The reply says what the report assumed for each open choice. If you skip a choice, the agent makes no edit that depends on it. Your answers are saved in their own record, and the checked report stays as it is. If you said no edits, you get the assumptions and only the last question. If the report was saved and there is nothing to change or decide, you get no questions.
 
-**What you choose:** The last question is clickable. Choosing "Make the must-fix changes" makes only those. If a plan already covers them, the choice is "Start the plan" instead. It starts only the milestones that cover them, and asks you first if others have to come before. With more than five must-fix changes, you can also choose "Plan the fixes", which writes a plan with `/goat-plan` and edits nothing else. Say "apply all" to add the optional changes, or name the findings you want. If you said no edits, none of the choices change files or write a plan.
+**What you read:** The reply says what happened, what needs fixing (every must-fix change, most serious first), which changes are optional and what you need to do, then gives the path to the full report. It is 200 words or fewer, not counting assumptions, small fixes, optional changes and notes on protected files, unless there are more than five must-fix changes or you asked it to check facts. If you ask for your own format, such as ten bullets, you get that first, then the assumptions, anything serious or not checked, the next step and the path. Before you see it, `/goat-clarity` checks the wording, and the agent checks it against the report for missing changes, serious open points and unchecked parts.
+
+The full report is saved under `.goat-flow/logs/critiques/`. It holds the verdict, every finding with its evidence, the optional changes, what was not critiqued and how the report was checked. If that report could not be saved, the reply says why and you can choose "Show the full report".
+
+**Asking for the fixes too:** Add "then fix it" to your request, and the agent makes the small changes before it replies. The reply lists them and names the files that changed. Everything else waits for your answer. A change counts as small only when all of these are true:
+
+- The fix itself was checked against the source.
+- It changes wording or a few lines in one file that the critique read and nobody has changed since.
+- It corrects or clarifies, without changing the scope, order, requirements or behaviour.
+- It does not depend on an open choice.
+- Your project does not protect the file, and does not need to approve that many changes together.
+
+If you also say "no questions", the agent makes every must-fix change that needs no approval, because it cannot ask you first. The reply lists what it changed and what it left.
+
+**What you choose:** The last question is clickable. It shows the choices below that fit the result, as many as your app allows:
+
+| Choice | What it does |
+|--------|--------------|
+| Make every change | Makes the must-fix and optional changes |
+| Make the must-fix changes | Leaves the optional ones |
+| Make the optional changes | Appears when nothing must be fixed |
+| Make the edits my answers need | Appears when no change is listed but a choice is open |
+| Plan the fixes | Writes a plan with `/goat-plan` and edits nothing else. Appears with more than five must-fix changes |
+| Start the plan | Replaces the three choices that fix or plan the must-fix changes when a plan already covers them. It starts only the milestones that cover them, and asks you first if others have to come before |
+| Look deeper at [subject] | Looks again at the part it names. No file changes |
+| Leave it as is | Changes nothing more |
+
+Anything that does not fit can be typed, such as "make every change". You can also name the changes you want, or type "run it again" for a new critique. Your answers to the open choices decide how those changes are made, and never add one you did not choose. A change that depends on a skipped choice is left out, even from a plan. If you said no edits, none of the choices change files or write a plan.
+
+**Protected files:** If a change touches a file your project protects, the reply names it, what was checked and how to undo the change. Your click then approves it. If the reply left any of that out, the agent asks you again before the edit.
+
+**After you choose:** The agent makes the edits and reads each one again. It then tells you what changed, what could not be changed, what is left and what to do next.
 
 **Example requests:**
 
-- "Critique this plan" runs the full critique.
+- "Critique this plan" runs the full critique and changes nothing until you choose.
+- "Critique this plan, then fix it" also makes the small fixes, then asks about the rest.
 - "Check this plan for stale facts" runs planning intake. Add "and any bad ideas" to get a critique that includes a fact check.
 - "Interview me before we write the plan" runs planning intake.
 - "Critique this plan, no questions, no edits" lists each open decision with a default and writes no file.
@@ -345,13 +377,13 @@ flowchart TD
     P1 --> Generate
     Generate --> P2["Phase 2: Check the Findings\nConsensus / Split / Unique"]
     P2 --> P3["Phase 3: Settle Disagreements\nSplits and weakly supported serious findings\nget checked against the source"]
-    P3 --> P4["Phase 4: Ask the User\nClickable questions about open choices"]
-    P4 -->|"After your answers, or with nothing to ask"| P5["Phase 5: Write the Report\nConsensus + Resolved + Verified + Retracted\n+ Open Questions + What Wasn't Critiqued"]
+    P3 --> P4["Phase 4: List the Open Choices\nWhat the report assumes for each"]
+    P4 --> P5["Phase 5: Write the Report\nConsensus + Resolved + Verified + Retracted\n+ Open Questions + What Wasn't Critiqued"]
     P5 --> P55["Phase 5.5: Check the Report\n1 isolated meta-agent"]
-    P55 -->|"You choose what happens next"| P56["Phase 5.6: Record the Decision\naccepted / rejected / deferred / partial"]
+    P55 -->|"You answer everything in one sitting"| P56["Phase 5.6: Record the Decision\naccepted / rejected / deferred / partial"]
 ```
 
-**Key constraints:** MUST use real delegated sub-agent calls, not inline role-play. MUST run the meta-audit before the synthesis gate and capture outcomes only after the human responds. MUST restrict the fresh-eyes pass to artifact + evaluation criteria only (no project context). MUST include "What Wasn't Critiqued" with actual limits or a supported `none identified` statement within a declared scope; never leave it empty or invent a limit. MUST put low-confidence recommendation candidates under Open Questions until evidence supports them.
+**Key constraints:** MUST use real delegated sub-agent calls, not inline role-play. MUST run the meta-audit before asking the user anything and capture outcomes only after the human responds. MUST restrict the fresh-eyes pass to artifact + evaluation criteria only (no project context). MUST include "What Wasn't Critiqued" with actual limits or a supported `none identified` statement within a declared scope; never leave it empty or invent a limit. MUST put low-confidence recommendation candidates under Open Questions until evidence supports them.
 
 ---
 

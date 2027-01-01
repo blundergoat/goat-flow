@@ -32,19 +32,19 @@ A request to be interviewed for a plan, or to check an existing plan for stale f
 
 **Direct invocation is binding.** Raise scope concerns after synthesis.
 
-**Report-only by default.** `$goat-critique make X shorter` critiques; `then apply it` permits application after the gate. Constraints own mutation.
+**Report-only by default.** `$goat-critique make X shorter` critiques; `then fix it` permits only **Small Fixes** in `references/interactive-intake.md` before the gate.
 
 ## Step 0 - Confirm the Target
 
 goat-critique runs only full delegated mode: Phases 1-5, 5.5 meta-audit, 5.6 outcome capture, three critique sub-agents, one meta-agent.
 
 **Intake checklist:**
-- Require a concrete artifact, not a vague idea.
-- Select its Critique Rubric; ask if unclear.
+- Require a concrete artifact, not a vague idea; ask only if unclear.
+- Select the closest Critique Rubric, or Generic; tell the user which.
 - Run preamble retrieval for artifact/risk terms; record misses without broad-loading buckets.
-- **Host ownership:** The host/root context owns Phases 1-5.6. Any sub-agent, including a forked sub-agent, returns control before Phase 1 and does not apply the shared sub-agent gate conversion; it never spawns the critics itself. The host spawns agents, presents gates, and resumes Phase 5.6 after the response. Direct/chained host entry needs no delegation prompt; chained entry skips only intake confirmation.
+- **Host ownership:** The host/root context owns Phases 1-5.6. Any sub-agent, including a forked sub-agent, returns control before Phase 1 and does not apply the shared sub-agent gate conversion; it never spawns the critics itself. The host spawns agents, presents gates, and resumes Phase 5.6 after the response. Direct/chained host entry needs no delegation prompt or intake confirmation.
 - **Resume:** For saved work, apply **Saved records and recovery** in `references/rubric-examples.md` before generating critics.
-- **Differential mode detection:** For matching artifact identity within 30 days, apply **Differential baselines** in `references/rubric-examples.md`: offer prior findings and available diff to A/B; C stays cold. Phase 5 links the baseline record and reports deltas.
+- **Differential mode detection:** For matching artifact identity within 30 days, apply **Differential baselines** in `references/rubric-examples.md`: give prior findings and available diff to A/B; C stays cold. Phase 5 links the baseline record and reports deltas.
 - **Read context map:** Read only the selected rubric's `###` map under Rubric Context Maps in `references/rubric-examples.md`. Merge the selected rubric map into the fixed A/B/C split; never replace baseline context. Other reference sections load at the phase that names them.
 
 ## Phase 1 - Get Three Reviews
@@ -109,16 +109,13 @@ Otherwise follow **Cross-examination** in `references/sub-agent-directives.md`. 
 
 Mark each RESOLVED (with winner), RETRACTED (false positive confirmed) or `STILL DISPUTED`. Examiner failure, timeout or missing evidence leaves the item `STILL DISPUTED` for Phase 4. Only surviving evidenced defects set the gate.
 
-## Phase 4 - Ask the User
+## Phase 4 - List the Open Choices
 
 If the request forbids questions or edits, follow **Requests that forbid questions or edits** in `references/rubric-examples.md` here and in Phase 5.
 
-**Persist before gate:** Keep the Phase 1-3 draft in memory; save a fresh `pre-clarification` record through **Saved records and recovery** in `references/rubric-examples.md`. Do this after Phase 3 early exit too; save failures continue to the human gate.
+Open choices are disputes, trade-offs and intentional context drift. Do not ask yet; state what the report assumes for each, following **Questions During a Critique** in `references/interactive-intake.md`.
 
-Open choices are disputes, trade-offs and intentional context drift.
-
-**Questions:** BLOCKING GATE - STOP for the human. Follow **Questions During a Critique** in `references/interactive-intake.md`.
-**None:** CHECKPOINT - record "no disputes - proceeding to synthesis" and continue.
+**Save:** Keep the Phase 1-3 draft in memory; save a fresh `pre-clarification` record through **Saved records and recovery** in `references/rubric-examples.md`. Do this after Phase 3 early exit too; continue if saving fails.
 
 ## Phase 5 - Write the Report
 
@@ -131,7 +128,7 @@ Before drafting, apply Final-finding schema, Report sections and Audit payload i
 
 **Recommended Changes:** `Must fix` holds every CRITICAL and HIGH, plus any MEDIUM that would break a promised result or waste the work; the rest are `Optional`. Each item gives finding ID, one-line reason and smallest change.
 
-**Explain once:** Open each finding with two or three plain sentences: what is wrong and where, why it matters, how it was checked. Validated Findings holds each surviving finding once, grouped consensus, resolved splits, Phase 4 human-directed, verified unique, with its Final-finding schema fields. Other sections cite the finding ID and add only what they own.
+**Explain once:** Open each finding with two or three plain sentences: what is wrong and where, why it matters, how it was checked. Validated Findings holds each surviving finding once, grouped consensus, resolved splits, verified unique, with its Final-finding schema fields. Other sections cite the finding ID and add only what they own.
 
 **Open questions:** Items with INFERRED-only evidence, inconclusive single-agent findings, or unvalidated assumptions go here - not as recommendations. Each open question states: confidence, evidence needed to resolve, revisit trigger.
 
@@ -141,11 +138,11 @@ Before drafting, apply Final-finding schema, Report sections and Audit payload i
 
 **Phase 5.5 - Check the Report (meta-audit).** Give the 2-call meta-agent a self-contained packet: frozen draft with `report_revision`, selected dimensions, and the reference pack's complete Meta-audit rubric (including Packet vocabulary), Final-finding schema, and Audit payload identity. It grades only that packet. Each of its nine checks passes or fails. `## Auto-Detected Issues` names failures; when all nine pass, write exactly `No failed meta-audit checks.` Never invent issues. Put `Report checks passed: N of 9` beside it; corrections edit the report only.
 
-**Persist final:** Unless edits are forbidden, save the audited report before this gate as a fresh `finalized` record through **Saved records and recovery**.
+**Persist final:** Unless edits are forbidden, make requested **Small Fixes**, then save the audited report as a fresh `finalized` record through **Saved records and recovery**.
 
-**BLOCKING GATE:** Send the reply and ask the **Final question** in `references/interactive-intake.md`. "Options: (A) apply Must fix (omit if none), (B) dig deeper, (C) re-run, (D) close. Default: D. Say 'apply all' to include Optional." Picking (A) is the explicit apply instruction Constraints require, authorizing only that group; "apply all" adds Optional; named findings authorize only those. Ask First boundaries still need their own approval. After plan critique, suggest `/goat-plan`.
+**BLOCKING GATE:** Send the reply, then ask every open choice and the **Final question** per **Questions During a Critique** in `references/interactive-intake.md`, which says when to ask nothing. "Options: (A) apply, (B) dig deeper, (C) re-run, (D) close. Default: D." Picking (A) is the explicit apply instruction Constraints require, authorizing only the group it names; named findings authorize only those. Ask First boundaries need their own approval unless named per its **Protected files**. After plan critique, suggest `/goat-plan`.
 
-**Phase 5.6 - Record the Decision (outcome capture).** After the host receives the human's A/B/C/D pick, save a fresh linked `outcomes` record using **Saved records and recovery**. Only chosen changes → accepted.
+**Phase 5.6 - Record the Decision (outcome capture).** After the host receives the human's A/B/C/D pick, follow **After the Choice** in `references/interactive-intake.md` and save a fresh linked `outcomes` record using **Saved records and recovery**. Only chosen changes → accepted.
 
 ## Critique Rubrics
 
@@ -163,11 +160,11 @@ Match rubric to artifact type. Dimensions marked **[M]** are mandatory and **[O]
 
 - Critique MUST run in one mode: full delegated, Phases 1-5 plus 5.5/5.6, three critique sub-agents plus one meta-agent.
 - Explicit `$goat-critique` or `/goat-critique` invocation IS consent to spawn sub-agents and the full protocol for critique. Do NOT ask again.
-- Report-only by default. Do not mutate the target artifact or committed files unless the user separately says to apply, edit, update, fix, or otherwise implement. If interrupted, freeze writes.
-- MUST Spawn all three sub-agents in a single parallel batch. Preserve separate input payloads and no result sharing.
+- Do not mutate the target artifact or committed files unless the user asks to apply, edit, update, fix, or implement; before the gate, that covers only **Small Fixes** or, if questions are forbidden, unprotected Must fix. If interrupted, freeze writes.
+- MUST Spawn all three sub-agents in one parallel batch. Preserve separate input payloads and no result sharing.
 - MUST set max 5 tool-call budget per critique sub-agent. Do not claim mechanical enforcement when counts are unavailable.
 - MUST log per spawned critique/cross-exam/meta agent: id/handle if exposed, calls/limit, or unavailable markers.
-- MUST Scan Agent C output before other Phase 2 work using **Fresh-eyes boundary and recovery**, including its permitted payload and shared replacement counter.
+- MUST Scan Agent C output before other Phase 2 work using **Fresh-eyes boundary and recovery**.
 - MUST Check sub-agent completeness against `references/sub-agent-directives.md`, including a clean-result attestation after one documented second pass. Phase 2 owns the bounded repair; never reset C's allowance.
 - MUST enforce cross-examination budget: Max 3 cross-examination agents total, max 3 tool calls per agent.
 - Recommendations are never auto-applied. After synthesis, stop. Do not enter implementation mode without an explicit apply request.
@@ -194,7 +191,7 @@ The saved record holds every section, empty ones as `none`. Chat gets only the t
 ## Fact Check  <!-- on request -->
 ## Open Questions
 ## What Wasn't Critiqued
-## Human Decisions  <!-- finding ID + Phase 4 answer -->
+## Human Decisions  <!-- open choice + assumption -->
 ## How This Was Checked
 ## Delegation Evidence  <!-- ids/handles + tool-call counts or unavailable markers -->
 ## Critique Rubric

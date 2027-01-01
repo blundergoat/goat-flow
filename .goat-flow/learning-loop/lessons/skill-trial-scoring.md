@@ -1,6 +1,6 @@
 ---
 category: skill-trial-scoring
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 ---
 
 **Scope:** Scoring skill-trial results: check produced output with its validator, run every evaluation fixture and re-derive each count, and recover capped counts from independent attempt receipts. Trial design, behavioural claims and baselines are [skill-trial-evidence.md](skill-trial-evidence.md).
@@ -24,7 +24,7 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 **Status:** active | **Created:** 2026-09-07 | **Evidence:** OBSERVED
 **Severity:** CORRECTNESS
 **Decision changed:** Execute every evaluation fixture and re-derive run counts from artifacts before any claim rests on them; a scorer and its fixtures are graded material, not scaffolding.
-**Incident count:** 28 | **Latest occurrence:** 2026-12-31
+**Incident count:** 29 | **Latest occurrence:** 2027-01-01
 **Trigger phase:** VERIFY
 **Caught at:** VERIFY
 
@@ -69,6 +69,8 @@ General evidence claims belong in [agent-evidence-claims.md](agent-evidence-clai
 - **Recurrence 2026-12-20 (Clarity assessments):** The scorer credited a fenced example, overlooked a conflicting numbered assessment and stripped literal underscores from a backticked function name. Test formatted decisions alongside examples, conflicts and different identifiers. Replay the saved answers before relying on the score. See `evals/lib/case.mjs` (search: `reportsCompliantComment`) and `test/unit/evals-reference-boundaries.test.ts` (search: `leaving a compliant comment alone`).
 
 - **Recurrence 2026-12-31:** In one QA trial a 77-segment shell command exceeded the inspection limit and never wrote the scenario plan. Four score rows failed because the plan was missing. Keep the failed sample in the score. Check that the file exists before diagnosing the estimates. Use a file tool for long Markdown tables and run checks separately. See `src/hooks/policy-input.mts` (search: `function policySegmentCountRefusal`) and `evals/fixtures/scenario-plan/build.mjs` (search: `function collectScenarioPlan`).
+
+- **Recurrence 2027-01-01:** A critique trial expected agents to correct a script path and change nothing else on that line. The fixture's script had no execute permission, so the expected fix would still have failed. All three runs added `bash`, and the exact-text checker failed the first two it read. Before the first run, apply each expected fix to the fixture and run the result. Keep the strict result when you correct the checker. See `workflow/skills/goat-critique/references/interactive-intake.md` (search: `you checked the fix itself against the source`).
 
 ## Lesson: Recover capped study counts from independent attempt receipts
 

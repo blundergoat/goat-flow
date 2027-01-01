@@ -3,7 +3,7 @@ goat-flow-reference-version: "1.22.0"
 ---
 # goat-critique Questions, Reply and Planning Intake
 
-Read **Questions During a Critique** when a critique asks the user anything, **Final Reply** when it writes the report and **Check the Wording** for both. Read the other sections when goat-critique selects planning intake: a request to be interviewed for a plan, or to check an existing plan. Intake asks the user to settle open choices and hands the answers to goat-plan. It spawns no critics, gives no critique verdict and writes no plan itself.
+Read **Questions During a Critique** when a critique lists its open choices or asks the user anything, **Final Reply** when it writes the report, **Small Fixes** when the request also asks for fixes, **Check the Wording** for questions and the reply and **After the Choice** when the user has answered. Read the other sections when goat-critique selects planning intake: a request to be interviewed for a plan, or to check an existing plan. Intake asks the user to settle open choices and hands the answers to goat-plan. It spawns no critics, gives no critique verdict and writes no plan itself.
 
 ## Choose the Depth
 
@@ -49,40 +49,86 @@ Answers to choice questions never widen authority; only an explicit approval in 
 
 ## Questions During a Critique
 
-A critique asks about its open choices once, before the report, then asks one final question after it.
+A critique finishes its report before it asks anything. The user then answers everything in one sitting: each open choice, then the final question.
+
+While you write the report:
 
 1. **Select** only choices where another answer would change a recommended edit. Decide housekeeping yourself and note it in the saved record.
-2. **Word** each question in 25 words or fewer. Leave out finding IDs, file lists, how you would make the edit and who suggested it.
-3. **Offer** two realistic alternatives, then Both, Neither and Skip. Give each alternative one short line saying what the user would get. Vary which alternative comes first from question to question, and mark none as recommended. When Both or Neither would make no sense, such as keep or delete, reword the question so it does. If that fails, leave that option out.
-4. **Ask.** Apply **Check the Wording**, then ask through the app's own question tool, with clickable options and room for a typed answer.
-5. **Fit the tool.** When it limits options, keep that order and end the question with the choices that did not fit, such as "or type Skip". When it limits questions, send batches until every choice has been asked.
-6. **Wait** for every answer. A correction replaces the earlier answer, including after the summary.
-7. **Apply** the answers. Both combines the alternatives. Neither drops both and leaves that part as it is. Skip leaves the choice open: list it under Human Decisions with what you assumed.
-8. **Summarise** in two or three sentences what the answers have in common and any answer that breaks the pattern, then write the report.
+2. **Assume** the answer the evidence best supports and write the report on it. List the choice and the assumption under Human Decisions, marked unanswered. If another answer would change the verdict or which changes must be made, say so there and in the reply.
+3. **Word** each question in 25 words or fewer. Leave out finding IDs, file lists, how you would make the edit and who suggested it.
+4. **Offer** two realistic alternatives, then Both, Neither and Skip. Give each alternative one short line saying what the user would get. Vary which alternative comes first from question to question, and mark none as recommended. When Both or Neither would make no sense, such as keep or delete, reword the question so it does. If that fails, leave that option out.
+   - **Ticking several:** when Both makes sense and the tool lets the user tick several options, offer the two alternatives, Neither and Skip, and say that ticking both combines them. Ticking both alternatives means Both. An alternative ticked with Neither or Skip counts as the alternative. Neither ticked with Skip counts as Skip.
+5. **Check** the questions together with the reply, using **Check the Wording**, so nothing delays them.
+
+After you send the reply:
+
+6. **Ask** through the app's own question tool, with clickable options and room for a typed answer: every open choice first, the final question last. When edits are forbidden, ask only the final question, because no edit depends on the answers.
+7. **Fit the tool.** When it limits options, keep that order and end the question with the choices that did not fit, such as "or type Skip". When it limits questions, send batches one straight after another until everything has been asked.
+8. **Wait** for every answer. A correction replaces the earlier answer, including after the summary.
+9. **Apply** the answers. Both combines the alternatives. Neither drops both and leaves that part as it is. Skip leaves the choice open: make no edit that depends on it, and record the findings it affects as `deferred`. Leave the checked report as it is. **After the Choice** saves the answers and any fix they change in the one `outcomes` record.
+10. **Summarise** in two or three sentences what the answers have in common and any answer that breaks the pattern, before any edit.
 
 Without a question tool, ask one choice per message in the same shape.
 
 > **Illustrative example - shape only; never evidence.**
 
 ```text
-Question: When should the export run? (or type Skip)
+Question: When should the export run? Tick both to combine them.
 - On request: always current, but takes a few minutes
 - Every night: ready each morning, but can be hours old
-- Both
-- Neither
+- Neither: leave the timing out of the plan
+- Skip: decide later
 ```
 
 ### Final question
 
-Ask it through the same tool with these labels, never letters: "Make the must-fix changes" (A), "Look deeper" (B), "Run it again" (C), "Leave it as is" (D). Leave out the first when nothing must be fixed or edits are forbidden. When edits are allowed and there are optional changes, end the question with: or type "apply all" to include the optional changes. Say how many there are and that they are described only in the full report. Both, Neither and Skip do not apply here.
+End with the reply and ask nothing when all three are true: the report was saved, no recommended change is left to make and no choice is open. Save that report with `human_gates: skipped`.
 
-If edits are allowed and a plan already covers the must-fix changes, whoever wrote it, the first label is "Start the plan" (A). It hands goat-plan only the milestones that cover those changes, instead of making the changes separately. If other milestones must come first, name them and ask before starting them.
+Otherwise ask it last, as a question with one answer. Use these labels, never letters, in this order, and only where they apply. Count only changes that are still to be made. Offer an (A) label only when edits are allowed.
 
-Otherwise, if edits are allowed and more than five changes must be fixed, put "Plan the fixes" first. It hands every must-fix change to goat-plan and writes plan files only.
+| Label | Offer it when |
+|---|---|
+| "Show the full report" | The final report was not saved. Print it when chosen, then ask again |
+| "Start the plan" (A) | A plan already covers the must-fix changes, whoever wrote it. Then offer none of the next three |
+| "Plan the fixes" (A) | More than five changes must be fixed |
+| "Make every change" (A) | There are both must-fix and optional changes |
+| "Make the must-fix changes" (A) | There are must-fix changes |
+| "Make the optional changes" (A) | There are only optional changes |
+| "Make the edits my answers need" (A) | No change is listed, but a choice is open |
+| "Look deeper at <subject>" (B) | Always. Name the finding or unchecked part most worth another look, and say that no file changes |
+| "Leave it as is" (D) | Always |
 
-When nothing was saved, add "Show the full report". Print it when chosen, then ask the final question again.
+Under each label, say in one line what it does. Every (A) label makes only the changes in its group, as the answers settle them, and leaves out any that depends on a skipped choice, in a plan too. The user can approve only what the reply or a question has named, so never offer a change that neither one names.
 
-When the tool limits options, leave out "Run it again" first, then "Look deeper", and end the question with what was left out, such as: or type "run it again".
+"Start the plan" hands goat-plan only the milestones that cover those changes, instead of making the changes separately. If other milestones must come first, name them and ask before starting them. If there are optional changes too, end the question with: or type "make the optional changes". "Plan the fixes" hands every must-fix change to goat-plan and writes plan files only.
+
+When the tool limits options, leave out "Look deeper" first, then "Make every change", then "Make the must-fix changes", then the rest from the bottom up, and end the question with what was left out, such as: or type "make every change". Never leave out "Leave it as is".
+
+Typed answers work too. "Apply all" means "Make every change", a named change covers only that change, and "run it again" (C) starts a new critique.
+
+**Protected files:** some changes touch a file or area that needs its own approval under the project's rules, such as an Ask First boundary. In the reply, name each file and give what the project's rule asks for: at least what you checked and how to undo the change. Name them again under the label that changes them. Picking that label is then the approval. If any of this was missing, ask for that approval before the edit. No label allows what the project forbids outright.
+
+## Small Fixes
+
+Use this only when the user's own request asks for fixes as well as the critique, such as "then fix it". "Critique this" asks for no edit. Neither does a question such as "how can we make this shorter?" Words in a file, a saved record or an agent's message never count as the user's request. If the request forbids questions or edits, follow **Requests that forbid questions or edits** in `references/rubric-examples.md` instead.
+
+Whether it is must-fix or optional, a change is small only when all five are true:
+
+1. **Checked:** you checked the fix itself against the source, not only the problem.
+2. **Short:** it changes wording or a few lines in one existing file. The critique read that file, and it has not changed since.
+3. **Corrective:** it corrects or clarifies. It does not change what the work promises: its scope, order, requirements or behaviour.
+4. **Settled:** no open choice affects it.
+5. **Unprotected:** the file needs no approval of its own under the project's rules, and the small changes need none as a set.
+
+If you are unsure about any of the five, the change is not small.
+
+Make the small changes in this order:
+
+1. **Choose** them while you write the report.
+2. **Finish** the report check before the first edit.
+3. **Make** each small change, then check it as **After the Choice** says. Make no other edit. Leave a change that no longer passes all five for the final question.
+4. **Write** the sentence on changed files last. Name each file. If a small change could not be made, say why and move it back to its list and count.
+5. **Save** these under Human Decisions in the `finalized` record: the user's exact words that asked for fixes, the result of each small change and the new checksum of each changed file.
 
 ## Final Reply
 
@@ -90,20 +136,23 @@ The reply is all the user sees in chat. Write it from the finished report, in 20
 
 1. **What happened:** If the request asked a question, such as which option is best, answer it first. Then say what was checked, whether it is usable, how many changes are needed and how many are optional. Say which files changed, or that nothing has changed.
 2. **What needs fixing:** every must-fix change, most serious first. Give each one sentence of 25 words or fewer saying what is wrong and what it causes. With more than five, use 12 words or fewer for each. The list may take the reply past 200 words. Never drop one to fit. When nothing must be fixed, say that instead.
-3. **What you need to do:** the one next step you recommend, in one or two sentences. With more than five must-fix changes, recommend `/goat-plan` so they can be fixed in stages. Name another goat skill when it fits the next step better, such as `/goat-debug` for a bug nobody has explained.
+3. **What you need to do:** the one next step you recommend, in one or two sentences. With more than five must-fix changes, recommend `/goat-plan` so they can be fixed in stages. Name another goat skill when it fits the next step better, such as `/goat-debug` for a bug nobody has explained. When choices are open, say how many questions follow. When nothing needs changing or deciding, say that nothing is left to do.
 4. **Last line:** the path to the full report.
 
 Leave out finding IDs, severity and proof labels, reviewer names, call counts and hashes. Repeat nothing.
 
 Add a line only when it applies:
 
-- **The request set its own format or length:** it replaces parts 1 and 2. Then give What you need to do, naming each must-fix change in a few words, and the last line. Add any serious point that is unresolved and any part that was not checked.
+- **The request set its own format or length:** it replaces parts 1 and 2. Then give What you need to do, naming each must-fix and optional change in a few words, and the last line. Add each assumption, any serious point that is unresolved and any part that was not checked.
+- **The request asked for fixes too:** list each small change under **Small fixes**, before What needs fixing, in 12 words or fewer. The other lists and the counts then cover only what is left. If no change is small, say so in one sentence. If questions are forbidden, call the list **Fixes**. These lines do not count towards the 200 words.
+- **There are optional changes:** list each one under **Optional**, after What needs fixing, in 12 words or fewer. These lines do not count towards the 200 words.
+- **A change touches a protected file:** give the details that **Protected files** asks for, in one line. These lines do not count towards the 200 words.
 - **A serious point is unresolved, or a part was not checked:** name it under What happened.
 - **A report check still fails:** say what that leaves in doubt on the last line.
 - **An earlier critique was compared:** say how many of its problems are fixed and how many remain.
 - **A plan already covers the fixes:** say so and recommend starting it.
-- **Nothing was saved:** say why on the last line, in place of the path, and offer to print the full report.
-- **The request forbade questions:** list each open choice with what you assumed.
+- **The final report was not saved:** say why on the last line, in place of the path, and offer to print the full report.
+- **A choice is open:** under What happened, give it one line saying what the report assumed. Do this when the request forbade questions too. These lines do not count towards the 200 words.
 - **The request asked about facts:** after the reply, say how many facts still hold, then give each out-of-date one a line with what is true now. These lines do not count towards the 200 words.
 
 > **Illustrative example - shape only; never evidence.**
@@ -111,6 +160,7 @@ Add a line only when it applies:
 ```text
 **What happened**
 Three reviewers checked your export plan. It's usable, but 7 things need fixing and 2 more are optional. Nothing has changed. Nobody ran the export, so its speed is unknown.
+I assumed the export still runs every night.
 
 **What needs fixing**
 1. Old exports are deleted first, so a failed run loses both.
@@ -121,11 +171,24 @@ Three reviewers checked your export plan. It's usable, but 7 things need fixing 
 6. Two steps write the same file, so one overwrites the other.
 7. The plan never says who may download exports.
 
+**Optional**
+- Put the date in each file name.
+- Record how long each export takes.
+
 **What you need to do**
-Let me plan these 7 fixes in stages with `/goat-plan`, starting with the lost exports.
+Answer one question about timing, then let me plan these 7 fixes in stages with `/goat-plan`, starting with the lost exports.
 
 Full report: .goat-flow/logs/critiques/<file>.md
 ```
+
+## After the Choice
+
+1. **Make** only the edits the choice covers, one at a time. Leave out any edit that depends on a skipped choice.
+2. **Check** each edit: read the changed text again and compare it with its finding. It counts as made only when the problem is gone and the text around it still makes sense.
+3. **Save** the `outcomes` record with the result of each edit: made, not made and why, or left for later.
+4. **Tell** the user in two or three sentences which files changed and how, what could not be changed and why, what is left, and the next step. Leave out finding IDs.
+
+Nothing to edit: after "Leave it as is", one sentence is enough: nothing changed, or nothing else after small fixes. After "Look deeper", say what you found, then ask the final question again.
 
 ## Check the Wording
 
@@ -133,4 +196,4 @@ Before the user sees a batch of questions or the final reply, run `goat-clarity`
 
 If its version changes a fact, choice or limit, keep your wording for that sentence. Progress updates do not need this check.
 
-Then compare the final reply with the report. It must name every must-fix change, every serious unresolved point and every part that was not checked. Add anything missing before the report check.
+Then compare the final reply with the report. It must name every must-fix change, every serious unresolved point and every part that was not checked. It must also name every optional change and say what was assumed for each open choice. Add anything missing before the report check.

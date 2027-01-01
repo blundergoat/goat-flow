@@ -484,9 +484,8 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         [
           /`Must fix` holds every CRITICAL and HIGH, plus any MEDIUM that would break a promised result or waste the work; the rest are `Optional`/u,
           /finding ID, one-line reason and smallest change/u,
-          /\(A\) apply Must fix[^\n]*Default: D\. Say 'apply all' to include Optional/u,
-          /authorizing only that group/u,
-          /"apply all" adds Optional; named findings authorize only those/u,
+          /\(A\) apply[^\n]*Default: D/u,
+          /authorizing only the group it names; named findings authorize only those/u,
           /Only chosen changes → accepted/u,
         ],
         skillPath,
@@ -496,7 +495,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
           skillPath.replace(/SKILL\.md$/u, "references/rubric-examples.md"),
           "Saved records and recovery",
         ),
-        /A or plan choices record Must fix as `accepted` and the rest as `deferred`\. "Apply all" accepts both groups; naming findings accepts only those named/u,
+        /A choice records its group as `accepted`, the rest as `deferred`; plan choices name Must fix, "Make every change" both groups\. Naming findings accepts only those named[^\n]*Record whether each accepted edit was made/u,
         skillPath,
       );
     });
@@ -960,6 +959,12 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       assert.match(
         referenceGuidance,
         /are report-only by default/,
+        referencePath,
+      );
+      // One request can ask goat-critique for the review and the fixes, so its exception must be stated where the ban is.
+      assert.match(
+        referenceGuidance,
+        /without a separate apply, edit, update, fix, or implement instruction, except fixes `\/goat-critique` permits in the same request/,
         referencePath,
       );
       assert.match(

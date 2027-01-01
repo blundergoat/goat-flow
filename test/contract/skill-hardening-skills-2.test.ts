@@ -700,7 +700,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
             /If its effect on meaning is uncertain, treat it as a content change/u,
             // The report path is known only after the audit, so adding it must not cancel the check of the reply.
             /payload is the complete final report content, `## Reply` included/u,
-            /audit wrapper, with the reply's last line/u,
+            /audit wrapper, with the reply's last line and its sentence on changed files, and the results of \*\*Small Fixes\*\*/u,
             /recheck within that same allowance or present the revision as unaudited/u,
           ],
           referencePath,
@@ -893,7 +893,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         "Saved records and recovery",
       );
       assert.match(
-        readMarkdownSection(skillPath, "Phase 4 - Ask the User"),
+        readMarkdownSection(skillPath, "Phase 4 - List the Open Choices"),
         /keep.*Phase 1-3.*in memory.*fresh `pre-clarification` record.*Saved records and recovery.*Phase 3 early exit/isu,
         skillPath,
       );
@@ -940,7 +940,8 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         [
           /Report-only by default/,
           /Do not mutate the target artifact/,
-          /user separately says to apply, edit, update, fix/,
+          /unless the user asks to apply, edit, update, fix[^\n]*before the gate, that covers only \*\*Small Fixes\*\* or, if questions are forbidden, unprotected Must fix/,
+          /`then fix it` permits only \*\*Small Fixes\*\* in `references\/interactive-intake\.md` before the gate/,
           /Recommendations are never auto-applied/,
           /After synthesis, stop/,
           /Do not enter implementation mode/,

@@ -13,7 +13,7 @@ Goat-* Step 0 replaces READ and selects depth. SCOPE gates writes by mode or app
 
 ## Report-Only Skill Contract
 
-`/goat-critique`, `/goat-review`, `/goat-qa`, and `/goat-security` are report-only by default: findings and required gitignored artifacts. They MUST NOT mutate the target artifact or committed files without a separate apply, edit, update, fix, or implement instruction. `/goat-qa` may also run the target project's existing checks; they may create their usual untracked outputs. Stop and report changes to tracked files or to any untracked file that existed before the first check.
+`/goat-critique`, `/goat-review`, `/goat-qa`, and `/goat-security` are report-only by default: findings and required gitignored artifacts. They MUST NOT mutate the target artifact or committed files without a separate apply, edit, update, fix, or implement instruction, except fixes `/goat-critique` permits in the same request. `/goat-qa` may also run the target project's existing checks; they may create their usual untracked outputs. Stop and report changes to tracked files or to any untracked file that existed before the first check.
 
 ## Durable Local Text Redaction
 
@@ -23,15 +23,15 @@ Narrative records: session, handoff, critique, review, quality, security, or exp
 
 **Bug-report exception:** fresh reports, explicitly authorized revisions and their index rows use the selected plan's `investigation-notes/` per `github-bug-issues.md` → Saving a report.
 
-The hash-only `redactEvidenceText` API is not a readable scrubber. Redaction reduces leakage; it is neither DLP nor secret review.
+The hash-only `redactEvidenceText` is not a readable scrubber. Redaction reduces leakage; it is neither DLP nor secret review.
 
-Bounded temporary machine diagnostics retain schema until sanitized extraction; they are neither durable narrative nor proof. Binary captures need separate review; prose redaction cannot inspect pixels. Source, code, and configuration use scoped editing/validation, not prose redaction.
+Bounded temporary machine diagnostics retain schema until sanitized extraction, never as durable narrative or proof. Binary captures need separate review. Source, code, and configuration use scoped editing/validation, not prose redaction.
 
 ## Severity Scale
 
 SECURITY > CORRECTNESS > INTEGRATION > PERFORMANCE > STYLE
 
-Order by severity, not discovery order.
+Order by severity, not discovery.
 
 ## Engineering Standards
 
