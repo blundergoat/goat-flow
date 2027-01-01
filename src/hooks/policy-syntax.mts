@@ -45,6 +45,11 @@ import {
   normalizePolicyFlockPrefix,
 } from "./policy-prefixes.mjs";
 
+/** Refusal for a command whose program the guards cannot find. An unquoted variable after a wrapper is its most common cause. */
+export const syntaxRefusal =
+  "Cannot inspect command syntax; use a literal executable and supported wrapper options. " +
+  'After a wrapper such as timeout, put a variable in double quotes, e.g. timeout 60 "$BIN" --version.';
+
 // A redirection word on its own (`2>`, `{fd}>`, `&>>`) takes the next word as its target; an attached form (`>out`) is complete by itself.
 const redirectionOperatorWord =
   /^(?:(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:<<<|<<-|<<|<>|>>\||>>|>\||>&|<&|>|<)|&>>|&>)$/u;

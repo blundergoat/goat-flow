@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -771,33 +772,30 @@ describe("binary coverage gaps cannot release secrets", () => {
     });
   });
 
-  it("blocks forced-binary text even after a successful binary check", () => {
-    withTempRepo((root) => {
-      writeFile(root, ".gitattributes", "settings.env -diff\n");
-      writeFile(root, "settings.env", "MODE=baseline\n");
-      commitAll(root, "add forced binary baseline");
-      writeFile(root, "settings.env", BINARY_GLB_HEADER);
-      assert.equal(runStop(root, false).status, 0);
-      assert.deepEqual(replayRecords(root), []);
+  for (const baseline of ["attribute", "binary-head"] as const) {
+    it(`ends the turn for clean working text behind ${baseline} and blocks a password added to it`, () => {
+      withTempRepo((root) => {
+        // Nothing is staged yet, as when an agent replaces a stray NUL byte or updates a lock file marked `-diff`.
+        if (baseline === "attribute")
+          writeFile(root, ".gitattributes", "settings.env -diff\n");
+        writeFile(
+          root,
+          "settings.env",
+          baseline === "attribute" ? "MODE=old\n" : BINARY_GLB_HEADER,
+        );
+        commitAll(root, "add hidden baseline");
+        writeFile(root, "settings.env", "MODE=new\n");
+        const clean = runStop(root, false);
+        assert.equal(clean.status, 0, clean.stderr);
 
-      // The agent turns the file back into text: Git still calls it binary, but it has no NUL byte to identify it.
-      writeFile(root, "settings.env", "MODE=changed\n");
-      const unavailable = runStop(root, true);
-      assert.equal(unavailable.status, 2, unavailable.stderr);
-      assert.match(
-        String(unavailable.stderr),
-        /binary check could not finish for the working copy.*Git diff attributes/u,
-      );
-      assert.doesNotMatch(
-        String(unavailable.stderr),
-        /repeated-Stop state unavailable/u,
-      );
-      assert.deepEqual(replayRecords(root), []);
-
-      writeFile(root, "settings.env", BINARY_GLB_HEADER);
-      assert.equal(runStop(root, true).status, 0);
+        writeFile(root, "settings.env", `MODE=new\n${PASSWORD_LINE}`);
+        assertBlocksEveryStop(
+          root,
+          /blocked credential assignment \(DB_PASSWORD\) in settings\.env \(line 2\)/u,
+        );
+      });
     });
-  });
+  }
 
   // The fixture writes both old Windows staging paths as files. Stop must still read the index without using either path.
   it(
@@ -922,14 +920,22 @@ syncBuiltinESMExports();
   ] as const) {
     it(`rejects ${operation} even when the size and bytes stay unchanged`, () => {
       withTempRepo((root) => {
-        writeFile(root, "settings.env", BINARY_GLB_HEADER);
-        assert.equal(runStop(root, false).status, 0);
-        withScannerFileFault(operation, (environment) => {
-          const result = runStop(root, true, environment);
-          assert.equal(result.status, 2, result.stderr);
-          assert.match(String(result.stderr), /binary check could not finish/u);
-          assert.deepEqual(replayRecords(root), []);
-        });
+        writeFile(root, ".gitattributes", "settings.env -diff\n");
+        writeFile(root, "settings.env", "MODE=old\n");
+        commitAll(root, "add hidden baseline");
+        for (const content of [BINARY_GLB_HEADER, "MODE=new\n"]) {
+          writeFile(root, "settings.env", content);
+          assert.equal(runStop(root, false).status, 0);
+          withScannerFileFault(operation, (environment) => {
+            const result = runStop(root, true, environment);
+            assert.equal(result.status, 2, result.stderr);
+            assert.match(
+              String(result.stderr),
+              /binary check could not finish/u,
+            );
+            assert.deepEqual(replayRecords(root), []);
+          });
+        }
       });
     });
   }
@@ -968,6 +974,8 @@ describe("large binary gaps are scanned, not stuck", () => {
       writeFile(root, "settings.env", largeBinary(""));
       commitAll(root, "add large binary baseline");
       // Printing the old binary would pass Git's output limit and block text that is clean.
+      writeFile(root, "settings.env", "MODE=clean\n");
+      assertWarnsOnly(root);
       restageHiddenText(root, "MODE=clean\n");
       assertWarnsOnly(root);
       restageHiddenText(root, CONFLICT_TEXT);
@@ -1007,6 +1015,32 @@ describe("large binary gaps are scanned, not stuck", () => {
       assert.equal(runStop(root, true).status, 0);
     });
   });
+
+  it(
+    "rechecks a staged binary when its working copy is unreadable",
+    {
+      skip:
+        (process.platform === "win32" || process.getuid?.() === 0) &&
+        "needs a file that the current user cannot open",
+    },
+    () => {
+      withTempRepo((root) => {
+        writeFile(root, "scene.glb", "old\n");
+        commitAll(root, "add baseline");
+        writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+        runGit(root, ["add", "scene.glb"]);
+        writeFile(root, "scene.glb", Buffer.from("\0new"));
+        chmodSync(join(root, "scene.glb"), 0);
+        const { result } = runWithGitClock(root, "restage-unreadable");
+        assert.equal(result.status, 2, String(result.stderr));
+        assert.match(
+          String(result.stderr),
+          /scene\.glb.*Retry when it is stable/u,
+        );
+        assert.deepEqual(replayRecords(root), []);
+      });
+    },
+  );
 
   it("blocks a working-only marker while the staged binary stays clean", () => {
     withTempRepo((root) => {

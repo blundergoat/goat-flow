@@ -543,6 +543,41 @@ function parseCapabilities(
 }
 
 /**
+ * Key negotiated features by the selected program and its config root.
+ *
+ * @param command - selected analyzer
+ * @param root - config folder it runs from
+ * @returns key for the features learned during this hook run
+ */
+export function capabilityKey(command: AnalyzerCommand, root: string): string {
+  return JSON.stringify([command.path, root]);
+}
+
+/**
+ * Reuse the first scan's protocol and analyzer identity to avoid a separate capability probe.
+ *
+ * @param reply - result of the first scan for this analyzer and config root
+ * @param changedRangesFlag - flag that carried the edited lines, or undefined for a whole-file scan
+ * @returns the inferred capabilities, or null to probe if the protocol, analyzer name or requested range mode is unconfirmed
+ */
+export function scanCapabilities(
+  reply: AnalyzerReply,
+  changedRangesFlag?: string,
+): Extract<Capabilities, { version: string }> | null {
+  const output = reply.invalid ? null : parseReply(reply.stdout);
+  const version = output?.contractVersion;
+  if (!output || (version !== "gruff.hook.v1" && version !== "gruff.hook.v2"))
+    return null;
+  const identity = advertisedIdentity(output);
+  if (!identity.analyzerName) return null;
+  if (!changedRangesFlag) return { version, ...identity };
+  // An analyzer that ignored the flag would pass off whole-file findings as the edit's own.
+  return object(output.run).mode === "changed-ranges"
+    ? { version, changedRangesFlag, ...identity }
+    : null;
+}
+
+/**
  * Probe an analyzer's hook protocol, spawning it only when this hook run has no result for the same analyzer path and root.
  *
  * @param command - analyzer to run; its path keys the cache and starts the retry command in a failure message
@@ -559,7 +594,7 @@ export async function capabilities(
   cache: Map<string, Capabilities>,
   deadlineMs: number,
 ): Promise<Capabilities> {
-  const key = JSON.stringify([command.path, root]);
+  const key = capabilityKey(command, root);
   const known = cache.get(key);
   if (known) return known;
   const args = ["hook", "--capabilities", "--format", "json"];

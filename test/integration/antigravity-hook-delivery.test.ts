@@ -295,12 +295,13 @@ function assertAntigravityGruffExpiryOutcomes(
     elevenMinutesAgo,
     elevenMinutesAgo,
   );
+  // This conversation already heard that TypeScript has no config, so a Rust file shows that the fresh path arrived.
   invoke("gruff-code-quality", "PostToolUse", {
-    toolCall: { name: "edit_file", args: { Path: join(root, "fresh.ts") } },
+    toolCall: { name: "edit_file", args: { Path: join(root, "fresh.rs") } },
   });
   const combinedText = systemMessage(gruff("test-one"));
   assert.equal(combinedText.match(/expired-edit-queue/gu)?.length, 1);
-  assert.match(combinedText, /fresh\.ts/u);
+  assert.match(combinedText, /fresh\.rs/u);
   assert.doesNotMatch(combinedText, /stale\.ts|unrelated\.ts/u);
   assert.deepEqual(readdirSync(queue), []);
 

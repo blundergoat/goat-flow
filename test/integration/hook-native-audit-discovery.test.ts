@@ -220,6 +220,7 @@ function verifyNativeCaller(context: TestContext, provider: Provider) {
       import assert from "node:assert/strict";
       import { readFileSync, appendFileSync } from "node:fs";
       import { argv, cwd } from "node:process";
+      process.exitCode = await 0;
       const input=JSON.parse(readFileSync(0,"utf8"));
       const command=input.tool_input?.command??input.toolArgs?.command??input.toolCall?.args?.CommandLine;
       assert.ok(${JSON.stringify(commands)}.includes(command));

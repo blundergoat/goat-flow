@@ -299,6 +299,8 @@ export function isPolicySecretFileTool(tool) {
         "grep_search",
     ].includes(asciiLowerCase(tool));
 }
+/** The way out of every length limit; running a saved script file is allowed by both guards. */
+const longCommandAdvice = "Save long text or a script with the file tool and use the file in the next call, or split the commands into smaller calls.";
 /**
  * Enforce UTF-8 byte ceilings after the caller has confirmed and masked quoted heredoc data.
  *
@@ -310,12 +312,12 @@ export function isPolicySecretFileTool(tool) {
 export function policyCommandSizeRefusal(command, maskedCommand, boundedQuotedData = false) {
     const commandBytes = Buffer.byteLength(command, "utf8");
     if (commandBytes > 262144)
-        return "Command exceeds the 262144-byte policy inspection limit. Split executable commands into smaller independent calls or use a supported script route; send report data through the approved stdin/file transport.";
+        return `Command exceeds the 262144-byte policy inspection limit. ${longCommandAdvice}`;
     if (commandBytes <= 16384)
         return null;
     if (boundedQuotedData && Buffer.byteLength(maskedCommand, "utf8") <= 16384)
         return null;
-    return "Command exceeds the 16384-byte policy inspection limit. Split executable commands into smaller independent calls or use a supported script route; send report data through the approved stdin/file transport.";
+    return `Command exceeds the 16384-byte policy inspection limit. ${longCommandAdvice}`;
 }
 /**
  * Limit executable segments at every inspection depth; callers count their actual split result.
@@ -325,7 +327,7 @@ export function policyCommandSizeRefusal(command, maskedCommand, boundedQuotedDa
  */
 export function policySegmentCountRefusal(segmentCount) {
     return segmentCount > 50
-        ? `Command exceeds the 50-segment policy inspection limit (${segmentCount} segments). Split it into smaller independent calls. Use a file tool for long text.`
+        ? `Command exceeds the 50-segment policy inspection limit (${segmentCount} segments). ${longCommandAdvice}`
         : null;
 }
 const leadingRequestSpace = /^[ \t\n\v\f\r]+/u;

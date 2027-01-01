@@ -44,7 +44,7 @@ npm run check:touched # Working-tree content, including deletions and both renam
 npm test
 bash scripts/preflight-checks.sh
 ```
-Use Git Bash on Windows. If `check:touched` skips a required `npm run typecheck`, run it separately. Always run owning suites and preflight.
+Use Git Bash on Windows. If `check:touched` skips a required `npm run typecheck`, run it separately. Always run owning suites and preflight. The command guards refuse some ordinary forms. Send each heredoc command in its own call. If you need to run a saved script, use a separate call. Delete your own scratch folder by relative path, e.g. `cd <parent> && rm -r scratchpad/<name>`. Put variables in double quotes after `timeout` and in `gh api` paths. Save output to a file and use `node -e '...' < file`, not a pipe.
 When testing local CLI changes, use `node --import tsx src/cli/cli.ts` in place of `goat-flow`. Check learning entries with `node --import tsx src/cli/cli.ts stats --check`.
 For releases use `bash scripts/bump-version.sh <ver>` and run `npm run test:full` before publishing.
 Run `npm run generate:hook-runtime` to rebuild and sync `.mjs` hooks. After manual mirror copies, run `npm run refresh:install-records`. For hook availability run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`. After policy changes or before release run the `workflow/hooks/` copies with `--self-test=full` per `.goat-flow/skill-docs/playbooks/hook-policy-testing.md`.

@@ -1055,7 +1055,7 @@ describe("hook registrar: launchers and installation", () => {
       assert.equal(typeof innerLauncher.commandWindows, "string");
       writeFileSync(
         join(inner, ".goat-flow", "hooks", "deny-dangerous.mjs"),
-        "console.log('INNER_MANAGED_ROOT');\n",
+        "process.exitCode = await 0;console.log('INNER_MANAGED_ROOT');\n",
       );
       const innerCwd = join(inner, "src");
       mkdirSync(innerCwd, { recursive: true });
@@ -1125,6 +1125,7 @@ describe("hook registrar: launchers and installation", () => {
       writeFileSync(
         join(root, ".goat-flow", "hooks", "deny-dangerous.mjs"),
         `import { writeFileSync } from "node:fs";
+process.exitCode = await 0;
 const chunks = [];
 process.stdin.on("data", chunk => chunks.push(chunk));
 process.stdin.on("end", () => {

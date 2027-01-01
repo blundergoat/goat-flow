@@ -175,6 +175,40 @@ describe("native GitHub write rules", () => {
       uninspectable: false,
     });
   });
+  it("keeps the draft-it advice for writes and tells an unreadable read how to pass", () => {
+    const context = { verb: "gh", hasRedirect: false, hasPipe: false };
+    for (const [command, reason] of [
+      ["gh api repos/o/r/issues/$n", /^Cannot confirm that this gh api call/],
+      [
+        "gh api repos/o/r/issues?per_page=5",
+        /^Cannot confirm that this gh api/,
+      ],
+      [
+        'gh api graphql -f query="$QUERY"',
+        /^Cannot confirm that this gh api call/,
+      ],
+      ["gh api -X DELETE repos/o/r/issues/$n", /^GitHub write via gh/],
+      ["gh api -X POST repos/user/graphql/issues", /^GitHub write via gh/],
+      [
+        "gh api repos/o/r/issues -X POST --input graphql",
+        /^GitHub write via gh/,
+      ],
+      [
+        "gh api --input graphql -X POST repos/o/r/issues/$n",
+        /^GitHub write via gh/,
+      ],
+      [
+        "gh api repos/user/graphql/issues/$n -f state=closed",
+        /^GitHub write via gh/,
+      ],
+      ["gh api repos/o/r/issues/$n -f state=closed", /^GitHub write via gh/],
+      [
+        'gh api graphql -f query="mutation { closeIssue(input: $input) }"',
+        /^GitHub write via gh/,
+      ],
+    ] as const)
+      assert.match(checkRepositorySegment(command, context) ?? "", reason);
+  });
   it("checks the downstream pipeline and preserves read-only pipelines", () => {
     const context = { verb: "printf", hasRedirect: false, hasPipe: true };
     assert.match(

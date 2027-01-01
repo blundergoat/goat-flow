@@ -711,20 +711,38 @@ function createScanState(context) {
         incompleteKind: "",
         incompleteReason: "",
         binaryPaths: new Set(),
+        unreadablePaths: new Set(),
         coverageGaps: new Map(),
         fileClasses: new Map(),
         fileSizes: new Map(),
     };
 }
+// Git gives up on a whole batch when it cannot open one changed file. A deleted file, link or submodule needs no opening.
+function canGitRead(path) {
+    try {
+        const entry = lstatSync(path, { throwIfNoEntry: false });
+        return !entry?.isFile() || readLeadingBytes(path, 1) !== null;
+    }
+    catch {
+        // A parent directory may deny access. Leave this path out of the batch and report it after scanning the other files.
+        return false;
+    }
+}
 // Check tracked edits first so the next pass can skip staged copies that contain exactly the same changes.
 function scanTrackedChanges(state, worktreePaths, hasHead) {
     const scanned = new Set();
     // Collect each tracked path once, including files already added to a repository with no commits.
-    for (const path of worktreePaths)
+    for (const path of worktreePaths) {
+        if (!budgetCheck(state))
+            return scanned;
+        // Leave an unreadable file out of the Git batch, so a secret in another file of that batch is still found.
+        if (hasHead && !canGitRead(path))
+            state.unreadablePaths.add(path);
         // With a baseline, Git supplies the changes. Before the first commit each file needs a full-content check.
-        if (hasHead || admitWholeFile(state, path, "unborn worktree"))
+        else if (hasHead || admitWholeFile(state, path, "unborn worktree"))
             scanned.add(path);
-    // Avoid starting a scan that has already timed out.
+    }
+    // The last file probe can use up the remaining time.
     if (!budgetCheck(state))
         return scanned;
     // Compare against the last commit so a large existing file only needs its added lines checked.
@@ -799,19 +817,18 @@ function readBlobStart(state, blob) {
     return null;
 }
 /**
- * Choose what to compare staged text with, so that only lines a commit would add are checked.
+ * Choose what to compare hidden text with, so that only added lines are checked.
  *
  * Starts Git to find the committed copy.
  *
  * @param state - scan state that records failures and the time budget
- * @param path - repository path of the staged text
- * @param blob - staged blob id; its length shows which hash the repository uses
- * @returns `HEAD` when the last commit holds text, or an empty tree when every staged line is new.
- * "unchanged" means the staged copy matches the commit. Null means Git failed.
+ * @param path - repository path of the text
+ * @param blob - blob id from the index; its length shows which hash the repository uses
+ * @param cached - true to compare the staged copy, false for the working copy
+ * @returns HEAD for prior text, the empty tree for new text, "unchanged" to skip a matching staged copy, or null if Git failed or timed out
  */
-function stagedTextBaseline(state, path, blob) {
+function hiddenTextBaseline(state, path, blob, cached) {
     const change = runGit(state, [
-        "--literal-pathspecs",
         "diff",
         "--cached",
         "--raw",
@@ -824,13 +841,16 @@ function stagedTextBaseline(state, path, blob) {
     ], "Git staged comparison failed");
     if (change === null)
         return null;
-    if (change.length === 0)
+    const isIndexCommitted = change.length === 0;
+    if (isIndexCommitted && cached)
         return "unchanged";
     const emptyTree = blob.length === EMPTY_TREE_SHA256.length
         ? EMPTY_TREE_SHA256
         : EMPTY_TREE_SHA1;
     // Example record: ":100644 100644 <old blob> <new blob> M". A new file has mode 000000 and a submodule has 160000.
-    const committedBlob = /^:1[02]0[0-7]{3} [0-7]{6} ([0-9a-f]+) /u.exec(change.toString("latin1"))?.[1];
+    const committedBlob = isIndexCommitted
+        ? blob
+        : /^:1[02]0[0-7]{3} [0-7]{6} ([0-9a-f]+) /u.exec(change.toString("latin1"))?.[1];
     if (committedBlob === undefined)
         return emptyTree;
     const start = readBlobStart(state, committedBlob);
@@ -845,21 +865,22 @@ function stagedTextBaseline(state, path, blob) {
  * The coverage contract requires added lines for resolved files and a direct check of each unresolved version.
  *
  * @param state - scan state that records findings, failures and the time budget
- * @param path - repository path of the staged text
- * @param blob - staged blob id from the index; never empty
- * @param families - token families already found in this blob whose line numbers may still be missing
+ * @param path - repository path of the text
+ * @param blob - blob id from the index; never empty
+ * @param families - token families already found in this copy whose line numbers may still be missing
+ * @param cached - true for the staged copy, false for the working copy
  * @returns False if Git cannot supply the required text or the scan runs out of time. Stop keeps the turn open.
  */
-function scanHiddenStagedText(state, path, blob, families) {
-    if (state.unmergedPaths.has(path))
+function scanHiddenText(state, path, blob, families, cached) {
+    if (cached && state.unmergedPaths.has(path))
         return scanConflictText(state, path, blob);
-    const baseline = stagedTextBaseline(state, path, blob);
+    const baseline = hiddenTextBaseline(state, path, blob, cached);
     if (baseline === null)
         return false;
     if (baseline !== "unchanged" &&
-        !scanAddedLines(state, ["--literal-pathspecs", "diff", "--cached", "--text", baseline], [path]))
+        !scanAddedLines(state, ["diff", ...(cached ? ["--cached"] : []), "--text", baseline], [path]))
         return false;
-    return locateByteScanFindings(state, path, families, true);
+    return locateByteScanFindings(state, path, families, cached);
 }
 // Locate already-detected tokens when Git hid the text diff or the byte scan also saw a token outside the added lines.
 function locateByteScanFindings(state, path, families, cached) {
@@ -870,7 +891,6 @@ function locateByteScanFindings(state, path, families, cached) {
     if (emptyTree === null)
         return false;
     const command = [
-        "--literal-pathspecs",
         "diff",
         ...(cached ? ["--cached"] : []),
         "--text",
@@ -933,7 +953,7 @@ async function scanStagedBlob(state, path, blob, limitedPaths) {
                 limitedPaths?.add(path);
                 return true;
             }
-            return scanHiddenStagedText(state, path, blob, families);
+            return scanHiddenText(state, path, blob, families, true);
         }
     }
     catch {
@@ -957,28 +977,57 @@ function distinctBlobs(stages) {
             blobs.add(id);
     return blobs;
 }
-// Keep the working file's identity for the final check, or give the user the reason to retry.
-async function scanBinaryCopies(state, path, stages) {
+/**
+ * Check the copy on disk, and check its lines too when it is text that Git reports as binary.
+ *
+ * @param state - scan state that records findings, failures and the time budget
+ * @param path - repository path of the file
+ * @param blob - any version of the file in the index; undefined for an untracked file
+ * @returns the checked copy, "missing" when it is absent, or null when the user has to retry
+ */
+function checkWorkingCopy(state, path, blob) {
     const families = new Set();
-    const before = scanWorkingBinary(binaryChecks(state, (family) => families.add(family)), path);
-    if (before === null)
+    let working = scanWorkingBinary(binaryChecks(state, (family) => families.add(family)), path);
+    if (working !== null && working !== "missing" && !working.hasNulByte) {
+        // An untracked file was binary when the scan began, so without a NUL byte it has changed since.
+        if (blob === undefined ||
+            !scanHiddenText(state, path, blob, families, false))
+            working = null;
+    }
+    if (working === null)
         locateByteScanFindings(state, path, families, false);
     for (const family of families)
         reportFinding(state, path, family);
+    return working;
+}
+/**
+ * Check every distinct staged blob even if the working file cannot be read.
+ * Return the working file's identity for the stability check, or a reason to block the turn.
+ * A null result leaves a known read failure to Stop recovery. The caller still verifies that the staged copies did not change.
+ */
+async function scanBinaryCopies(state, path, stages) {
+    const blobs = distinctBlobs(stages);
+    const working = checkWorkingCopy(state, path, [...blobs][0]);
+    const binaryStages = new Set();
     // Two stages can refer to the same bytes. Check each distinct version even if the working copy was removed.
-    for (const blob of distinctBlobs(stages)) {
-        if (await scanStagedBlob(state, path, blob))
+    for (const blob of blobs) {
+        if (await scanStagedBlob(state, path, blob, binaryStages))
             continue;
         return process.platform === "win32"
             ? "binary check could not finish for the staged copy. Check that Git can read the staged file."
             : "binary check could not finish for the staged copy. Check that Git can read the staged file and that temporary storage is available.";
     }
-    // A changing file or text with its Git diff disabled needs review before the turn can end.
-    if (before === null)
-        return "binary check could not finish for the working copy. Check that the file is stable and readable. For text, check the Git diff attributes.";
-    if (before === "missing")
+    // Only the known read failure can use Stop recovery. A failed staged check above always requires a retry.
+    if (working === null && state.unreadablePaths.has(path))
+        return null;
+    if (working === null)
+        return "binary check could not finish for the working copy. Check that the file is stable and readable.";
+    if (working === "missing")
         return "The working copy is missing. Restore the file or update the index if you intended to delete it, then retry.";
-    return before;
+    // Every line of this text was available, so it must not add a warning about limited binary coverage.
+    if (!working.hasNulByte && binaryStages.size === 0)
+        state.binaryPaths.delete(path);
+    return working.identity;
 }
 /** Read each distinct conflict stage that the ordinary text diffs omit. */
 async function checkTextConflicts(state, paths, limitedPaths) {
@@ -1047,13 +1096,33 @@ async function checkBinaryFiles(state) {
         const conflict = stages?.has(0) ? undefined : stages;
         return (!isDeepStrictEqual(conflict, state.unmergedPaths.get(path)) ||
             !isDeepStrictEqual(stages, current.get(path)) ||
-            !workingBinaryIsStable(path, before));
+            (before !== null && !workingBinaryIsStable(path, before)));
     });
     // If a user saves or stages another version during the scan, ask them to retry against the new content.
     if (unstable) {
         markCoverageGap(state, unstable.path, "binary check could not finish. The file changed or became unavailable. Retry when it is stable and readable.");
         return;
     }
+}
+/**
+ * Name the files that could not be opened, after every other file has been checked.
+ *
+ * This counts as a failed command, not as a coverage gap. The agent often cannot repair such a file, for example one that root owns.
+ * So an unchanged repeat may end the turn, while a coverage gap would block every time.
+ *
+ * @param state - finished scan with the files left out of the Git batches
+ * @param binaryPaths - files that would count as limited coverage; emptied when their checks are complete
+ */
+function markUnreadableFiles(state, binaryPaths) {
+    const [first] = state.unreadablePaths;
+    if (first === undefined || state.isBailed)
+        return;
+    // Without this, a changed binary beside the unreadable file would count as a gap and block every Stop.
+    if (state.coverageGaps.size === 0)
+        binaryPaths.clear();
+    const others = state.unreadablePaths.size - 1;
+    const more = others > 0 ? ` and ${others} more` : "";
+    markScanIncomplete(state, "command", `could not read ${findingTarget(first)}${more}`);
 }
 // Finish any eligible binary checks before recording the coverage and findings for this Stop.
 async function recordScanCoverage(state) {
@@ -1070,6 +1139,7 @@ async function recordScanCoverage(state) {
     if (!state.isBailed)
         verifyTextConflictStages(state, textConflicts);
     const binaryPaths = new Set([...state.binaryPaths, ...limitedPaths]);
+    markUnreadableFiles(state, binaryPaths);
     if (binaryPaths.size > 0 && canFinish())
         recordBinaryChecks(context, binaryPaths);
     context.detectedFindings = state.findings;

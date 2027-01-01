@@ -97,7 +97,7 @@ GitHub write checks belong to the Git guard. If one guard is on and the other of
 | Purpose | Claude Code | Codex CLI | Antigravity | Copilot CLI |
 |---|---|---|---|---|
 | Both command guards | `PreToolUse` on `Bash`, `PowerShell` and `Monitor` | `PreToolUse` on `Bash`. The Git guard also matches `mcp__codex_apps__github_` tools | `PreToolUse` on `run_command`. The dangerous-command guard also matches file tools | `preToolUse` on every tool |
-| Gruff | `PostToolUse` on `Edit` and `Write` | `PostToolUse` on `apply_patch` | `PostToolUse` queues edited paths. `PreInvocation` scans them and delivers the result | `postToolUse` |
+| Gruff | `PostToolUse` on `Edit` and `Write` | `PostToolUse` on `apply_patch` | `PostToolUse` queues edited paths. `PreInvocation` scans them and delivers the result | `postToolUse` on `apply_patch`, `create`, `edit` and `str_replace_editor` |
 | End-of-turn check | `Stop` | `Stop` | `Stop`, with one continuation | Not supported. `agentStop` delivery is unverified |
 | File access rules | Deny patterns in `.claude/settings.json` | A filesystem permission profile in `.codex/config.toml` | None beyond the guard | None beyond the guard |
 | Hook registration | `.claude/settings.json` | `.codex/hooks.json` | `.agents/hooks.json` | `.github/hooks/hooks.json` |
@@ -124,8 +124,10 @@ Every hook is a Node program, and the registration format differs by agent (ADR-
 
 - **Claude Code** runs `node` with a list of arguments, so no shell rewrites them. Each row also has `bash` and `powershell` fields set to `exit 0`. Copilot CLI loads Claude's hooks too, and those fields stop it running the guard twice.
 - **Codex** uses `command`, plus `commandWindows` on Windows.
-- **Copilot CLI** uses `bash`, plus `powershell` on Windows.
+- **Copilot CLI** uses `bash`, plus `powershell` on Windows. Its guards see every tool. Versions before 1.0.63 ignore the tool list for Gruff and run it after every tool.
 - **Antigravity** starts from `.agents` and runs `../.goat-flow/hooks/antigravity-hook-bootstrap.cjs`, through `cmd /c` on Windows and `sh -c` elsewhere.
+
+A damaged `run-hook.mjs` makes the guards refuse in Claude Code, Copilot CLI and Antigravity. Codex runs that file as a separate program and may let the command through, so run Sync when Codex reports a failed hook.
 
 If the agent cannot start Node, no hook code runs, so the hook cannot refuse anything. Claude Code 2.1.295 or later covers this for the two guards. Their rows carry `onFailure: "block"`, so Claude Code itself refuses the command when the guard cannot start, times out or exits with an unexpected status. `goat-flow hooks sync` adds missing fields and keeps your own rows.
 

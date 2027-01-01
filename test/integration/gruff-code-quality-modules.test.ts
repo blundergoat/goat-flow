@@ -16,6 +16,7 @@ import {
   runHook,
   runMigratedHook,
   v2GruffEnvelope,
+  v2GruffFinding,
   writeMockGruff,
   writeOwnerGruffConfig,
 } from "./gruff-code-quality-smoke.helpers.js";
@@ -42,7 +43,7 @@ const moduleAnalyzer = { name: "gruff-ts", version: "0.7.0" };
 function moduleProject(analyzer: object, analysedFiles = 1) {
   const root = makeEditedGruffContractProject(
     v2GruffEnvelope({
-      analyzer: moduleAnalyzer,
+      analyzer,
       run: {
         ...JSON.parse(v2GruffEnvelope()).run,
         paths: ["module.mts"],
@@ -91,9 +92,63 @@ describe("TypeScript module routing", () => {
       assert.equal(reply.outcome, "pass");
       assert.deepEqual(reply.findings, []);
       assert.deepEqual(reply.coverage, completeCoverage(0));
-      assert.deepEqual(moduleLaunches(root), { probes: 1, files: [] });
+      assert.deepEqual(moduleLaunches(root), {
+        probes: "name" in analyzer && "version" in analyzer ? 0 : 1,
+        files: ["module.mts"],
+      });
     });
   }
+
+  // Write a module and run an analyzer that reports its version only in the capability reply.
+  it("keeps module findings when the scan omits the TypeScript version", () => {
+    const file = "module.mts";
+    const root = makeEditedGruffContractProject(
+      v2GruffEnvelope({
+        analyzer: { name: "gruff-ts" },
+        run: { ...JSON.parse(v2GruffEnvelope()).run, paths: [file] },
+        findings: [
+          { ...v2GruffFinding("size.function", "symbol", 1, 1), file },
+        ],
+      }),
+      {
+        capabilities: JSON.stringify({ ...V2_PROBE, analyzer: moduleAnalyzer }),
+      },
+    );
+    writeFileSync(join(root, file), "export const value = 1;\n");
+    const reply = readMigratedGruffResult(moduleEdit(root));
+    assert.deepEqual(reply.coverage, completeCoverage(1));
+    assert.equal(reply.outcome, "advisory");
+    assert.ok(Array.isArray(reply.findings));
+    assert.equal(reply.findings[0].code, "size.function");
+    assert.deepEqual(moduleLaunches(root), { probes: 1, files: [file] });
+  });
+
+  // Write a module that sorts after sample.ts so the ordinary edit supplies the first scan's identity.
+  it("only probes for a missing version when a module needs it", () => {
+    const root = makeEditedGruffContractProject(
+      v2GruffEnvelope({ analyzer: { name: "gruff-ts" } }),
+      {
+        capabilities: JSON.stringify({ ...V2_PROBE, analyzer: moduleAnalyzer }),
+      },
+    );
+    const sibling = "src/sibling.cts";
+    const files = ["src/sample.ts", sibling];
+    writeFileSync(join(root, sibling), "export const value = 1;\n");
+    const ordinary = readMigratedGruffResult(
+      moduleEdit(root, ["src/sample.ts"]),
+    );
+    assert.deepEqual(ordinary.coverage, completeCoverage(1));
+    assert.deepEqual(moduleLaunches(root), {
+      probes: 0,
+      files: ["src/sample.ts"],
+    });
+    const mixed = readMigratedGruffResult(moduleEdit(root, files));
+    assert.deepEqual(mixed.coverage, completeCoverage(2));
+    assert.deepEqual(moduleLaunches(root), {
+      probes: 1,
+      files: ["src/sample.ts", ...files],
+    });
+  });
 
   // Writes a config between two hook runs with no available binary.
   it("stays quiet when a module lacks a config or executable", () => {
@@ -124,7 +179,10 @@ describe("TypeScript module routing", () => {
       JSON.stringify(readMigratedGruffResult(moduleEdit(root)).findings),
       /owner-config-invalid/u,
     );
-    assert.deepEqual(moduleLaunches(root), { probes: 1, files: [] });
+    assert.deepEqual(moduleLaunches(root), {
+      probes: 0,
+      files: ["module.mts"],
+    });
   });
 
   // Runs a supported analyzer that reports no work for the requested module.
@@ -139,12 +197,12 @@ describe("TypeScript module routing", () => {
       skippedUnits: 1,
     });
     assert.deepEqual(moduleLaunches(root), {
-      probes: 1,
+      probes: 0,
       files: ["module.mts"],
     });
   });
 
-  // Writes a sibling and an ignored module. Both supported module suffixes share a probe.
+  // Writes a sibling and an ignored module. Both supported module suffixes use the first reply's identity.
   it("checks each supported suffix once and ignores Git-excluded files", () => {
     const root = moduleProject(moduleAnalyzer);
     initGit(root);
@@ -155,7 +213,7 @@ describe("TypeScript module routing", () => {
     const reply = readMigratedGruffResult(run);
     assert.deepEqual(reply.coverage, completeCoverage(2));
     assert.deepEqual(moduleLaunches(root), {
-      probes: 1,
+      probes: 0,
       files: ["module.mts", "sibling.cts"],
     });
   });
@@ -217,7 +275,7 @@ describe("TypeScript module routing", () => {
     assert.match(String(run.stderr), /src\/sample\.ts edit-ranges=3-3\b/u);
     assert.deepEqual(moduleLaunches(root), {
       probes: 1,
-      files: ["src/sample.ts"],
+      files: ["module.mts", "src/sample.ts"],
     });
   });
 
@@ -257,8 +315,8 @@ describe("TypeScript module routing", () => {
     assert.deepEqual(invoke("PreInvocation").coverage, completeCoverage(1));
     assert.deepEqual(invoke("PreInvocation").coverage, completeCoverage(0));
     assert.deepEqual(moduleLaunches(root), {
-      probes: 1,
-      files: ["src/sample.ts"],
+      probes: 0,
+      files: ["module.mts", "src/sample.ts"],
     });
   });
 });

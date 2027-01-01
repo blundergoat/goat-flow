@@ -416,7 +416,7 @@ function applyGraphqlField(selection, flag, operand) {
   return true;
 }
 
-module.exports = { classify };
+module.exports = { classify, apiRequest };
 // The native guard calls classify directly. The standalone entrypoint reports the same result as its exit status.
 if (require.main === module) {
   // Stdin preserves /graphql exactly when Git Bash would otherwise rewrite it as a Windows path.

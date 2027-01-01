@@ -1,8 +1,6 @@
 /**
- * Checks the process `goat-flow hooks verify` starts when it replays a registered hook on the user's platform.
- *
- * A replay that silently runs nothing would report a passing hook, so each case proves the configured command decided the exit.
- * Disposable launchers expose inherited settings; no user action runs.
+ * Check which commands Sync registers, which tools trigger them and how `goat-flow hooks verify` replays them.
+ * Disposable launchers expose the arguments, limits and exit status that reach the provider.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -323,6 +321,52 @@ describe("Copilot Windows transport", () => {
         `${hookId} rows written before the fix must be repaired`,
       );
     }
+  });
+});
+
+describe("Copilot tool lists", () => {
+  it("adds the edit-tool list to Gruff on upgrade and keeps both guards on every tool", () => {
+    // A null input models a fresh install. Keep the serialized config too so a second Sync can prove it leaves the file unchanged.
+    const prepareCopilotHook = (hookId: string, text: string | null) => {
+      const synced = prepareAgentHookState(
+        text,
+        PROFILES.copilot,
+        getHookSpec(hookId)!,
+        true,
+      );
+      return {
+        synced,
+        rows: Object.values(JSON.parse(synced).hooks).flat() as Array<{
+          matcher?: string;
+          bash: string;
+        }>,
+      };
+    };
+    const current = prepareCopilotHook("gruff-code-quality", null).rows[0]!;
+    // Copilot matches the whole name, so a viewed file must not start Gruff and every editing tool must.
+    const runsFor = new RegExp(`^(?:${current.matcher})$`, "u");
+    for (const tool of ["edit", "create", "apply_patch", "str_replace_editor"])
+      assert.match(tool, runsFor);
+    for (const tool of ["view", "bash", "grep"])
+      assert.doesNotMatch(tool, runsFor);
+    for (const hookId of ["deny-dangerous", "deny-git-mutations"])
+      assert.equal(
+        prepareCopilotHook(hookId, null).rows[0]!.matcher,
+        undefined,
+      );
+
+    // Before this list existed, goat-flow's row had no matcher. The project's own row stays.
+    const own = { type: "command", bash: "echo mine", powershell: "echo mine" };
+    const { matcher: _list, ...earlier } = current;
+    const upgraded = prepareCopilotHook(
+      "gruff-code-quality",
+      JSON.stringify({ version: 1, hooks: { postToolUse: [own, earlier] } }),
+    );
+    assert.deepEqual(upgraded.rows, [own, current]);
+    assert.equal(
+      prepareCopilotHook("gruff-code-quality", upgraded.synced).synced,
+      upgraded.synced,
+    );
   });
 });
 

@@ -22,10 +22,15 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
 - **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#changing-the-rules) in a matching framework checkout.
 - **BREAKING: Command guards limit recursive deletion to literal paths in recognized build output and caches.** Use `git rm -r` for tracked project folders or run the delete yourself.
+- Refusals from the command guards name the real cause and a form that works, for heredocs sent with other commands, `gh api` reads, recursive deletes and variables after `timeout`. They no longer repeat words from a refused command that touches a protected file.
 - Command guards refuse an unquoted variable, or a list such as `"$@"`, in front of or in place of the command that `timeout`, `nice`, `flock` or a similar program starts. Quote single values, as in `timeout "$LIMIT" npm test`.
 - `goat-flow hooks list` and the Hooks page show each hook’s name, ID and setup status. The list groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
+- Command guards now block commands and suggest a repair when a guard is empty or missing its exit instruction. Commands can still run if Codex's `run-hook.mjs` is damaged or Antigravity's `antigravity-hook-bootstrap.cjs` is missing or damaged.
 - Re-sync on the Hooks page skips the disable prompt for hooks already off.
 - In Claude Code, Gruff runs after edits and writes, and no longer after every shell command. Upgrade or run `hooks sync` to switch an existing project.
+- In Copilot CLI 1.0.63 and later, only edit tools start Gruff. Older versions still run it after every tool. Upgrade goat-flow or run `hooks sync` to update an existing project.
+- Gruff usually starts the analyzer once per edited file. In this repository the wait fell from about 0.9 to 0.5 seconds.
+- Gruff reports a language without a config once per session, then stays quiet for that language. The notice no longer suggests a setting that also turns off the other languages in the folder.
 - The Hooks page, `hooks enable gruff-code-quality` and `hooks --help` list the analyzer and config file that Gruff needs. [Guide](docs/cli.md#setting-up-gruff-feedback)
 - `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
 - `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
@@ -67,6 +72,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-critique` reviewers say when an input was missing or cut off, and the report marks that part as not assessed.
 - `/goat-critique` reports nine pass or fail checks instead of a score out of 100, and adds a fact check when you ask about stale facts.
 - The [release notes guide](workflow/skills/playbooks/release-notes.md) sets one GitHub release format with 3-10 one-line highlights, and adds a command to check drafts.
+- The [test selection guide](workflow/skills/playbooks/test-selection.md) asks agents to name the wrong result each test would catch, and shows weak tests beside better ones.
 - The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md) compares scanned file lists as well as counts, where the analyzer publishes them.
 - The Gruff guide now asks agents to document flagged functions they add or change, including private helpers, and explain what an empty result means.
 - The [Gitleaks](workflow/skills/playbooks/gitleaks.md), [Semgrep](workflow/skills/playbooks/semgrep.md) and [runtime evidence](workflow/skills/playbooks/passive-runtime-evidence.md) guides let an approved report or capture stay where it is. Agents never copy its secrets or raw output.
@@ -81,7 +87,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [hooks README](workflow/hooks/README.md) is less than half as long. It starts with what each hook blocks, how to check it and how to turn it off. [Delivery history](workflow/hooks/delivery-history.md) has its own page.
 - The [hook policy guide](workflow/skills/playbooks/hook-policy-testing.md) starts with why a command was blocked and what you can do about it.
 - One [writing diagnostics guide](workflow/skills/playbooks/writing-diagnostics.md) replaces two. Upgrades delete unedited old copies and list instruction files that still name them.
-- The [image guide](workflow/skills/playbooks/ai-image-creation.md) is less than half as long and starts from what you asked for: a prompt, a review or an image.
+- The [image guide](workflow/skills/playbooks/ai-image-creation.md) starts from what you asked for: a prompt, a review or an image. Agents trace bodies and buildings for parts that do not join or hold up, and follow new rules for reference images, sets and crops.
 - The [actionlint guide](workflow/skills/playbooks/actionlint.md) also checks scripts in `run:` steps when ShellCheck or Pyflakes is installed.
 - The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) records pages at desktop width, so menus that small screens hide stay visible. Recording now needs Playwright 1.61 or later.
 - The [agent instructions guide](workflow/skills/playbooks/agent-instruction-files.md) also covers Copilot and Antigravity, and lists the files each agent reads.
@@ -116,6 +122,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ### Removed
 
+- **BREAKING** The Kilo CLI installer and uninstaller scripts are gone. Use `npm install -g @kilocode/cli` or `npm uninstall -g @kilocode/cli` and manage the LM Studio configuration separately.
 - **BREAKING** The milestone reminder hook and `plans time select` and `release` commands are gone. [Start and stop the clock](docs/cli.md#start-and-stop-the-clock) directly. Upgrades keep existing receipts and remove reminder registrations and saved selections.
 - goat-flow no longer installs `skill-playbook-authoring-sync.md`, which only helped its own maintainers. [Add your own playbook](workflow/skills/playbooks/README.md#add-your-own)
 
@@ -163,6 +170,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Command guards find the command after `env` or `sudo` when a setting has an unusual name or an option is quoted, such as `env A-b=1 rm -rf /` or `sudo "-n" git push`. They also read quoted options after `time`, `command`, `builtin` and `nohup`. All of these used to pass unchecked.
 - Command guards refuse a Git command after `export` sets a Git configuration variable through a partly computed name, such as `export "${n}GLOBAL=file"`.
 - Command guards allow PowerShell output piped into a Bash filter, such as `powershell -Command "Get-Date" | grep '[0-9]'`.
+- The end-of-turn check finds a credential beside a changed file that it cannot open, or in a file with a name such as `:memory:`. It names the file it could not open.
+- A turn can end after you update a text file marked `binary` or `-diff` in `.gitattributes`, or remove a stray NUL byte. Clean text in such a file used to block every turn.
 - In Claude Code, a missing or broken end-of-turn scanner file blocks once, then the turn ends with a warning. It used to block every time.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
 - `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.

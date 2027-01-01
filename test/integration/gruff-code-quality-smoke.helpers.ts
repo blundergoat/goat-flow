@@ -141,7 +141,7 @@ function nodeAnalyzerSource(program: string): string {
  * It writes both files and creates the binary's folder; the program lives outside analyzed projects, so a mock creates no source edits.
  * Native fixtures use Node with the program's absolute path; restricted proof never admits the shim.
  */
-function writeNodeAnalyzer(binary: string, program: string): void {
+export function writeNodeAnalyzer(binary: string, program: string): void {
   mkdirSync(dirname(binary), { recursive: true });
   const directory = mkdtempSync(join(tmpdir(), "goat-node-analyzer-"));
   disposables.push(directory);
@@ -749,7 +749,9 @@ await new Promise((finish) => setTimeout(finish, ${(behavior.delaySeconds ?? 0) 
 const diagnostic = ${JSON.stringify(behavior.standardError ?? "")};
 if (diagnostic) process.stderr.write(diagnostic + "\\n");
 const envelope = ${JSON.stringify(envelope)};
-if (envelope) print(envelope);
+// Every v2 port confirms in its reply that it used the edited lines.
+const ranged = args.includes("--changed-ranges");
+if (envelope) print(ranged ? envelope.replace('"mode":"full"', '"mode":"changed-ranges"') : envelope);
 process.exit(${behavior.exitStatus ?? 0});
 `,
   );

@@ -1,9 +1,23 @@
 ---
 category: hook-probe-testing
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Driving a hook with realistic input - per-agent payload shapes, registered-path smokes, and grammar probes that catch false positives. Reproducing a probe through the exact sandbox, child-process and hosted-environment boundary is [hook-probe-sandbox.md](hook-probe-sandbox.md). The script under test is [hook-script-authoring.md](hook-script-authoring.md). What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md).
+
+## Lesson: Test the reason for a refusal when two explanations fit
+
+**Status:** active | **Created:** 2027-01-02
+**Decision changed:** Before recording new guard messages, check a blocked command with a second cause and one with a misleading name.
+**Trigger phase:** ACT | **Caught at:** VERIFY
+
+**Prevention:** Remove the suspected cause and check whether the remaining command would pass. Keep a case where it still fails. For API advice, put the endpoint name in a repository path and check that an explicit write still gets the write warning.
+
+**What happened:** Both guards blamed a heredoc even when the commands after it exceeded the limit on their own. The GitHub guard also suggested quoting the path for a REST write to a repository named `graphql`. All those commands stayed blocked, so comparing decisions alone missed the bad advice.
+
+**Root cause:** The first check treated any change in the segment count as proof that the body caused the refusal. The second looked for `graphql` anywhere in the command. The controls are in `test/unit/hook-policy-evaluation.test.ts` (search: `Removing the body changes the count`) and `test/unit/hook-policy-github.test.ts` (search: `repos/user/graphql/issues`).
+
+---
 
 ## Lesson: Copilot JSON hook probes must use Copilot-shaped payloads
 

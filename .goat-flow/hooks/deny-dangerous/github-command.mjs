@@ -124,6 +124,10 @@ export function isGhApiWrite(words, start, rawStage) {
     const classification = graphql.classify(rawStage, words.slice(start));
     if (classification !== 3)
         return classification !== 0;
+    return restRequestWrites(words, start);
+}
+/** Tell whether the REST method or a request body makes this call a write. */
+function restRequestWrites(words, start) {
     let method = "";
     let hasBody = false;
     for (let index = start; index < words.length; index++) {
@@ -339,10 +343,15 @@ function classifyGhApi(words, topicIndex, rawStage) {
     const standaloneHelp = topicIndex === 1 &&
         words.length === 3 &&
         (words[2] === "--help" || words[2] === "-h");
-    return {
-        write: !standaloneHelp && isGhApiWrite(words, topicIndex + 1, rawStage),
-        uninspectable: false,
-    };
+    const write = !standaloneHelp && isGhApiWrite(words, topicIndex + 1, rawStage);
+    if (!write)
+        return { write, uninspectable: false };
+    // An option such as --input graphql names a file. Only the endpoint selects GraphQL advice.
+    const request = graphql.apiRequest(words.slice(topicIndex + 1));
+    const showsWrite = request?.endpoint === "graphql"
+        ? /\bmutation\b/iu.test(rawStage)
+        : restRequestWrites(words, topicIndex + 1);
+    return { write, uninspectable: false, unclearRead: !showsWrite };
 }
 /** Keep topic matching case-sensitive while subcommands retain the reference's ASCII folding. */
 function classifyGhWords(words, rawStage) {
@@ -393,6 +402,9 @@ export function inspectGhWriteOperation(command) {
 export function isGhWriteOperation(command) {
     return inspectGhWriteOperation(command).write;
 }
+/** Shown for an API call that looks like a read; both recommended forms are allowed. */
+const unclearGhReadRefusal = 'Cannot confirm that this gh api call only reads. Put the path in double quotes, start it with literal text and use named variables (not $1), e.g. gh api "repos/o/r/issues/$n". ' +
+    "For GraphQL, write the query in single quotes with literal values. If the call changes GitHub, draft it for the user.";
 /**
  * Inspect every GitHub pipeline stage under the repository-write switch, splitting with the inline shell host's grammar.
  *
@@ -411,6 +423,8 @@ export function checkRepositorySegment(command, context, host = "") {
         const operation = inspectGhWriteOperation(stage);
         if (!operation.write)
             continue;
+        if (operation.unclearRead)
+            return unclearGhReadRefusal;
         return operation.uninspectable
             ? "Cannot inspect a gh alias or extension. Run the built-in gh command instead, or ask the user to run it manually."
             : "GitHub write via gh is blocked by Deny Git and GitHub writes. Draft the change for the user to perform; conversational approval does not bypass this hook.";

@@ -282,7 +282,7 @@ for (const [policy, denied, stderr] of [
   [
     "deny-dangerous",
     "rm -rf /",
-    "BLOCKED: Policy destructive: rm -r without safe scoping. It can delete a folder and everything in it. Only for already-approved deletion of a tracked project folder, use git rm -r -- <folder>. Confirm 5+ files first. Ask the user to handle other targets. Protected files and human-only operations still require their usual safeguards.\n",
+    "BLOCKED: Policy destructive: rm -r without safe scoping. It can delete a folder and everything in it. Allowed: a written-out relative path that contains a folder such as dist, coverage, tmp or scratchpad, e.g. cd <parent> && rm -r scratchpad/<name>, or /tmp/build-<name>. Variables, wildcards and other full paths are refused. Only for already-approved deletion of a tracked project folder, use git rm -r -- <folder>. Confirm 5+ files first. Ask the user to handle other targets. Protected files and human-only operations still require their usual safeguards.\n",
   ],
   [
     "deny-git-mutations",

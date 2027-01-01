@@ -1,4 +1,7 @@
-/** Reach complete native policy decisions for both guards: request routing, segment preparation, rule dispatch and provider responses. */
+/**
+ * Route each tool request through the selected command guard and format its decision for the agent.
+ * Both guards share shell parsing and inspection limits. Each applies its own rules to the resulting commands.
+ */
 import { isatty } from "node:tty";
 import { homedir } from "node:os";
 import {
@@ -83,6 +86,7 @@ import {
   normalizePolicyCommandCandidate,
   stripPolicySubshellParentheses,
   stripUnquotedPolicyShellComments,
+  syntaxRefusal,
 } from "./policy-syntax.mjs";
 import {
   dropFirstPolicyShellWord,
@@ -121,8 +125,6 @@ interface EvaluationState {
 
 const leadingSpace = /^[ \t\n\v\f\r]+/u;
 const trailingSpace = /[ \t\n\v\f\r]+$/u;
-const syntaxRefusal =
-  "Cannot inspect command syntax; use a literal executable and supported wrapper options.";
 const posixShells = new Set(["sh", "bash", "dash", "ash", "ksh", "zsh"]);
 const nativeShells = new Set([
   "cmd",
@@ -1000,6 +1002,11 @@ const uncheckedReasonPrefixes: readonly string[] = [
   "PowerShell script-block nesting exceeds inspection depth",
 ];
 
+/** Names the cause and the way out when heredoc text was read as commands. Every form it recommends is accepted by both guards. */
+const heredocBesideCommandsRefusal =
+  "Cannot inspect this call: its heredoc shares the call with other commands, so the heredoc's text was read as commands. " +
+  "Create folders first, then send each heredoc command alone in its own call, or save the text with the file tool. If you need to run a saved script, use a separate call.";
+
 /**
  * Render a verdict through the provider's channel: Copilot and Antigravity read JSON on stdout with exit 0, everyone else reads
  * `BLOCKED: Policy <scope>: <reason>` on stderr with exit 2. An allowed Antigravity request still needs an explicit allow envelope.
@@ -1018,11 +1025,7 @@ export function renderPolicyResponse(
       stderr: "",
       exitCode: 0,
     };
-  const scope = uncheckedReasonPrefixes.some((prefix) =>
-    denial.reason.startsWith(prefix),
-  )
-    ? "unchecked"
-    : denial.scope;
+  const scope = isUncheckedDenial(denial) ? "unchecked" : denial.scope;
   const reason = `Policy ${scope}: ${denial.reason}`;
   if (mode === "copilot-json")
     return {
@@ -1164,18 +1167,59 @@ function hasBoundedQuotedData(
   return /^\n[^\n]+[ \t\r\n\v\f]*$/u.test(policy.slice(start + marker.length));
 }
 
-/** Enforce request bounds before inspecting commands under the selected shell grammar. */
+/** Say whether the guard could not read the command, rather than finding something it forbids. */
+function isUncheckedDenial(denial: PolicyDenial): boolean {
+  return uncheckedReasonPrefixes.some((prefix) =>
+    denial.reason.startsWith(prefix),
+  );
+}
+
+/**
+ * Retry the inspection with standalone data bodies hidden. Recommend splitting the call only if the remaining commands pass.
+ * This second check chooses the explanation. It cannot reverse the original refusal.
+ */
+async function heredocTextCausedRefusal(
+  run: PolicyRun,
+  command: string,
+  denial: PolicyDenial,
+): Promise<boolean> {
+  const marker = "__goat_quoted_heredoc_body__";
+  // An existing placeholder would make it impossible to tell whether this pass actually hid a body.
+  if (!command.includes("<<") || command.includes(marker)) return false;
+  if (!isUncheckedDenial(denial) || Buffer.byteLength(command) > 262144)
+    return false;
+  const separated = maskSafeQuotedHeredocBodies(command, true);
+  if (!separated.includes(marker)) return false;
+  // A different segment count can still exceed the limit. Blame the body only if the rest passes.
+  return (await evaluatePolicyText(run, separated, separated, "")) === null;
+}
+
+/** Judge a command, then name heredoc text as the cause when nothing else explains an unreadable command. */
 async function evaluatePolicyCommand(
   run: PolicyRun,
   command: string,
   host = "",
+): Promise<PolicyDenial | null> {
+  const policy = policyCommandProjection(command, host);
+  const denial = await evaluatePolicyText(run, command, policy, host);
+  if (denial === null || host !== "") return denial;
+  return (await heredocTextCausedRefusal(run, command, denial))
+    ? { scope: denial.scope, reason: heredocBesideCommandsRefusal }
+    : denial;
+}
+
+/** Enforce request bounds before inspecting commands under the selected shell grammar. */
+async function evaluatePolicyText(
+  run: PolicyRun,
+  command: string,
+  policy: string,
+  host: string,
 ): Promise<PolicyDenial | null> {
   /** Attribute request-level denials, including a failed evaluation, to the hook that received the command. */
   const guardDenial = (reason: string): PolicyDenial => ({
     scope: run.guard,
     reason,
   });
-  const policy = policyCommandProjection(command, host);
   const size = policyCommandSizeRefusal(
     command,
     policy,
@@ -1219,7 +1263,7 @@ async function evaluatePolicyCommand(
   } catch {
     // An evaluation fault leaves no trustworthy decision, so the request is refused rather than allowed.
     return guardDenial(
-      `Policy hook unavailable: ${run.guard}.mjs could not evaluate the command. Request refused. From the affected project root, run \`goat-flow hooks list . --format text\` to see repair options.`,
+      `Policy hook unavailable: ${run.guard}.mjs could not evaluate the command. Request refused. Do not retry. Ask the user to run \`goat-flow hooks list . --format text\` in their own terminal, from the project root, to see repair options.`,
     );
   }
 }

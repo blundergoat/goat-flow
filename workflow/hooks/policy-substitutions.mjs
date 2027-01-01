@@ -215,6 +215,6 @@ function unresolvedSubstitutionReason(scan) {
     if (scan.isHeredoc && scan.commandCandidates.includes("\x60"))
         return "Backtick command substitution runs in this heredoc because its name is unquoted. To keep the backticks as text, write \\` or quote the name, e.g. <<'EOF'.";
     if (scan.commandCandidates.includes("\x60"))
-        return "Backtick command substitution hides nested execution. If the backticks are literal text in a quoted heredoc, run the heredoc command in its own tool call with no other command on the opening line. You can also use a direct command or run an inline script from a file (e.g. node script.js).";
+        return "Backtick command substitution hides nested execution. Write $(...) in place of the backticks. If they are literal text, use single quotes or a file.";
     return null;
 }

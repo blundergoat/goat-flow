@@ -28,11 +28,12 @@ last_reviewed: 2026-12-19
 
 **Status:** active | **Created:** 2026-05-29 | **Evidence:** ACTUAL_MEASURED
 **Severity:** INTEGRATION
-**Incident count:** 3 | **Latest occurrence:** 2026-11-29
+**Incident count:** 4 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** When you flip or extract a doctrine, grep sibling playbooks, instruction files, reference docs, and the full test tree for the old stance's exact wording and for every file that cites the changed owner by name, then reconcile them in one change. Grep the actual old phrase, not a guessed token: the first pass missed "Default to writing no comments" by grepping for "default-no-comment". Before paraphrasing a semantic anchor, find any contract outside the focused suite that pins it. A doc that says `X says "..."` must match X, and a qualifier's grammatical scope needs a contract test, because keyword presence cannot distinguish "A or B with Q" from "A, or B with Q".
 
 - **Recurrence 2026-11-29:** A residue search for a removed command option covered `src`, `test`, `docs` and `workflow`, and missed `SECURITY.md` (search: `Target Checkout Execution`) and an active footgun entry. Search every tracked file with `git grep`, then exclude what you mean to keep.
+- **Recurrence 2027-01-02:** A new rule in `test-selection.md` told agents to run a bug-fix test against the unfixed code. It left out the limit already stated in `.goat-flow/skill-docs/playbooks/security-regression-testing.md` (search: `Never stash, reset or check out files`), so an agent could have reverted uncommitted work to follow it. Before adding a rule to a playbook, search its siblings for the same action and carry over their safety limits.
 
 **Symptoms:** A policy change passes its own review while a sibling still encodes and triages by the old stance, sometimes quoting a sentence that no longer exists. Drift parity and path resolution stay green because nothing moved; only the meaning changed.
 

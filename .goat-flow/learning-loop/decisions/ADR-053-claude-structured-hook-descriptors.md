@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-08-13
-**Updated:** 2026-10-18 - both Claude policy rows add `onFailure: "block"` after Claude Code 2.1.295 introduced the field; see Decision and Failure boundary. 2026-10-11 - the descriptor field list now lives in code, and the retired Implemented status became Accepted. ADR-066 (2026-09-19) changes root selection for the Gruff edit hook only; policy and Stop hooks keep this contract.
+**Updated:** 2027-01-02 - Copilot and Antigravity import the launcher instead of starting it as a second Node process, and Copilot's Gruff row names its edit tools; see "Start step and Copilot tool list". Codex stays unchanged. 2026-10-18 - both Claude policy rows add `onFailure: "block"` after Claude Code 2.1.295 introduced the field; see Decision and Failure boundary. 2026-10-11 - the descriptor field list now lives in code, and the retired Implemented status became Accepted. ADR-066 (2026-09-19) changes root selection for the Gruff edit hook only; policy and Stop hooks keep this contract.
 
 ## Context
 
@@ -34,11 +34,21 @@ Failure boundary: failures after Node starts (missing or incomplete root, regist
 
 ## Failure Mode Comparison
 
+### Start step and Copilot tool list, 2027-01-02
+
+Copilot's registered command and Antigravity's managed bootstrap now end with the same step as Claude's: they import `run-hook.mjs` and call `runHookNative`. That saves one Node start, and an empty, conflicted or cut-off launcher file becomes a refusal in the provider's own format. The hook itself still runs in a supervised child process. `runHookNative` waits until the whole reply has left the process, because the bootstrap exits at once and a cut-off JSON refusal reads as no refusal.
+
+Antigravity's registered command does not change, because the new step is inside the managed file. Copilot's command changes, so each project needs one Sync. An earlier Copilot registration keeps working with the new launcher until then.
+
+Codex keeps its separate launcher process and its registered bytes. Codex records trust against the hook's hash and skips a changed hook until the user trusts it again, so a changed command would leave both guards off in the meantime. About 26 ms for each hook does not justify that. Take the import step when Codex's registration must change for another reason. Before that, give its Stop row Claude's bounded re-entry check: with a damaged launcher, the import step exits 2 on every Stop, where today's command exits 1 or 0.
+
+Copilot's Gruff row has the matcher `apply_patch|create|edit|str_replace_editor`. Copilot compiles it as `^(?:PATTERN)$` and has honored it on `postToolUse` since CLI 1.0.63. Older versions ignore it and run Gruff after every tool, as before. If Copilot renames an edit tool, its Gruff feedback stops silently. Both policy rows therefore stay without a matcher, so a renamed tool is still checked.
+
 ### Antigravity transport decision, 2026-10-26
 
 Windows Antigravity 1.4.7 starts hooks with Go's `exec.CommandContext(ctx, "cmd", "/c", command)` from the folder holding `hooks.json`, which is `.agents` for project hooks. Linux uses `sh -c`. The inline bootstrap fails under cmd.exe with exit 255. A Windows live capture of the file-based prototype delivered the Git-publication denial to the model; a separate capture showed the original launch failure blocking the tool call. This observed failure does not establish how every startup fault behaves.
 
-Register `node ../.goat-flow/hooks/antigravity-hook-bootstrap.cjs <operands>`. The managed file holds the existing Antigravity bootstrap with `process.argv.splice(1,1);` prepended; its root discovery, legacy registration recognizer and failure responses stay unchanged. `scripts/generate-managed-hook-desired-state.mjs` generates and checks both copies together with the installer contract. This is a bounded exception to the earlier shared-shim rejection: the provider supplies no argv or per-OS handler field, and its hook directory makes the managed file reachable before root discovery. A missing file or Node executable still fails before that bootstrap can respond.
+Register `node ../.goat-flow/hooks/antigravity-hook-bootstrap.cjs <operands>`. The managed file holds the existing Antigravity bootstrap with `process.argv.splice(1,1);` prepended; its root discovery, legacy registration recognizer and failure responses stayed unchanged at that date. `scripts/generate-managed-hook-desired-state.mjs` generates and checks both copies together with the installer contract. This is a bounded exception to the earlier shared-shim rejection: the provider supplies no argv or per-OS handler field, and its hook directory makes the managed file reachable before root discovery. A missing file or Node executable still fails before that bootstrap can respond.
 
 The regression in `test/integration/hook-command-spawn-matrix.test.ts` (search: `registerAntigravityWindowsArgvTests`) reproduces Go's argument quoting and records the argv Node receives from `.agents`. Configured verification and audit use the same provider shell and directory. The live captures also exposed a separate `read_file`/`Path` policy-coverage gap; the accompanying policy-input and matcher changes close that gap.
 

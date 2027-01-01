@@ -38,6 +38,11 @@ import {
 
 after(cleanupHookTestDirs);
 
+/** A named reply, so a test that runs out of time after the scan leaves the hook nothing to ask. */
+const SIZE_WARNING_ENVELOPE = v2GruffEnvelope({
+  findings: [v2GruffFinding("size.file-length", "file", 1, 1)],
+});
+
 // A linked logs folder must leave the other project's files alone and still deliver the analyzer result.
 it(
   "does not write a Gruff health marker through a linked directory",
@@ -88,7 +93,7 @@ it(
 // The fixture advances the hook clock when the first analyzer writes its log, leaving 100 ms for the next file.
 // The hook must keep the first finding and count both the interrupted file and the one it never started.
 it("keeps completed findings and counts unchecked files when the shared Gruff budget expires", () => {
-  const root = makeEditedGruffContractProject(FINDING_GRUFF_CONTRACT_ENVELOPE, {
+  const root = makeEditedGruffContractProject(SIZE_WARNING_ENVELOPE, {
     delaySeconds: 0.3,
   });
   const paths = ["src/sample.ts", "src/two.ts", "src/z.ts"];
@@ -125,7 +130,7 @@ it("keeps completed findings and counts unchecked files when the shared Gruff bu
 
 // The fixture writes a Python file without a config and two TypeScript files to give the batch a setup failure and a completed analysis.
 it("bounds Git after a completed file and retains an earlier setup failure", () => {
-  const root = makeEditedGruffContractProject(FINDING_GRUFF_CONTRACT_ENVELOPE);
+  const root = makeEditedGruffContractProject(SIZE_WARNING_ENVELOPE);
   const paths = ["src/first.py", "src/sample.ts", "src/third.ts"];
   for (const path of paths) writeFileSync(join(root, path), "x\n");
   // Advance the hook clock after the first analysis and check that the next Git query gets only the last 100 ms.
@@ -200,7 +205,8 @@ function configureBinary(root: string, binaryPath: string) {
 }
 
 it("reports the probe exit and first stderr line, even when stdout advertises a valid protocol", () => {
-  const root = makeEditedGruffContractProject(v2GruffEnvelope(), {
+  // A scan without a readable reply makes the hook ask the question.
+  const root = makeEditedGruffContractProject("", {
     capabilities: V2_GRUFF_CAPABILITIES,
     probeStatus: 7,
     probeError: "Cannot load analyzer settings\ninternal stack frame\n",
@@ -213,7 +219,7 @@ it("reports the probe exit and first stderr line, even when stdout advertises a 
   assert.match(finding.message, /hook --capabilities --format json/u);
   assert.doesNotMatch(finding.message, /internal stack frame|upgrade/iu);
 
-  const slow = makeEditedGruffContractProject(v2GruffEnvelope(), {
+  const slow = makeEditedGruffContractProject("", {
     capabilities: V2_GRUFF_CAPABILITIES,
     probeDelaySeconds: 3,
   });
@@ -381,27 +387,25 @@ it("keeps separate owners, failure codes and language repairs in the same reply"
 
 it("keeps one session repair identity when the number of unchecked files changes", () => {
   const root = makeRoot();
+  writeFileSync(join(root, ".gruff-py.yaml"), "rules: {}\n");
   /** Submit new paths in the same session so the hook can reuse the first repair marker. */
   const edit = (paths: string[]) =>
-    evaluate(root, {
-      session_id: "same-repair",
-      tool_name: "Edit",
-      tool_input: { paths },
-    });
+    evaluate(
+      root,
+      { session_id: "same-repair", tool_name: "Edit", tool_input: { paths } },
+      { GRUFF_PY_BIN: join(root, "absent") },
+    );
   const first = edit(["one.py", "two.py"]);
   const repeat = edit(["a.py", "b.py", "c.py"]);
   assert.equal(first.findings.length, 1);
-  assert.match(
-    first.findings[0].message,
-    /2 files unchecked.*Add \.gruff-py\.yaml/u,
-  );
+  assert.match(first.findings[0].message, /2 files unchecked.*GRUFF_PY_BIN/u);
   assert.equal(repeat.findings.length, 1);
   assert.equal(repeat.findings[0].target, "a.py");
   assert.match(
     repeat.findings[0].message,
     /3 files unchecked.*already reported/u,
   );
-  assert.doesNotMatch(repeat.findings[0].message, /Add \.gruff-py/u);
+  assert.doesNotMatch(repeat.findings[0].message, /GRUFF_PY_BIN/u);
   assert.equal(repeat.coverage.skippedUnits, 3);
   assert.equal(repeat.coverage.status, "none");
   assert.equal(repeat.summary, undefined);
@@ -588,51 +592,41 @@ it("places the reason for partial coverage before twenty findings from an earlie
   assert.equal(reply.summary?.envelopeOmittedFindings, 1);
 });
 
-// The fixture writes Python and PHP files under one config root and session. Only a repeated repair may be shortened.
-it("explains missing config once per session and keeps incomplete coverage on repeats", () => {
-  const root = makeEditedGruffContractProject(v2GruffEnvelope());
-  writeFileSync(join(root, "src/unchecked.py"), "value = 1\n");
-  const input = {
-    tool_name: "Edit",
-    tool_input: { file_path: "src/unchecked.py" },
-  };
-  // Run the same edit again so a shorter reply can only come from the saved session marker.
-  const editInSession = (sessionId?: string) =>
-    evaluate(root, { ...input, session_id: sessionId });
-  const first = editInSession("one");
-  writeFileSync(join(root, "src/unchecked.php"), "<?php echo 1;\n");
-  const php = evaluate(root, {
-    session_id: "one",
-    tool_name: "Edit",
-    tool_input: { file_path: "src/unchecked.php" },
-  });
-  assert.match(php.findings[0].message, /Add \.gruff-php\.yaml/u);
-  const repeat = editInSession("one");
+// Writes Python and PHP files beside a configured TypeScript file to check that suppressing one notice leaves other feedback intact.
+it("explains a missing config once per session and keeps checking configured languages", () => {
+  const root = makeEditedGruffContractProject(SIZE_WARNING_ENVELOPE);
+  for (const path of ["one.py", "src/two.py", "three.php"])
+    writeFileSync(join(root, path), "x\n");
+  // Reuse the project so a later edit can see the first notice. Without a session ID each edit must show the full notice.
+  const edit = (paths: string[], session?: string) =>
+    evaluate(root, {
+      session_id: session,
+      tool_name: "Edit",
+      tool_input: { paths },
+    });
+  const first = edit(["one.py"], "one");
   assert.equal(first.outcome, "unavailable");
-  assert.match(first.findings[0].message, /\.gruff-py\.yaml/u);
-  assert.match(
-    first.findings[0].message,
-    /nested.*\.goat-flow\/config\.yaml/isu,
+  assert.equal(first.coverage.skippedUnits, 1);
+  assert.match(first.findings[0].message, /Add \.gruff-py\.yaml/u);
+  // The folder switch would also stop the TypeScript checks there.
+  assert.doesNotMatch(first.findings[0].message, /enabled/u);
+
+  const repeat = edit(["src/two.py"], "one");
+  assert.equal(repeat.outcome, "pass");
+  assert.deepEqual(repeat.findings, []);
+  assert.equal(repeat.coverage.attemptedUnits, 0);
+  const mixed = edit(["one.py", "src/sample.ts"], "one");
+  assert.equal(mixed.outcome, "advisory");
+  assert.deepEqual(
+    mixed.findings.map((finding) => finding.code),
+    ["size.file-length"],
   );
-  assert.match(
-    first.findings[0].message,
-    /hooks\.gruff-code-quality\.enabled:\s*false/u,
-  );
-  assert.deepEqual(repeat.coverage, first.coverage);
-  assert.equal(repeat.coverage.completedUnits, 0);
-  assert.equal(repeat.outcome, first.outcome);
-  assert.equal(repeat.findings[0].code, first.findings[0].code);
-  assert.ok(
-    repeat.findings[0].message.length < first.findings[0].message.length,
-  );
-  assert.doesNotMatch(repeat.findings[0].message, /\n|hooks\.gruff/u);
-  assert.equal(
-    editInSession("two").findings[0].message,
-    first.findings[0].message,
-  );
-  for (let attempt = 0; attempt < 2; attempt++)
+
+  assert.match(edit(["three.php"], "one").findings[0].message, /gruff-php/u);
+  // Another session, or an edit without a session id, still gets the whole notice.
+  for (const session of ["two", undefined, undefined])
     assert.equal(
-      editInSession().findings[0].message,
+      edit(["one.py"], session).findings[0].message,
       first.findings[0].message,
     );
 });
@@ -657,7 +651,7 @@ function discoverOnWindows(root: string): {
 }
 
 for (const contractVersion of ["gruff.hook.v1", "gruff.hook.v2"]) {
-  // Both languages share one command and config root. The TypeScript edit sorts first and populates the probe cache.
+  // Both languages share one command and config root. The TypeScript edit sorts first and identifies the analyzer.
   it(`rejects a cached TypeScript analyzer before scanning Python with ${contractVersion}`, () => {
     const root = makeRoot();
     const selected = "tools/shared.mjs";
@@ -727,7 +721,8 @@ console.log(JSON.stringify(probe ? ${JSON.stringify({ contractVersion, analyzer,
       assert.ok(finding.message.includes(detail), finding.message);
     assert.equal(
       readFileSync(join(root, "calls.log"), "utf8"),
-      "probe\na.ts\n",
+      // The v1 scan reply has no name, so the hook asks once.
+      contractVersion === "gruff.hook.v1" ? "a.ts\nprobe\n" : "a.ts\n",
     );
   });
 }

@@ -142,10 +142,7 @@ describe("policy command inspection limits", () => {
     ] as const) {
       const refusal = policyCommandSizeRefusal(command, masked, boundedData);
       assert.ok(refusal?.includes(String(expectedLimit) + "-byte"));
-      assert.match(
-        refusal,
-        /smaller independent calls|supported script route/u,
-      );
+      assert.match(refusal, /file tool.*smaller calls/u);
     }
   });
   it("retains the 50-segment ceiling and names a safe recovery action", () => {
@@ -153,8 +150,66 @@ describe("policy command inspection limits", () => {
     assert.equal(policySegmentCountRefusal(0), null);
     assert.match(
       policySegmentCountRefusal(51) ?? "",
-      /50-segment.*51 segments.*smaller independent calls.*file tool/u,
+      /50-segment.*51 segments.*file tool.*smaller calls/u,
     );
+  });
+});
+
+describe("refusal advice", () => {
+  const script = Array.from({ length: 60 }, (_, line) => `log(\`${line}\`);`);
+  const body = `<<'EOF'\n${script.join("\n")}\nEOF`;
+  const commands = Array.from({ length: 60 }, (_, line) => `echo ${line}`);
+
+  /** Check both guards because an agent following one guard's advice still has to pass the other. */
+  const replies = async (command: string) => {
+    const outcomes = [];
+    for (const guard of ["deny-dangerous", "deny-git-mutations"] as const) {
+      const outcome = await hook(guard, [`--check=${command}`]);
+      assert.ok(outcome.kind === "response", command);
+      outcomes.push(outcome);
+    }
+    return outcomes;
+  };
+
+  it("blames heredoc text only when the text caused the refusal and its own call would pass", async () => {
+    for (const [command, blamed] of [
+      [`mkdir -p d && cat > d/a.mjs ${body}\nnode d/a.mjs`, true],
+      [`mkdir -p d && python3 - ${body}\nls d`, true],
+      // The heredoc is harmless here; the commands after it are too many.
+      [`cat > d/a.txt <<'EOF'\nhello\nEOF\n${commands.join("\n")}`, false],
+      // Removing the body changes the count, but the remaining commands still exceed the limit.
+      [`mkdir -p d && cat > d/a.mjs ${body}\n${commands.join("\n")}`, false],
+      [`mkdir -p d && cat > d/a.mjs ${body}\ntimeout 60 $BIN --version`, false],
+      // These stay refused in their own call, so that advice would mislead.
+      [`mkdir -p d && bash <<'EOF'\n${commands.join("\n")}\nEOF`, false],
+      [`mkdir -p d && cat > d/a <<EOF\n${commands.join("\n")}\nEOF\nls`, false],
+    ] as const)
+      for (const outcome of await replies(command)) {
+        assert.equal(outcome.exitCode, 2, command);
+        assert.match(outcome.stderr, /^BLOCKED: Policy unchecked: /u);
+        assert.equal(
+          outcome.stderr.includes("heredoc's text was read as commands"),
+          blamed,
+          outcome.stderr,
+        );
+      }
+  });
+
+  it("recommends only forms that both guards allow", async () => {
+    for (const command of [
+      `cat > d/a.mjs ${body}`,
+      `cd /work/app && python3 - ${body}`,
+      "bash d/run.sh",
+      'echo "$(date)"',
+      "cd /work/app && rm -r scratchpad/trial",
+      "rm -r /tmp/build-trial",
+      "ls -la config",
+      'gh api "repos/o/r/issues/$n/comments?per_page=5"',
+      "gh api graphql -f query='query { viewer { login } }'",
+      'timeout 60 "$BIN" --version',
+    ])
+      for (const outcome of await replies(command))
+        assert.equal(outcome.exitCode, 0, `${command}: ${outcome.stderr}`);
   });
 });
 
@@ -483,7 +538,7 @@ describe("native policy request routing", () => {
         "deny-dangerous",
         [],
         '{"tool_name":"Read","tool_input":{"file_path":".env"}}',
-        "BLOCKED: Policy secret: Secret-file access (.env). Reading or editing .env / SSH/AWS/GCP keys / credentials through the agent is an exfil risk. Use a checked-in example or ask the user for sanitized fields.\n",
+        "BLOCKED: Policy secret: Secret-file access (.env). Reading or editing .env / SSH/AWS/GCP keys / credentials through the agent is an exfil risk. Use a checked-in example or ask the user for sanitized fields. To see whether a project file exists, list its folder, e.g. ls -la config.\n",
       ],
       [
         "deny-dangerous",
@@ -562,7 +617,7 @@ describe("native policy request routing", () => {
   it("names Windows file-tool paths by their final segment in secret denials", async () => {
     /** Build the denial each provider should deliver so all three cases check the same policy wording. */
     const expectedSecretDenial = (fileName: string) =>
-      `Policy secret: Secret-file access (${fileName}). Reading or editing .env / SSH/AWS/GCP keys / credentials through the agent is an exfil risk. Use a checked-in example or ask the user for sanitized fields.`;
+      `Policy secret: Secret-file access (${fileName}). Reading or editing .env / SSH/AWS/GCP keys / credentials through the agent is an exfil risk. Use a checked-in example or ask the user for sanitized fields. To see whether a project file exists, list its folder, e.g. ls -la config.`;
     const claudeReadResponse = await hook(
       "deny-dangerous",
       [],
@@ -809,7 +864,7 @@ describe("native policy dispatch and shell state", () => {
       [
         "deny-dangerous",
         "cat .env",
-        "BLOCKED: Policy secret: Secret-file access (cat)",
+        "BLOCKED: Policy secret: Secret-file access. Reading",
       ],
       [
         "deny-dangerous",

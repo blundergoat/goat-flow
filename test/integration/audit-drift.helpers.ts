@@ -34,7 +34,8 @@ import {
   getInstalledSkillRoots,
   getSkillFiles,
 } from "../../src/cli/manifest/manifest.js";
-import { buildAgentHookDescriptor } from "../../src/cli/server/agent-hook-command.js";
+import { PROFILES } from "../../src/cli/detect/agents.js";
+import { prepareAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import {
   getHookSpec,
   listHookSpecs,
@@ -101,22 +102,10 @@ export const COPILOT_HOOK_CONFIG_STUB =
   '{\n  "version": 1,\n  "hooks": { "preToolUse": [] }\n}\n';
 const COPILOT_GRUFF_SPEC = getHookSpec("gruff-code-quality");
 assert.ok(COPILOT_GRUFF_SPEC);
-const COPILOT_GRUFF_DESCRIPTOR = buildAgentHookDescriptor(
-  "copilot",
-  ".goat-flow/hooks",
-  COPILOT_GRUFF_SPEC,
-);
-assert.ok(
-  COPILOT_GRUFF_DESCRIPTOR.form === "shell" &&
-    COPILOT_GRUFF_DESCRIPTOR.commandWindows !== undefined,
-);
-// Copilot runs the Bash command on Unix and the literal PowerShell override on Windows.
-export const COPILOT_GRUFF_HOOK_ENTRY = {
-  type: "command",
-  bash: COPILOT_GRUFF_DESCRIPTOR.command,
-  powershell: COPILOT_GRUFF_DESCRIPTOR.commandWindows,
-  timeoutSec: 90,
-};
+// Use the row Sync writes, so the audit cannot call a project that was just synced drifted.
+export const [COPILOT_GRUFF_HOOK_ENTRY] = JSON.parse(
+  prepareAgentHookState(null, PROFILES.copilot, COPILOT_GRUFF_SPEC, true),
+).hooks.postToolUse;
 
 /** Captured subprocess result used by install-roundtrip drift assertions. */
 export interface CommandResult {

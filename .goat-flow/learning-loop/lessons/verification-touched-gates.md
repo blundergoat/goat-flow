@@ -1,6 +1,6 @@
 ---
 category: verification-touched-gates
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** The static gates a touched TypeScript file must pass before a focused GREEN counts as verification - the repository formatter, file-scoped ESLint, Knip and Gruff - and the ledger of runs that claimed GREEN first. Repo-wide formatter and lint debt is [verification-formatting.md](verification-formatting.md); adding or tuning a preflight gate is [verification-preflight.md](verification-preflight.md).
@@ -12,7 +12,7 @@ last_reviewed: 2026-12-26
 **Decision changed:** After the first focused GREEN on any TypeScript change, run the repository formatter, file-scoped ESLint, the exact Knip command, and targeted Gruff before any suite, preflight, or completion claim; a receipt without their literal output is incomplete.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 99 | **Latest occurrence:** 2026-12-26
+**Incident count:** 100 | **Latest occurrence:** 2027-01-02
 **Merged:** 2026-09-05 - renamed from "New tests need formatter gate before verification claims"; absorbed "Slow installer round-trip catches prompt/test lint debt" (2026-04-26, 5 incidents), "Format touched TypeScript tests before repo-wide preflight" (2026-04-30), "Preflight TypeScript gates include Knip binary policy and touched-test formatting" (2026-06-07, 28 incidents), and "Format patched hook test fixtures before full preflight" (2026-06-02, 2 incidents) from `.goat-flow/learning-loop/lessons/hook-testing.md`, plus five touched-file recurrences previously logged under the attribution lesson above and one 2026-08-09 static-gate recurrence from `.goat-flow/learning-loop/lessons/verification-gruff.md`; the count is the sum of the declared totals.
 
 **Prevention:** After the first focused TypeScript run, before broader tests or completion claims, run and quote:
@@ -22,6 +22,8 @@ last_reviewed: 2026-12-26
 - Targeted Gruff on touched files.
 
 After a failure, fix and rerun that gate, then restart the sequence. Source milestones list `npx eslint src/cli src/dashboard` and `bash scripts/prettier-check.sh`. Freeze formatter commands before clarity edits. See `workflow/skills/goat-clarity/SKILL.md` (search: `Formatter proof:`) and `test/contract/skill-hardening-clarity.test.ts` (search: `freezes repository formatter commands and proof before mutation`).
+
+**Recurrence 2027-01-02:** I started the installation suite before linting the listener cleanup in `src/hooks/run-hook.mts` (search: `const onError`). Type checking and Prettier accepted the shorthand callback. ESLint rejected the implicit return of a void expression. Adding braces meant regenerating the runtime and repeating the checks.
 
 **Recurrence 2026-12-26:** ESLint capped complexity at 10. After replay, `checkPolicyCommandSegments` and `policyCasePatternSegments` scored 13. Extracting `checkChainedSegment` (`src/hooks/policy-evaluation.mts`) and `nextSegmentOffset` (`src/hooks/policy-syntax.mts`) fixed both. Moving the `.env` check to `checkSecretSegment` fixed `commandTouchesSecret` (11).
 

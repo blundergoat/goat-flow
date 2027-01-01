@@ -1,6 +1,6 @@
 ---
 category: milestone-accounting
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Milestone state and gates - decision-spike exits, activation order, where human gates belong, exporter checks before handoff, and wiring a new milestone into its train. Effort estimates, phase totals and what a task section may contain are [milestone-estimates.md](milestone-estimates.md). Timing receipt evidence and lifecycle are in [milestone-timing.md](milestone-timing.md). Multi-agent council coordination is [coordination.md](coordination.md).
@@ -182,3 +182,16 @@ The recurring failure is reaching the pending transition with open work the vali
 **Evidence:** Commits `806a3686`, `43134d1a`, `e7d65f28`, `361b67aa`, and `3d36bbe8` omitted `CHANGELOG.md`. Commit `130a7096` added seven entries to `CHANGELOG.md` (search: `## v1.17.0`).
 
 **Release check 2026-12-12:** Moving the remaining 1.21.0 entries removed the heading in `CHANGELOG.md` (search: `## Unreleased`). The content audit reported `stale-semantic-anchor` in `verification-gate-runs.md`, `verification-outcomes.md` and `verification-touched-gates.md`. Keeping the heading preserves all three citations.
+
+## Lesson: Search the unreleased changelog for a guide before rewriting it
+
+**Status:** active | **Created:** 2027-01-02
+**Decision changed:** Search `CHANGELOG.md` under `## Unreleased` for a guide's path before rewriting the guide, then keep one entry that states the net change.
+**Trigger phase:** READ
+**Caught at:** VERIFY
+
+**Prevention:** Before rewriting a shipped guide, search the unreleased changelog section for its path and read `git log` for the file. If an entry already describes the guide, merge the new effect into it and correct any claim the rewrite makes false. Add a second line only for a different surface.
+
+**What happened:** On 2027-01-02 I added about 1,000 words to `workflow/skills/playbooks/ai-image-creation.md` and a new changelog line for it. A count of lines naming the guide returned two. The unreleased section already said the guide "is less than half as long", because commit `6f4b0f2c` had cut it from 2,909 words to 1,222. At 2,267 words that claim was false. I merged both lines into one entry and dropped the length claim.
+
+**Evidence:** `CHANGELOG.md` (search: `Agents trace bodies and buildings`). Word counts measured on 2027-01-02: 2,909 for the file at tag `v1.22.0` and 1,222 for the body at `6f4b0f2c`.

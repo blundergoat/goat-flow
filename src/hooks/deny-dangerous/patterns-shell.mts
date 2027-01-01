@@ -12,6 +12,7 @@ import {
   normalizePolicyCommandCandidate,
   stripLeadingPolicyShellRedirections,
   stripPolicyShellRedirections,
+  syntaxRefusal,
 } from "../policy-syntax.mjs";
 import {
   splitPolicyCommandSegments,
@@ -964,8 +965,6 @@ export async function findHasDestructiveAction(
   return { kind: "clean" };
 }
 
-const syntaxRefusal =
-  "Cannot inspect command syntax; use a literal executable and supported wrapper options.";
 const chmodCommand = /(?:^|[ \t\n\v\f\r])chmod(?:[ \t\n\v\f\r]|$)/u;
 const chmodWorldWritable =
   /chmod[ \t\n\v\f\r]+(?:[^;&|]*[ \t\n\v\f\r])?0?777(?:[ \t\n\v\f\r]|$)/u;
@@ -1065,9 +1064,9 @@ const parallelRemoval = /(?:^|[ \t/])parallel(?=[ \t])[^]*[ \t/]rm[ \t]/u;
 function recursiveRemovalReason(context: PolicySegmentContext): string | null {
   if (!rmHasRecursive(context.normalized)) return null;
   if (context.normalized.includes(".."))
-    return "rm -r with path traversal (..). Resolve the full path first.";
+    return "rm -r with path traversal (..). Change into the parent folder first, then name the path without any .. in it.";
   if (!rmIsSafelyScoped(context.normalized))
-    return "rm -r without safe scoping. It can delete a folder and everything in it. Only for already-approved deletion of a tracked project folder, use git rm -r -- <folder>. Confirm 5+ files first. Ask the user to handle other targets. Protected files and human-only operations still require their usual safeguards.";
+    return "rm -r without safe scoping. It can delete a folder and everything in it. Allowed: a written-out relative path that contains a folder such as dist, coverage, tmp or scratchpad, e.g. cd <parent> && rm -r scratchpad/<name>, or /tmp/build-<name>. Variables, wildcards and other full paths are refused. Only for already-approved deletion of a tracked project folder, use git rm -r -- <folder>. Confirm 5+ files first. Ask the user to handle other targets. Protected files and human-only operations still require their usual safeguards.";
   return parallelRemoval.test(
     stripPolicyShellQuotesForPathScan(context.trimmed),
   )
@@ -1143,7 +1142,7 @@ function interpreterEvalReason(context: PolicySegmentContext): string | null {
     "",
   );
   return inlineProgramExecutesCommands(match[2] ?? "", command, program)
-    ? "Interpreter -c/-e with shell-execution primitive, or equivalent PHP -r. Run the destructive operation directly so the hook can review it."
+    ? "Interpreter -c/-e with shell-execution primitive, or equivalent PHP -r. Run the inner command directly in the shell so the hook can review it."
     : null;
 }
 

@@ -195,6 +195,7 @@ function createNativePolicyFixture(agent: NativeFixtureAgent) {
     `
     import { readFileSync, appendFileSync } from "node:fs";
     import { argv, cwd } from "node:process";
+    process.exitCode = await 0;
     const input=readFileSync(0,"utf8");
     appendFileSync(${JSON.stringify(observedPath)},JSON.stringify({input,args:argv.slice(2),cwd:cwd()})+"\\n");
     const blocked=JSON.parse(input).tool_input.command==="native fixture deny";
@@ -332,7 +333,7 @@ describe("managed Node registered policy replay", () => {
       assert.equal(observed.cwd, fixture.projectRoot, `${agent}`);
       assert.equal(
         result.events.filter((event) => event.event === "loaded").length,
-        agent === "claude" ? 2 : 3,
+        agent === "codex" ? 3 : 2,
         `${agent}`,
       );
       if (agent === "antigravity")
@@ -362,7 +363,7 @@ describe("managed Node registered policy replay", () => {
       );
       assert.equal(
         result.events.filter((event) => event.event === "loaded").length,
-        agent === "claude" ? 2 : 3,
+        agent === "codex" ? 3 : 2,
         `${agent}`,
       );
       if (agent === "claude") {
@@ -435,7 +436,11 @@ describe("managed Node registered policy replay", () => {
         'process.stderr.write("BLOCKED: Policy secret: fixture\\nextra line\\n");process.exitCode=2',
       ],
     ]) {
-      writeFileSync(join(fixture.hooks, "deny-dangerous.mjs"), source);
+      // The launcher refuses a guard without this statement before it starts.
+      writeFileSync(
+        join(fixture.hooks, "deny-dangerous.mjs"),
+        "process.exitCode = await 0;" + source,
+      );
       fixture.environment.GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS =
         label === "timeout" ? "250" : "5000";
       const result = runNativePolicyFixture(fixture, input);
@@ -454,7 +459,7 @@ describe("managed Node registered policy replay", () => {
     const fixture = createNativePolicyFixture("claude");
     writeFileSync(
       join(fixture.hooks, "deny-dangerous.mjs"),
-      'process.stderr.write("Debugger listening on a port\\n")',
+      'process.exitCode = await 0;process.stderr.write("Debugger listening on a port\\n")',
     );
     const result = runNativePolicyFixture(
       fixture,
