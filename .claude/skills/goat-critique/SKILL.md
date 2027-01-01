@@ -140,7 +140,7 @@ Before drafting, apply Final-finding schema, Report sections and Audit payload i
 
 **Persist final:** Unless edits are forbidden, make requested **Small Fixes**, then save the audited report as a fresh `finalized` record through **Saved records and recovery**.
 
-**BLOCKING GATE:** Send the reply, then ask every open choice and the **Final question** per **Questions During a Critique** in `references/interactive-intake.md`, which says when to ask nothing. "Options: (A) apply, (B) dig deeper, (C) re-run, (D) close. Default: D." Picking (A) is the explicit apply instruction Constraints require, authorizing only the group it names; named findings authorize only those. Ask First boundaries need their own approval unless named per its **Protected files**. After plan critique, suggest `/goat-plan`.
+**BLOCKING GATE:** Send the reply, then ask every open choice and the **Final question** per **Questions During a Critique** in `references/interactive-intake.md`, which says when to ask nothing. A letter alone grants no permission. Each "Make" choice is an apply request authorizing only the group it names. Named findings authorize only those. Route plan choices through goat-plan. Ask First boundaries need their own approval unless named per its **Protected files**. After plan critique, suggest `/goat-plan`.
 
 **Phase 5.6 - Record the Decision (outcome capture).** After the host receives the human's A/B/C/D pick, follow **After the Choice** in `references/interactive-intake.md` and save a fresh linked `outcomes` record using **Saved records and recovery**. Only chosen changes → accepted.
 

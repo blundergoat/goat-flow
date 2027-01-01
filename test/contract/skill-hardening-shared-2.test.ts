@@ -476,26 +476,40 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
     });
   });
 
-  // Choosing apply authorizes only the required fixes, so optional suggestions never change a user's files without being asked for.
-  it("applies only must-fix goat-critique changes unless the user asks for more", () => {
+  // Several choices share the same internal letter, including one that only writes a plan.
+  it("limits goat-critique approval to the selected action and eligible findings", () => {
     assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
+      const report = readMarkdownSection(
+        skillPath,
+        "Phase 5 - Write the Report",
+      );
+      assert.doesNotMatch(
+        report,
+        /Picking \(A\)|Options: \(A\) apply/u,
+        skillPath,
+      );
       assertMatchesAll(
-        readMarkdownSection(skillPath, "Phase 5 - Write the Report"),
+        report,
         [
           /`Must fix` holds every CRITICAL and HIGH, plus any MEDIUM that would break a promised result or waste the work; the rest are `Optional`/u,
           /finding ID, one-line reason and smallest change/u,
-          /\(A\) apply[^\n]*Default: D/u,
-          /authorizing only the group it names; named findings authorize only those/u,
+          /A letter alone grants no permission/u,
+          /"Make" choice[^\n]*authorizing only the group it names\. Named findings authorize only those/u,
+          /Route plan choices through goat-plan/u,
           /Only chosen changes → accepted/u,
         ],
         skillPath,
       );
-      assert.match(
+      assertMatchesAll(
         readMarkdownSection(
           skillPath.replace(/SKILL\.md$/u, "references/rubric-examples.md"),
           "Saved records and recovery",
         ),
-        /A choice records its group as `accepted`, the rest as `deferred`; plan choices name Must fix, "Make every change" both groups\. Naming findings accepts only those named[^\n]*Record whether each accepted edit was made/u,
+        [
+          /For edits and plans, keep findings that depend on a skipped choice `deferred`/u,
+          /Mark only the remaining chosen findings `accepted`[^\n]*plan choices cover Must fix[^\n]*"Make every change" covers both groups/iu,
+          /Naming findings accepts only those named[^\n]*Record whether each accepted edit was made/u,
+        ],
         skillPath,
       );
     });

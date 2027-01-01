@@ -42,7 +42,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-review` can say YES when checks were not needed, passed elsewhere or were not approved, or when callers were searched only as text. It opens with the verdict, how much was reviewed and the checks. [Guide](docs/skills.md#goat-review)
 - **BREAKING: `goat-flow review validate` rejects some reports saved by older versions.** They listed paths out of order, gave YES WITH CONDITIONS with unread changes, or lowered the verdict only because callers were searched as text. Run `/goat-review` again if you still need one.
 - `/goat-critique` replies say what happened, every must-fix and optional change and what you need to do, usually in 200 words or fewer. The evidence is in the saved report. [Guide](docs/skills.md#goat-critique)
-- `/goat-critique` follows a reply format you ask for, such as ten bullets, then adds anything not checked, the next step and the report path.
+- `/goat-critique` follows your format or length limit for the whole reply, so JSON-only replies contain no extra text.
 - `/goat-critique` offers to plan the fixes in stages with `/goat-plan` when there are more than five.
 - `/goat-critique` lets you choose "Show the full report" when it could not save one, so the findings are not lost.
 - `/goat-critique` offers "Start the plan" when a plan already covers the must-fix changes, so the same work is not done twice.

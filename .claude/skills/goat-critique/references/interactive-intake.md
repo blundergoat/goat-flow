@@ -98,9 +98,9 @@ Otherwise ask it last, as a question with one answer. Use these labels, never le
 | "Look deeper at <subject>" (B) | Always. Name the finding or unchecked part most worth another look, and say that no file changes |
 | "Leave it as is" (D) | Always |
 
-Under each label, say in one line what it does. Every (A) label makes only the changes in its group, as the answers settle them, and leaves out any that depends on a skipped choice, in a plan too. The user can approve only what the reply or a question has named, so never offer a change that neither one names.
+Explain each label in one line. Stay within the chosen group and follow the user's answers. Exclude changes that depend on a skipped choice, even from plans. The user can approve only what the reply or a question has named, so never offer a change that neither one names.
 
-"Start the plan" hands goat-plan only the milestones that cover those changes, instead of making the changes separately. If other milestones must come first, name them and ask before starting them. If there are optional changes too, end the question with: or type "make the optional changes". "Plan the fixes" hands every must-fix change to goat-plan and writes plan files only.
+"Start the plan" hands goat-plan only the milestones that cover those changes, instead of making the changes separately. If other milestones must come first, name them and ask before starting them. If there are optional changes too, end the question with: or type "make the optional changes". "Plan the fixes" hands goat-plan only eligible must-fix changes and writes plan files only.
 
 When the tool limits options, leave out "Look deeper" first, then "Make every change", then "Make the must-fix changes", then the rest from the bottom up, and end the question with what was left out, such as: or type "make every change". Never leave out "Leave it as is".
 
@@ -132,7 +132,9 @@ Make the small changes in this order:
 
 ## Final Reply
 
-The reply is all the user sees in chat. Write it from the finished report, in 200 words or fewer, in this order:
+The requested format or length governs the whole reply. Add no extra sections, fields or report path outside it. Keep omitted details in the full report. If the user allows only that output, ask nothing and leave open choices unanswered.
+
+By default, summarise the report in 200 words or fewer, in this order:
 
 1. **What happened:** If the request asked a question, such as which option is best, answer it first. Then say what was checked, whether it is usable, how many changes are needed and how many are optional. Say which files changed, or that nothing has changed.
 2. **What needs fixing:** every must-fix change, most serious first. Give each one sentence of 25 words or fewer saying what is wrong and what it causes. With more than five, use 12 words or fewer for each. The list may take the reply past 200 words. Never drop one to fit. When nothing must be fixed, say that instead.
@@ -143,7 +145,6 @@ Leave out finding IDs, severity and proof labels, reviewer names, call counts an
 
 Add a line only when it applies:
 
-- **The request set its own format or length:** it replaces parts 1 and 2. Then give What you need to do, naming each must-fix and optional change in a few words, and the last line. Add each assumption, any serious point that is unresolved and any part that was not checked.
 - **The request asked for fixes too:** list each small change under **Small fixes**, before What needs fixing, in 12 words or fewer. The other lists and the counts then cover only what is left. If no change is small, say so in one sentence. If questions are forbidden, call the list **Fixes**. These lines do not count towards the 200 words.
 - **There are optional changes:** list each one under **Optional**, after What needs fixing, in 12 words or fewer. These lines do not count towards the 200 words.
 - **A change touches a protected file:** give the details that **Protected files** asks for, in one line. These lines do not count towards the 200 words.
@@ -196,4 +197,4 @@ Before the user sees a batch of questions or the final reply, run `goat-clarity`
 
 If its version changes a fact, choice or limit, keep your wording for that sentence. Progress updates do not need this check.
 
-Then compare the final reply with the report. It must name every must-fix change, every serious unresolved point and every part that was not checked. It must also name every optional change and say what was assumed for each open choice. Add anything missing before the report check.
+Then compare the final reply with the report. Preserve the requested format and length. For the default reply, name every must-fix change, every serious unresolved point and every part that was not checked. It must also name every optional change and say what was assumed for each open choice. Fill gaps before the report check.

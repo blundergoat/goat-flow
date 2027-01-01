@@ -504,7 +504,7 @@ describe("goat-critique limits set by the user", () => {
           /25 words or fewer/u,
           /more than five, use 12 words or fewer[^\n]*may take the reply past 200 words[^\n]*Never drop one to fit/u,
           /more than five must-fix changes, recommend `\/goat-plan`/u,
-          /request set its own format or length[^\n]*replaces parts 1 and 2[^\n]*What you need to do[^\n]*last line[^\n]*serious point that is unresolved and any part that was not checked/u,
+          /requested format or length governs the whole reply[^\n]*no extra sections, fields or report path/iu,
           /Leave out finding IDs, severity and proof labels, reviewer names, call counts and hashes/u,
           /serious point is unresolved[^\n]*name it/u,
           /The final report was not saved[^\n]*offer to print the full report/u,
@@ -537,7 +537,7 @@ describe("goat-critique limits set by the user", () => {
           /"Make the edits my answers need" \(A\) \| No change is listed, but a choice is open/u,
           /"Look deeper at <subject>" \(B\) \| Always\. Name the finding or unchecked part[^\n]*no file changes/u,
           /"Leave it as is" \(D\) \| Always/u,
-          /"Plan the fixes" hands every must-fix change to goat-plan and writes plan files only/u,
+          /"Plan the fixes"[^\n]*eligible must-fix changes[^\n]*writes plan files only/u,
           /limits options[^\n]*"Look deeper" first, then "Make every change", then "Make the must-fix changes", then the rest from the bottom up[^\n]*Never leave out "Leave it as is"/u,
           /"Apply all" means "Make every change", a named change covers only that change, and "run it again" \(C\) starts a new critique/u,
         ],
@@ -555,7 +555,7 @@ describe("goat-critique limits set by the user", () => {
         [
           /approve only what the reply or a question has named, so never offer a change that neither one names/u,
           // An answer shapes the chosen changes; it must not pull in a group the user left out or a choice they skipped.
-          /Every \(A\) label makes only the changes in its group, as the answers settle them, and leaves out any that depends on a skipped choice, in a plan too/u,
+          /Stay within the chosen group[^\n]*Exclude changes that depend on a skipped choice, even from plans/u,
         ],
         replyPath,
       );
@@ -563,7 +563,7 @@ describe("goat-critique limits set by the user", () => {
         readMarkdownSection(replyPath, "Final Reply"),
         [
           /\*\*There are optional changes:\*\* list each one[^\n]*12 words or fewer[^\n]*do not count towards the 200 words/u,
-          /request set its own format[^\n]*naming each must-fix and optional change/u,
+          /Keep omitted details in the full report/u,
         ],
         replyPath,
       );
@@ -633,7 +633,8 @@ describe("goat-critique limits set by the user", () => {
         [
           /D defers everything left/u,
           /\*\*Small Fixes\*\* made before the gate go under Human Decisions in the `finalized` record, not here/u,
-          /Unchanged bytes permit continuation, and so does a file that matches the new checksum \*\*Small Fixes\*\* saved; other drift requires a human choice/u,
+          /For each file changed by \*\*Small Fixes\*\*, require the saved post-fix checksum[^\n]*reverting to the original counts as drift/iu,
+          /Compare untouched files with their assessed bytes/u,
         ],
         rubricPath,
       );
@@ -743,6 +744,7 @@ describe("goat-critique limits set by the user", () => {
           /changes a fact, choice or limit[^\n]*keep your wording/u,
           // The report check looks only for contradictions, so a fix missing from the reply would otherwise go unnoticed.
           /compare the final reply with the report[^\n]*every must-fix change, every serious unresolved point and every part that was not checked[^\n]*before the report check/iu,
+          /Preserve the requested format and length/u,
         ],
         replyPath,
       );

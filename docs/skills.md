@@ -315,13 +315,15 @@ Multi-perspective critique for a concrete artifact (plan, security assessment, d
 | 5.5 | Check the Report (meta-audit) | A separate agent checks the report before you see it |
 | 5.6 | Record the Decision (outcome capture) | Saves your answers, which changes you chose and whether each was made |
 
-**Starting:** The agent starts without asking you to confirm anything. It tells you which criteria it picked, and compares with a critique of the same target from the last 30 days if there is one. Before the reviews, it asks a question only if the target is unclear, more than one saved critique could be the one to continue, or someone else has changed the target since that critique was saved.
+**Starting:** The agent picks the criteria and tells you which ones it chose. It compares the result with the latest matching critique from the last 30 days. Before the reviews, it asks only if the target or the saved critique to resume is unclear, or the files have changed. For a file the critique fixed, it checks the version after the fix. Undoing that fix counts as a change.
 
 **Questions:** The agent finishes the report first, then asks everything in one sitting: each open choice, then what to do next. Each open choice offers two alternatives, Neither and Skip, and you can type your own answer. To combine the alternatives, tick both, or choose Both if your app allows only one answer. If your app shows too few options, type the missing one. A question where Both or Neither makes no sense is reworded, or leaves that option out. Without a question tool, the agent asks one choice per message. `/goat-clarity` checks the wording of the questions before you see them.
 
 The reply says what the report assumed for each open choice. If you skip a choice, the agent makes no edit that depends on it. Your answers are saved in their own record, and the checked report stays as it is. If you said no edits, you get the assumptions and only the last question. If the report was saved and there is nothing to change or decide, you get no questions.
 
-**What you read:** The reply says what happened, what needs fixing (every must-fix change, most serious first), which changes are optional and what you need to do, then gives the path to the full report. It is 200 words or fewer, not counting assumptions, small fixes, optional changes and notes on protected files, unless there are more than five must-fix changes or you asked it to check facts. If you ask for your own format, such as ten bullets, you get that first, then the assumptions, anything serious or not checked, the next step and the path. Before you see it, `/goat-clarity` checks the wording, and the agent checks it against the report for missing changes, serious open points and unchecked parts.
+**What you read:** By default, the reply explains what happened, lists every must-fix change in order of importance, names optional changes and recommends a next step. It ends with the path to the full report. The 200-word limit excludes assumptions, small fixes, optional changes and notes on protected files. The reply can also run longer for fact checks or more than five must-fix changes. Before you see the reply, `/goat-clarity` checks the wording and the agent checks for missing changes, serious open points and unchecked parts.
+
+If you specify a format or length, it applies to the whole reply. If you ask for JSON only, you get JSON with no extra text or questions. The full report keeps the details that did not fit.
 
 The full report is saved under `.goat-flow/logs/critiques/`. It holds the verdict, every finding with its evidence, the optional changes, what was not critiqued and how the report was checked. If that report could not be saved, the reply says why and you can choose "Show the full report".
 
@@ -348,7 +350,7 @@ If you also say "no questions", the agent makes every must-fix change that needs
 | Look deeper at [subject] | Looks again at the part it names. No file changes |
 | Leave it as is | Changes nothing more |
 
-Anything that does not fit can be typed, such as "make every change". You can also name the changes you want, or type "run it again" for a new critique. Your answers to the open choices decide how those changes are made, and never add one you did not choose. A change that depends on a skipped choice is left out, even from a plan. If you said no edits, none of the choices change files or write a plan.
+You can type any choice that does not fit, such as "make every change". You can also name the changes you want or type "run it again" for a new critique. A letter alone cannot approve edits. Your answers can narrow the changes you choose. If you skip a choice, any change that depends on it stays deferred, even when you approve the rest as a group or ask for a plan. If you said no edits, none of the choices change files or write a plan.
 
 **Protected files:** If a change touches a file your project protects, the reply names it, what was checked and how to undo the change. Your click then approves it. If the reply left any of that out, the agent asks you again before the edit.
 
