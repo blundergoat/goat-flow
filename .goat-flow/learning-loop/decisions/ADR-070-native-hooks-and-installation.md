@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10-11
-**Updated:** 2027-01-02 - Copilot and Antigravity start one process fewer; see Decision. 2026-12-20 - smoke cases only in the package
+**Updated:** 2027-01-02 - Copilot and Antigravity start one process fewer; see Decision. Corpus totals are dated measurements, not part of the rule. 2026-12-20 - smoke cases only in the package
 
 ## Context
 
@@ -32,7 +32,7 @@ Use full JSON decoding, UTF-8 byte limits, ASCII character classes and ASCII fol
 Reject invalid UTF-8 hook requests through each hook's failure response. Named, reviewed differences from the former Bash behavior remain explicit.
 The full framework policy corpus is the retained oracle after retirement. Missing cases and unexplained differences invalidate parity proof.
 
-**2026-12-20.** Keep all 2,367 cases in `workflow/hooks/deny-dangerous/corpus.json`. Package only the 170 smoke cases as `corpus.smoke.json` and install them at the existing `.goat-flow/hooks/deny-dangerous/corpus.json` path. The manifest maps these names for install, Sync and audit. Each projected row has only smoke membership so an older runner also refuses full mode during an upgrade. A subset marker lets the current runner explain where to run the full checks. Check both derived files against the reference before parity.
+**2026-12-20.** Keep every policy case in the framework's `workflow/hooks/deny-dangerous/corpus.json`. Package only the smoke cases as `corpus.smoke.json` and install them at the existing `.goat-flow/hooks/deny-dangerous/corpus.json` path. The manifest maps these names for install, Sync and audit. Each projected row has only smoke membership so an older runner also refuses full mode during an upgrade. A subset marker lets the current runner explain where to run the full checks. Check both derived files against the reference before parity. On that date the framework corpus held 2,367 cases and the smoke file 170; each file's `caseCount` field gives its current total.
 
 Ship installation, registrations, runtime retirement and documentation in one 1.19.0 cutover, without an engine selector or automatic Bash fallback.
 Preserve provider descriptor families under [ADR-053](ADR-053-claude-structured-hook-descriptors.md). That cutover also preserved process counts.

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-04-24
-**Updated:** 2026-10-11 - the "approximate convenience" allowance is removed; the ban is unconditional.
+**Updated:** 2027-01-02 - anchors still need checking when a file or phrase moves. 2026-10-11 - the "approximate convenience" allowance is removed; the ban is unconditional.
 
 ## Context
 
@@ -16,7 +16,7 @@ Footgun and lesson evidence cites grep-friendly semantic anchors only: function 
 
 ## Consequences
 
-- Footgun/lesson evidence survives refactors without maintenance
+- Footgun/lesson evidence stays correct when an edit only shifts lines. When a change moves, renames, or rewords a cited file or phrase, update the citations in the same change
 - `stats --check` `(search: ...)` anchor validation catches stale evidence that line-number validation could not
 - Evaluation templates, the shared preamble, and the footguns README require a semantic anchor; none recommends line numbers
 - Instruction files updated: footgun evidence guidance says "semantic anchors" not "file:line"

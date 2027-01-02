@@ -57,5 +57,5 @@ No inline fallback ships. Seven lines could not keep a skill coherent because th
 
 ## Consequences
 
-- Drift plumbing carries the three topical files: `scripts/preflight-checks.sh`, the `SHARED_ARTIFACT_MIRRORS` registry in `src/cli/audit/artifact-templates.ts`, `workflow/install-goat-flow.sh`, `workflow/manifest.json`, and the artifact-integrity and preamble-sync tests. `src/cli/audit/check-content-quality.ts` lints them.
+- Drift plumbing carries the three topical files: `scripts/preflight-checks.sh`, the `SHARED_ARTIFACT_MIRRORS` registry in `src/cli/audit/artifact-templates.ts`, the installer's `src/cli/installer/apply.ts` (search: `function copyManifestTemplates`), `workflow/manifest.json`, and the artifact-integrity and preamble-sync tests. `src/cli/audit/check-content-quality.ts` lints them.
 - A topical file that exceeds 3000 words splits further under the same model; `tdd-iteration.md` is the one to watch.

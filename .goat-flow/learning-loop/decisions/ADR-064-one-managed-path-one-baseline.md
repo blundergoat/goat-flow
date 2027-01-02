@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-08-27
-**Updated:** 2026-10-11 - the schema, canonical-byte, and lifecycle detail is replaced by pointers to the code that owns it; hook-only baseline publication was accepted on 2026-09-06. 2026-11-25 - install deletes proven retired files and forgets their rows (Consequences, Retired-path cleanup).
+**Updated:** 2027-01-02 - dated the Bash admission value and cited the current claim-based admission. 2026-10-11 - the schema, canonical-byte, and lifecycle detail is replaced by pointers to the code that owns it; hook-only baseline publication was accepted on 2026-09-06. 2026-11-25 - install deletes proven retired files and forgets their rows (Consequences, Retired-path cleanup).
 
 ## Context
 
@@ -46,11 +46,15 @@ A dry run reports without writing. An applying install acquires the complete ADR
 
 ### Old-reader and direct-installer cutover
 
-The markers deliberately make a v1-only CLI reject every agent's state as an unknown schema. `workflow/install-goat-flow.sh` refuses before staging or mutation when `managed.json` or a marker exists unless the v2-aware CLI supplies `GOAT_FLOW_INSTALL_ADMISSION=v2` after claim acquisition and revalidation. That value is a cooperative compatibility guard, not a security credential. The refusal names `goat-flow install <project-path> --agent <agent>` and never recommends force. Silent fallback to v1 is forbidden.
+The markers deliberately make a v1-only CLI reject every agent's state as an unknown schema. Silent fallback to v1 is forbidden.
+
+The public CLI admits an install by acquiring the complete claim batch (`src/cli/install-command.ts`, search: `function acquireManagedInstallClaims`) before it calls the native installer. A direct call to that installer refuses before mutation when managed or legacy state exists (`src/cli/installer/apply.ts`, search: `managed install state requires the public CLI`). The refusal names the public `goat-flow install` command and never recommends force.
+
+Before 1.19.0, the Bash installer made the same refusal unless the v2-aware CLI supplied `GOAT_FLOW_INSTALL_ADMISSION=v2` after claim acquisition and revalidation. That value was a cooperative compatibility guard, not a security credential. It went away with the Bash installer at commit `2cc5b6d2`.
 
 ### Claimed install lifecycle
 
-An applying install captures expected identities for every target it may write, `managed.json`, and every legacy marker path; acquires the complete sorted ADR-048 claim batch, where contention exits non-zero before any mutation (`src/cli/install-command.ts`, search: `Managed install is busy`); re-reads every identity and rebuilds the preview under the claims, aborting on any change; completes the receipt-free bootstrap and cutover markers when required; applies the targets with v2 admission and verifies every expected system-owned byte; atomically replaces the one canonical state candidate containing the selected confirmed receipt; and releases only claims whose owner identity still matches.
+An applying install captures expected identities for every target it may write, `managed.json`, and every legacy marker path; acquires the complete sorted ADR-048 claim batch, where contention exits non-zero before any mutation (`src/cli/install-command.ts`, search: `Managed install is busy`); re-reads every identity and rebuilds the preview under the claims, aborting on any change; completes the receipt-free bootstrap and cutover markers when required; applies the targets through the admitted installer and verifies every expected system-owned byte; atomically replaces the one canonical state candidate containing the selected confirmed receipt; and releases only claims whose owner identity still matches.
 
 The claim protects the whole read, admission, mutation, verification, and publication interval; it does not turn several renames into a filesystem transaction or cover non-cooperating manual edits. If the state candidate cannot be staged, flushed, or replaced after targets verified, the previous `managed.json` stays byte-identical, no receipt appears, and the command exits non-zero saying that managed files were verified but install state was not recorded, with the rerun command as the recovery; rerunning after repairing write access needs no force.
 
@@ -73,7 +77,7 @@ An orphan is a stored row absent from the manifest-derived managed path union an
 | Two public installs overlap | One holds the claim batch; the contender exits non-zero before its first mutation |
 | Post-verification state commit fails | Previous state byte-identical, no receipt, exact non-force recovery printed |
 | Valid v1 cutover | Receipt-free v2 published, all known v1 paths become markers, then targets may mutate |
-| v1-only CLI or direct script after cutover | Old preview rejects the marker; apply refuses before mutation without v2 admission |
+| v1-only CLI or direct installer call after cutover | Old preview rejects the marker; the direct call refuses before mutation |
 | Row absent from manifest and every receipt | Visible `orphan`, no authority, retained |
 
 ## Failure Mode Comparison
