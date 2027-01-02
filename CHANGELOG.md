@@ -38,8 +38,13 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-clarity` edits when you ask it to check and shorten. It saves drafts you cannot recover from Git before editing, including in folders without Git. It skips files it cannot protect or where it finds credentials, other than obvious samples.
 - [`/goat`](docs/skills.md#goat---dispatcher) omits defaults, numbers separate requests and keeps only permitted follow-ups with the named skill.
 - `/goat` answers a single factual question directly only when it needs no investigation.
+- `/goat` sends manual test requests to `/goat-qa`, and rewording of text in data files to `/goat-clarity`. It also says which quality assessments need a goat-flow checkout. [Guide](docs/skills.md#goat---dispatcher)
 - Agents can reuse a check from earlier in the same session if everything it covered is still unchanged. Required final checks still run.
 - `/goat-clarity` rewords text you name in a data file or table and leaves the rest of the file unchanged. [Guide](docs/skills.md#goat-clarity)
+- `/goat-clarity` takes pasted text, at the length or tone you ask for. It lists any facts it left out and changes a file only if you ask. [Guide](docs/skills.md#goat-clarity)
+- Agents can choose `/goat-clarity` themselves for pasted text and for wording in data files.
+- `/goat-clarity` keeps to the lines you changed when you ask it to, and reports problems in older comments without editing them.
+- `/goat-clarity` reports on a pull request without editing when one of its files has uncommitted changes, and names those files.
 - `/goat-clarity` runs Gruff before and after editing in projects set up for it, and says which findings it fixed, moved or left.
 - In edit mode, `/goat-clarity` adds missing comments that Gruff flags on selected code, including private helpers and renamed functions.
 - `/goat-clarity` leads with failed checks and what they leave in doubt. Check-only replies list assessed files by directory, including clean files.
@@ -61,6 +66,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-critique` starts without asking you to confirm the criteria or a comparison with a recent critique. It still asks when the target is unclear.
 - `/goat-critique` runs `/goat-clarity` on its questions and final reply before you see them.
 - `/goat-critique` leaves phase numbers, gate names and status codes out of chat.
+- `/goat-critique` reviewers rate problems on one shared scale, from LOW to CRITICAL, with a stated meaning for each level. [Guide](docs/skills.md#goat-critique)
+- `/goat-critique` gives two of its three reviewers the source files a plan names and up to two matching playbooks, such as the web UI guide for a UI plan. The third still reviews the work without them.
 - `/goat-critique` no longer says CLEAN while a must-fix change is open. The verdict is at least CONCERNS.
 - `/goat-critique` makes small, low-risk fixes straight away when your request also asks for them, such as "critique this plan, then fix it". Bigger changes still wait for your answer. If you also say "no questions", it makes every must-fix change that needs no approval.
 - After a `/goat-critique`, "Make every change" includes the optional changes and "Make the must-fix changes" leaves them out.
@@ -94,8 +101,13 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The [review comments guide](workflow/skills/playbooks/answering-review-comments.md) shows how to fetch comments left on specific lines.
 - `/goat-debug` can start from a symptom alone. It searches the project first and asks only for what it cannot find. [Guide](docs/skills.md#goat-debug)
 - `/goat-debug` code tours no longer load the diagnosis reference, and compare current with expected behaviour only when an expectation exists.
+- `/goat-debug` runs a test you name without asking, but only once if it is slow or uses the network or credentials. It still asks before production actions, changes to existing data and unclear effects. [Guide](docs/skills.md#goat-debug)
+- `/goat-debug` says when a recent change introduced the bug.
 - `/goat-qa` includes a flow diagram when you ask or when branching makes the steps hard to follow.
 - `/goat-qa` testing plans list "Already covered" apart from "Safe to skip", naming the covering test and any required check still to run. [Guide](docs/skills.md#goat-qa)
+- `/goat-qa` offers to write the tests it plans, including after an audit, and suggests `/goat-plan` only when the work needs several milestones. [Guide](docs/skills.md#goat-qa)
+- `/goat-qa` testing plans point out tests that cover the wrong risks. They name who made the change and who tests it, without rating how independent they are.
+- Agents can choose `/goat-qa` themselves when you ask to test a change by hand.
 - `/goat-qa` gives skipped tests no coverage credit, and tests that only import or construct something no credit for behaviour.
 - `/goat-qa` no longer waits for a yes on changes above 20 files or 3,000 lines, or on audits above 20 files. It covers the most important part, calls the result partial and names what it left out.
 - `/goat-qa` pauses a review with a short reply covering the biggest testing gaps, what could break, the most useful check and what ran. Ask for the full evidence when you want it.
@@ -105,6 +117,8 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-qa` numbers the evidence on screenshots of failed scenarios and of passing ones you ask for. A footer gives the result, what was expected and what was seen. Without Python Playwright, the notes go in the report. [Guide](docs/skills.md#goat-qa)
 - The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) can save a still from the same run as the clip, so the test never runs twice for evidence. A passing check saves one only if you ask.
 - `/goat-plan` links milestones to relevant project coding standards and playbooks and explains how they apply.
+- `/goat-plan` saves plan files when you ask for a plan, including after a planning interview. Questions about approach, and plans you ask for in chat, save nothing. [Guide](docs/skills.md#goat-plan)
+- `/goat-plan` tells you when its `goat-flow` command is missing and asks before downloading it. Work starts only after the plan check passes. It corrects totals that do not add up and tells you, and asks about any other error.
 - `/goat-plan` checks each promised file before handoff. A request to verify an existing file needs no edit.
 - `/goat-plan` ends planning with the saved paths and the next authorized step, or what blocks it. It no longer says it is ready to build when you only asked for a plan.
 - `/goat-plan` records why active work is blocked, pauses the timer and stops without asking. Your request to resume counts as the approval to continue. Waiting for your answer only pauses the timer.
@@ -139,6 +153,10 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `goat-flow review snapshot` gives the same fingerprint when reviewers list the same files, folders or area sample in a different order.
 - `/goat-review` gives PARTIAL when selected changes went unread. A clean review of one file out of five used to get YES WITH CONDITIONS.
 - `goat-flow review validate` prints the text that fixes three rejected-report errors: an evidence anchor with unescaped characters such as `<`, an unresolved finding with missing parts, and skipped checks without an accepted reason. It also refuses anchors with blank search text.
+- `/goat-review` keeps a bug it proved when a second model could not check it. The report checker used to reject that unless the bug was marked "Unconfirmed".
+- `/goat-review` offers a second model only when that model can read the exact code under review.
+- `/goat-review` compares a pull request with that pull request's own base before trying a configured one.
+- `goat-flow review validate` prints the scope labels to use when a report gets them wrong, including for a list of files. [Guide](docs/cli.md#goat-flow-review-validate-ledgervalidate-draftvalidate-input-file---output-path)
 - `/goat-review` checks findings in PR review summaries even without inline comments and counts only distinct issues still present.
 - `goat-flow review validate` rejects bot-comment counts in a report that says the comments could not be fetched.
 - Reconnecting to a dashboard terminal, or returning to its project, no longer leaves a running session behind the loading screen. After a reconnect, Retry there would end it.
@@ -182,6 +200,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - The browser-use guide works with browser-use 1.0.12. Its version check used to report that release as unsupported.
 - The [skill reference guide](workflow/skills/reference/README.md) names the settings that change the shared preamble and conventions paths. It used to name one that goat-flow ignores.
 - The [observability guide](workflow/skills/playbooks/observability.md) recommends a log inside the active span. OpenTelemetry no longer advises span events for new code.
+- The [guide to writing agent instructions](workflow/skills/playbooks/writing-agent-facing-instructions.md) asks for skill descriptions that say only when to use the skill, as the other guides do. Log samples in the observability guide use `exception.type`.
 - The [changelog guide](workflow/skills/playbooks/changelog.md) finds long entries under `## [Unreleased]` and linked versions, in `*` lists and in files with Windows line endings.
 - `goat-flow upgrade` lists instruction, script, workflow and `package.json` lines that still name a removed file. Only `install` did.
 - `goat-flow install` no longer tells you to replace lines that name an old guide you marked as your own.

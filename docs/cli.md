@@ -611,7 +611,8 @@ Finding evidence is OBSERVED or INFERRED. UNVERIFIED belongs to a non-finding ev
 NOT-REPRODUCED findings require their disclosure flag and ID; an inference majority requires exact OBSERVED/INFERRED totals in its reason.
 
 A `yes` refuter row names an actual model and a Refuter outcomes map whose counts and IDs match the accepted host results.
-Refuter-confirmed IDs may finish confirmed or adjusted; refuted/unresolved results match their final dispositions.
+Refuter-confirmed IDs may finish confirmed or adjusted, and refuted results match their final dispositions.
+An unresolved result settles nothing, so that ID may finish confirmed, adjusted or unresolved.
 Locally verified leads are counted separately and cannot reuse an outcome ID.
 Legacy `no` and `skipped` rows have zero counts, model=n/a, and no outcomes; a decline alone does not imply refuter failure.
 
@@ -685,7 +686,7 @@ Configured-base-unresolved carries a nonempty base after `=`.
 | intent-unstated | Missing supplied intent with observable contracts and selected coverage established. | disclosure only |
 | automated-review-uningested | Failed or incomplete PR ingestion surface. | coverage-degraded |
 | cross-model-refuter-failed | Failed approved attempt or required refuter operation; ordinary decline is insufficient. | coverage-degraded |
-| cross-model-unresolved | Surviving unresolved refuter finding IDs. | high-inference |
+| cross-model-unresolved | IDs that the refuter and the final map both leave unresolved. | high-inference |
 | refuter-citation-unverified | Material citation the host could not verify. | high-inference |
 
 The validator checks token/field relationships, missing paths, referenced gate/finding IDs, and exact inference totals.

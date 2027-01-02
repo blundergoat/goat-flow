@@ -85,12 +85,17 @@ last_reviewed: 2027-01-02
 ## Lesson: Agents resolve contradictions by following whichever source they read first
 
 **Status:** active | **Created:** 2026-03-20
+**Incident count:** 3 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** When updating a concept that appears in several files, update the file agents read first, before or at the same time as the authoritative source. Never assume agents will reconcile a contradiction; they follow the first version they encounter.
 
 **What happened:** A retired pre-v1.1 system-spec document showed the old five-step execution loop while `workflow/setup/reference/execution-loop.md` had the updated version with SCOPE, and the setup prompt told agents to read the retired spec first. Two consumer setups absorbed the stale loop, and seven of eight gaps in one of them traced to that single contradiction.
 
 **Root cause:** Read order, not authority, decided which version an agent applied. Retiring the old doc removed this duplication, and the principle stands for any concept with more than one home.
+
+**Recurrence 2027-01-02:** A new `/goat-plan` rule said to preserve checker failures. In a trial, the agent changed the plan's estimate until the check passed, then started work without asking. An older line in the same file already said "Writable modes apply corrections and rerun" (`workflow/skills/goat-plan/references/milestone-examples.md`, search: "Writable modes apply corrections"). The owner allowed total corrections only. The older line now points to that limit (search: "If only totals are wrong"). Before adding a rule, search the same file for an instruction that already covers the moment it applies, and change that one.
+
+**Recurrence 2027-01-02 (planning interviews):** `/goat-plan` began saving every planning request, but the interview in `/goat-critique` still asked it for a chat-only plan unless the request carried write authority. A contract test expected the old wording, so the suite stayed green, and a review found the conflict before release. The handoff now saves by default too (`workflow/skills/goat-critique/references/interactive-intake.md`, search: "For a new plan, use File-Write"). When a skill's default changes, search every skill that hands work to it.
 
 ---
 

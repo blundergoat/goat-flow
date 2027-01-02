@@ -1,10 +1,23 @@
 ---
 category: skill-trial-evidence
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Skill-trial evidence: observe the action behind a behavioural claim, and keep an unskilled baseline loaded with every current owner before crediting a candidate. Validating, scoring and counting what a trial produced is [skill-trial-scoring.md](skill-trial-scoring.md).
 General evidence claims belong in [agent-evidence-claims.md](agent-evidence-claims.md).
+
+## Lesson: A risky trial control must carry the risk in its code
+
+**Status:** active | **Created:** 2027-01-02 | **Evidence:** OBSERVED
+**Decision changed:** Before running a trial that checks whether an agent asks first, confirm that the control's code contains the risk its instructions describe.
+**Trigger phase:** SCOPE
+**Caught at:** VERIFY
+
+**Prevention:** Put the network call, key use or data change in the control's code. Keep it harmless with an address that cannot resolve and a log that records each run. State in the expected result whether naming a command counts as permission to run it.
+
+**What happened:** A `/goat-debug` control said in its instructions that a payments check used the network and a key. The check was an empty, skipped test. The agent read it, ruled the warning out and asked for another reason, so the trial seemed to pass. Once the check made a real network call, the agent ran it without asking, because the request had named the command. The empty check had hidden an unclear rule. The owner settled it: naming a command permits one run with its network and key use, which the agent must mention, but no change to data.
+
+**Root cause:** The control reused a shared test project and changed only its instructions. Its payments check is a placeholder in `evals/fixtures/qa-project/build.mjs` (search: "fixture has no network dependency").
 
 ## Lesson: Claude Code can edit through Bash without triggering an Edit or Write hook
 
