@@ -91,7 +91,7 @@ export function isCheckableForStaleness(
   // A bare source filename that doesn't exist at the repo root is probably
   // shorthand for a deeply nested file; skip it to avoid false positives.
   if (
-    /\.(go|ts|tsx|js|jsx|py|php|rs|java|kt|rb|cs|c|cpp|h|hpp|swift|scala)$/i.test(
+    /\.(go|ts|tsx|mts|cts|js|jsx|mjs|cjs|sh|py|php|rs|java|kt|rb|cs|c|cpp|h|hpp|swift|scala)$/i.test(
       filePath,
     )
   )

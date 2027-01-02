@@ -4,10 +4,7 @@
  * JSON and YAML edits can leave nulls, arrays, scalars, or unsupported agent names where checks expect structured values.
  * These guards let callers handle that absence or mismatch without reading fields from an unusable value.
  */
-import type { AgentId } from "../types.js";
-
-// Known agent identifiers goat-flow can compare installed artifacts for.
-const KNOWN_AGENT_IDS = new Set(["claude", "codex", "antigravity", "copilot"]);
+import { KNOWN_AGENT_IDS, type AgentId } from "../types.js";
 
 /**
  * Allow field inspection only for non-null, non-array objects parsed from the user's configuration.
@@ -35,5 +32,5 @@ export function isRecord(
  * @returns - true when goat-flow has a supported agent whose installed artifacts can be compared
  */
 export function isAgentId(candidate: string): candidate is AgentId {
-  return KNOWN_AGENT_IDS.has(candidate);
+  return (KNOWN_AGENT_IDS as readonly string[]).includes(candidate);
 }

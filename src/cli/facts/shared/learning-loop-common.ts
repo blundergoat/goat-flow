@@ -12,7 +12,7 @@ import {
   SEARCH_ANCHOR_REGEX,
   type ReferenceValidationOptions,
 } from "./reference-paths.js";
-import { evaluateSearchAnchors } from "./search-anchors.js";
+import { evaluateSearchAnchors, replaceStruckSpans } from "./search-anchors.js";
 import { maskNonRenderedMarkdown } from "../../rendered-markdown.js";
 
 /** Strict YYYY-MM-DD format - rejects full ISO 8601 timestamps in `last_reviewed`. */
@@ -232,7 +232,7 @@ export function countMatches(content: string, pattern: RegExp): number {
  * @returns content without retired spans; empty means no live text remains to check
  */
 export function stripStrikethrough(content: string): string {
-  return content.replace(/~~[\s\S]*?~~/g, "");
+  return replaceStruckSpans(content, () => "");
 }
 
 /** Diagnose legacy file:line evidence for the report; null means no numeric reference was found to flag. */

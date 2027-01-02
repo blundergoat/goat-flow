@@ -17,6 +17,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 ### Changed
 
 - **BREAKING: `goat-flow audit` fails until your instruction files include the web UI rule.** After upgrading, add the rule it prints to each file it names.
+- **BREAKING: `goat-flow audit --check-content` fails when a decision record cites a missing file.** It and `stats --check` also check each quoted phrase joined by `and`, `or` or `;`, and paths with no extension such as `scripts/build`. Update the citation, or strike it through with `~~` if it is history.
 - **BREAKING: Browser tool installers delete the old single venv after the first verified upgrade.** Call `browser-use-python`, not that venv's own Python.
 - **BREAKING: Browser tool installers no longer replace another installer's `browser-use` or `browser-use-python`.** They exit `3`: move those commands aside.
 - A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
@@ -134,6 +135,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - Setup instructions and dashboard prompts use the [browser guide](workflow/skills/playbooks/browser-use.md#availability-check) to find tools outside `PATH`. In existing projects, run `goat-flow upgrade .` with this release to update the guide. Then replace the `command -v` browser check in your agent instructions with a link to the Availability Check in `.goat-flow/skill-docs/playbooks/browser-use.md`.
 - `/goat-security` starts a Quick review for uncommitted changes or a named folder. It distinguishes an empty checkout from an incomplete inventory and requires independent evidence before applying a policy from local edits. [Guide](docs/skills.md#goat-security)
 - `/goat-security` rates severity separately from confidence and describes unproven Critical or High impact as a possibility.
+- `goat-flow security run` stops promptly when you press Ctrl+C or a scan hits a limit while starting up. It could hang and leave the scanner running.
 - If a security test passes before the fix, the [regression guide](workflow/skills/playbooks/security-regression-testing.md) now asks you to check the code path, test data and assertions.
 - `/goat-review` reviews your uncommitted or unstaged edits when the project also holds untouched Windows scripts with CRLF line endings. It used to stop on the first one. [Guide](docs/cli.md#goat-flow-review-snapshot-request-file)
 - `goat-flow review snapshot` gives the same fingerprint when reviewers list the same files, folders or area sample in a different order.
@@ -175,6 +177,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - In Claude Code, a missing or broken end-of-turn scanner file blocks once, then the turn ends with a warning. It used to block every time.
 - `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
 - `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
+- `stats --check` and `audit --check-content` no longer report a bare `build.sh` or `app.mjs` as missing. They already skipped names such as `app.ts`.
 - `goat-flow audit` no longer reports a shared rule as missing when it wraps across lines in one instruction file.
 - Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.
 - The [browser-use guide](workflow/skills/playbooks/browser-use.md) finds `browser-use` and `browser-use-python` when PATH misses their folder.
