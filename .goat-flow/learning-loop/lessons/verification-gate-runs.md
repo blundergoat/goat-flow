@@ -163,7 +163,7 @@ If TAP output could be truncated, capture the first run to a fresh disposable pa
 ## Lesson: A plan's stop condition still binds after a context summary
 
 **Status:** active | **Created:** 2026-11-29
-**Decision changed:** When a plan's stop condition has fired, hold the gated edit and its proof, carry on with the unaffected tasks, and raise the question at the next human contact, whatever a resume instruction says about not asking.
+**Decision changed:** After compaction or resume, if a stop condition fired, hold the edit and its proof. Continue unaffected tasks within the approved scope. Raise the question at the next human contact even if the resume instruction says to continue without asking.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 **Incident count:** 2 | **Latest occurrence:** 2027-01-02
