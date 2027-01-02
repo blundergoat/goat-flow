@@ -387,8 +387,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         [
           /Check sub-agent completeness/,
           /clean-result attestation after one documented second pass/,
-          /Evidence reviewed:/,
-          /Residual uncertainty:/,
+          /Verify every applicable Result-envelope field\./u,
           /sub-agent completeness limited/,
           /Fresh-eyes boundary and recovery/u,
         ],
@@ -862,7 +861,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
       );
       assert.match(
         synthesis,
-        /Phase 5\.5[\s\S]*Persist final:.*fresh `finalized` record.*Saved records and recovery[\s\S]*BLOCKING GATE[\s\S]*After the host receives the human's A\/B\/C\/D pick.*fresh linked `outcomes` record.*Saved records and recovery/u,
+        /Phase 5\.5[\s\S]*Persist final:.*fresh `finalized` record.*Saved records and recovery[\s\S]*BLOCKING GATE[\s\S]*After the host receives the human's answers.*fresh linked `outcomes` record.*Saved records and recovery/u,
         skillPath,
       );
     });
@@ -1074,7 +1073,7 @@ describe("skill hardening contracts: debug, qa, critique, dispatcher (2/2)", () 
         /Outcome -->\|Quality flow\| Quality\["Use goat-flow quality"\]/u,
         /Outcome -->\|Bare path\| Context\["Keep read-only context"\]/u,
         /GOAT Flow setup\/process\/harness\/skills quality assessment[^\n]+`goat-flow quality` CLI\/dashboard prompt flow; no goat skill wrapper/u,
-        /Comment, documentation, naming, or private-placement remediation[^\n]+`\/goat-clarity`/u,
+        /Comment, documentation, data-file wording, naming, or private-placement remediation[^\n]+`\/goat-clarity`/u,
         /Bare task path \(no action verb\)[^\n]+Read-only context; do not update `\.active`, milestone status, or code/u,
         /Hotfix or simple implementation \(1-2 files, obvious change\)[^\n]+Direct execution loop with a Route Snapshot; no skill/u,
         /Simple question requiring no investigation[^\n]+Answer directly without GATHER or a Route Snapshot/u,

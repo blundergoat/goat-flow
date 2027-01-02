@@ -411,15 +411,8 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
       /\*\*Depends on:\*\*[^\n]+\n\*\*Lane:\*\* <optional lowercase lane token>\n\*\*Effort estimate:/u,
     );
     assert.match(laneGuide, /Omitted or empty Lane means `default`/u);
-    assert.match(laneGuide, /stop every extra open receipt/u);
-    assert.match(
-      laneGuide,
-      /prior state, downgrade pause, and cap-compatible resume condition/u,
-    );
-    assert.match(
-      laneGuide,
-      /Restore each prior state only after lane-cap support returns; preserve every task and receipt history/u,
-    );
+    // Only someone moving to an older release needs the downgrade steps, so the CLI guide is their one home.
+    assert.doesNotMatch(examples, /older checker|downgrade/iu);
 
     // The lifecycle rules live with goat-plan; the shared conventions only point there.
     const skillPath = "workflow/skills/goat-plan/SKILL.md";
@@ -476,6 +469,14 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
       /At cap one, `active:` rows omit the lane and cap, and strict checks report `multiple active milestones`/u,
     );
     assert.match(cli, /lane names grant no writer ownership/u);
+    assert.match(
+      cli,
+      /Before using an older checker, stop every extra open receipt, retain one active milestone/u,
+    );
+    assert.match(
+      cli,
+      /restore prior states only after lane-cap support returns, preserving task and receipt history/u,
+    );
     assert.match(
       cli,
       /One span is open per milestone file; separate valid lanes may hold simultaneous spans/u,
@@ -585,6 +586,106 @@ describe("skill hardening contracts: goat-plan (1/2)", () => {
         `${skillPath}: the Mode 4 heading admits a second file-write trigger`,
       );
     });
+  });
+
+  it("saves files for a plain planning request and answers an approach question in chat", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-plan"), (skillPath) => {
+      const intake = readMarkdownSection(skillPath, "Step 0 - Intake");
+      assert.match(
+        intake,
+        /\*\*2: Read-Only Analysis\*\* - a question about approach \("how would you approach this\?"\) or a plan wanted in chat/u,
+        `${skillPath}: a question about approach can write plan files`,
+      );
+      // Without a stated default, "/goat-plan add CSV export" could end in chat with nothing saved.
+      for (const mode of ["3: Small File-Write", "4: File-Write (Standard+)"]) {
+        assert.ok(
+          intake.includes(`**${mode}** - any other planning request for `),
+          `${skillPath}: mode ${mode} no longer takes a plain planning request`,
+        );
+      }
+      assert.match(
+        intake,
+        /holds only plan folders, list those and ask/u,
+        `${skillPath}: a pointer to a folder of plans dead-ends the lookup`,
+      );
+    });
+    assert.match(
+      readProjectFile("docs/skills.md"),
+      /a planning request saves plan files, while a question about approach/u,
+    );
+  });
+
+  it("corrects only wrong totals when a saved milestone fails its check", () => {
+    // A trial agent changed the plan to pass the check and started work, so the one edit it may make must be explicit.
+    assertForEachTarget(
+      canonicalSkillReferencePaths(
+        "goat-plan",
+        "references/milestone-examples.md",
+      ),
+      (referencePath) => {
+        // Resuming work never opens Effort Estimates, so the rule has to sit in the section that every check and timer loads.
+        assert.match(
+          readMarkdownSection(referencePath, "Find the command"),
+          /Before activating or resuming, require a strict pass\. If only totals are wrong, correct and report them, then rerun\. For any other error, change nothing and ask\./u,
+          referencePath,
+        );
+        assert.match(
+          readMarkdownSection(referencePath, "Effort Estimates"),
+          /Writable modes apply corrections and rerun; read-only modes only propose them\. For saved work, follow Find the command\./u,
+          referencePath,
+        );
+      },
+    );
+    assertForEachTarget(canonicalSkillPaths("goat-plan"), (skillPath) => {
+      assert.match(
+        readMarkdownSection(skillPath, "Phase 3 - Between Milestones"),
+        /\*\*Owner activation\/resume:\*\* Require authorization, a strict pass, lane checks/u,
+        skillPath,
+      );
+      assert.match(
+        readProjectFile(skillPath),
+        /supersession or deferral\. Corrected totals need only reporting\./u,
+        skillPath,
+      );
+    });
+    assert.match(
+      readProjectFile("docs/skills.md"),
+      /If only a total is wrong, the agent corrects it, tells you and carries on\. Other errors wait for your answer\./u,
+    );
+  });
+
+  it("says what to do when the goat-flow command is missing", () => {
+    assert.match(
+      readMarkdownSection(
+        "workflow/skills/goat-plan/SKILL.md",
+        "Step 0 - Intake",
+      ),
+      /Before checks or timing, follow `references\/milestone-examples\.md` → Find the command/u,
+    );
+    const fallback = readMarkdownSection(
+      "workflow/skills/goat-plan/references/milestone-examples.md",
+      "Find the command",
+    );
+    assert.match(
+      fallback,
+      /verify trusted paths and matching versions.*`npx --no --offline -- @blundergoat\/goat-flow@<goat-flow-skill-version> --version`/u,
+    );
+    // An untrusted project can supply its own copy, so the lookup has to start somewhere else.
+    assert.match(
+      fallback,
+      /For an untrusted project, look from a folder outside it/u,
+    );
+    // Finding an npx copy does not replace a wrong version that plain `goat-flow` still starts.
+    assert.match(
+      fallback,
+      /Use the matching command for every check and timer/u,
+    );
+    assert.match(fallback, /offer one download with consent and recheck/u);
+    // A plan check or time that never happened must not be reported as a pass or as measured minutes.
+    assert.match(
+      fallback,
+      /report checks unrun and block activation\. Preserve checker failures/u,
+    );
   });
 
   it("keeps an inline Small plan compact when file writing is authorized later", () => {

@@ -294,6 +294,59 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
         /Incomplete cleanup blocks a fixed claim/u,
         skillPath,
       );
+      // Two of three trial agents skipped the supplied `npm test` because it appended to a log, so the permission must be explicit.
+      // Naming a command permits one run with its network and keys, never repeated runs or changes to existing data.
+      assert.match(
+        skillGuidance,
+        /Check side effects first\. Run existing tests and supplied reproductions in place only when writes stay within disposable test output\./u,
+        skillPath,
+      );
+      assert.match(
+        skillGuidance,
+        /Ask before slow, networked or credentialed runs, except one disclosed run of a command the user named\. Always ask if existing data could change or effects are unclear\./u,
+        skillPath,
+      );
+      // Without this exception, the network entry in the stricter list would contradict the permission above.
+      assert.match(
+        skillGuidance,
+        /Apart from the named command's network use, experiments affecting source, configuration, local state, network, production, or sensitive data follow the stricter approval boundary/u,
+        skillPath,
+      );
+    });
+
+    // One of those agents searched this table for the approval rule before choosing a disposable copy.
+    assertForEachTarget(
+      canonicalSkillReferencePaths(
+        "goat-debug",
+        "references/diagnostic-techniques.md",
+      ),
+      (referencePath) => {
+        const techniques = readProjectFile(referencePath);
+        assert.match(
+          techniques,
+          /\| Safe local execution \| existing tests and supplied reproductions with only disposable output[^\n]*Ask before slow, networked or credentialed runs, except one disclosed run of a command the user named\. Always ask if existing data could change or effects are unclear\./u,
+          referencePath,
+        );
+        assert.match(
+          techniques,
+          /may run once with network or credential use if you say so; ask before repeating it\. Production actions and data changes still need approval\./u,
+          referencePath,
+        );
+      },
+    );
+  });
+
+  it("checks whether a recent change introduced a goat-debug fault", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-debug"), (skillPath) => {
+      const diagnoseMode = readMarkdownSection(skillPath, "Diagnose Mode");
+      const historyIndex = diagnoseMode.indexOf(
+        "Check the affected files for uncommitted changes and recent commits",
+      );
+      assert.ok(historyIndex !== -1, `${skillPath}: history check missing`);
+      assert.ok(
+        historyIndex < diagnoseMode.indexOf("Write 2-3 hypotheses"),
+        `${skillPath}: history must inform the hypotheses`,
+      );
     });
   });
 

@@ -576,7 +576,7 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
     for (const directory of [
       "docs/coding-standards/",
       "docs/playbooks/",
-      ".goat-flow/skill-docs/playbooks/",
+      ".goat-flow/skill-docs/playbooks/README.md",
     ]) {
       assert.ok(guidance.includes(directory), directory);
     }

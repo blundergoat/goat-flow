@@ -136,8 +136,9 @@ describe("skill hardening contracts: goat-clarity", () => {
       "/goat-clarity <one or more folder or file paths>",
       "listed paths form one inventory",
       "cannot be combined with paths",
-      "ask for a target when none is supplied",
+      "ask for a target when none is supplied and no text is pasted",
       "refuse an ambiguous or combined selector",
+      "edit only the changed lines or named parts when requested",
       "resolve write authority by first match",
       "explicit report/review/check request makes source code, test source and human documentation read-only",
       "diagnose and report without asking for edit permission",
@@ -149,12 +150,12 @@ describe("skill hardening contracts: goat-clarity", () => {
     ]);
   });
 
-  // A critique hands over text the user has not seen, so file copies and a second summary would only add to what they must read.
-  it("checks a draft from another goat skill without writing files or printing a summary", () => {
+  // Neither a critique's draft nor text the user pastes is a file, so copies and a second summary would only add to what they must read.
+  it("separates pasted text from the no-write handoff between skills", () => {
     assertForEachTarget(canonicalSkillPaths("goat-clarity"), (skillPath) => {
       assert.match(
         readMarkdownSection(skillPath, "Direct Invocation"),
-        /For a draft from another goat skill, follow only \*\*Draft from Another Skill\*\* in\s+`references\/target-scope-and-evidence\.md`/u,
+        /For a draft from another goat skill or pasted text that is the target, follow only \*\*Draft from Another Skill\*\*\s+in `references\/target-scope-and-evidence\.md`/u,
         skillPath,
       );
       const referencePath = skillPath.replace(
@@ -170,10 +171,30 @@ describe("skill hardening contracts: goat-clarity", () => {
           "fix only concrete problems for the reader",
           "keep every fact, number, path, quotation, decision and limit",
           "write no file and print no summary",
+          // The steps treat the text as a report, which would rewrite a pasted reply to a colleague far too heavily.
+          "for pasted text, skip the numbered steps",
+          "apply its Scope Gate and load the guides it names for that kind of text or rewrite",
+          "return revised text and list any omitted facts",
+          "save only on explicit request through the normal file workflow",
           "if a fact looks wrong, tell the calling skill instead of changing it",
         ],
       );
     });
+  });
+
+  // Pasted text has no file name to match, so the prose guide is the only place that can name the guide for its kind.
+  it("names a guide for each kind of text that has one", () => {
+    const prosePath = "workflow/skills/playbooks/writing-human-facing-prose.md";
+    assertGuidanceIncludesAll(
+      readMarkdownSection(prosePath, "Diagnostic Router"),
+      prosePath,
+      [
+        "`changelog.md` for a changelog",
+        "`release-notes.md` for release notes",
+        "`github-bug-issues.md` for a GitHub bug report",
+        "`ticket-notes.md` for ticket notes",
+      ],
+    );
   });
 
   it("resolves documentation write authority by first match, intent before keyword", () => {
@@ -477,6 +498,7 @@ describe("skill hardening contracts: goat-clarity", () => {
       "commit OID equality",
       "branch names are irrelevant",
       "selected inventory paths",
+      "a dirty selected inventory path selects the remote report-only lane",
       "unrelated dirty paths",
       "PR_FEEDBACK_OUT_OF_SCOPE",
       "edit batch",
@@ -646,7 +668,7 @@ describe("skill hardening contracts: goat-clarity", () => {
       "Scope v2",
       "public or exported identifier",
       "second approval and per-identifier compatibility disclosure",
-      "named-argument parameters, serialized fields or keys",
+      "public or exported named-argument parameters, serialized fields or keys",
       "goat-plan",
     ]);
     // Every decision point must use the same placement owner before authorizing a user's requested move.
@@ -816,6 +838,7 @@ describe("skill hardening contracts: goat-clarity", () => {
       "authenticated, read-only GitHub access",
       "never change branch, index, worktree membership, or remote state",
       "checkout, stage, commit, push, fetch, reset",
+      "project tests may use Git in temporary repositories",
       "edit, comment, review, merge, close, reopen, or mark ready",
     ]);
   });
@@ -1024,7 +1047,7 @@ describe("skill hardening contracts: goat-clarity", () => {
       "Explain unchanged results",
       "list assessed files (including clean ones) inline by directory and name exclusions",
       "each check's literal pass/fail line",
-      "Name findings in plain words, not report codes",
+      "Name findings in plain words, not report codes or labels such as `Scope v2`",
       "Print the receipt after the summary only on request",
       "headless run where no person can ask a follow-up",
       "return the full receipt",

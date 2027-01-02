@@ -7,6 +7,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFindingPrefixTags } from "../../src/cli/review-validate-common.js";
+import { validateRefutationLedgerText } from "../../src/cli/review-validate-ledger.js";
 import {
   assertForEachTarget,
   canonicalSkillPaths,
@@ -447,6 +448,42 @@ describe("skill hardening contracts: goat-review (3/3)", () => {
       const finding = `- R-001 [SHOULD:patch] ${tag} **Example**`;
       assert.equal(readFindingPrefixTags(finding).length, 1, finding);
     }
+  });
+
+  it("offers a second model only code it can read, and lets proven findings stand", () => {
+    const path = `${CANONICAL_SKILL_ROOT}/goat-review/references/refuter-spec.md`;
+    const preflight = readMarkdownSection(path, "Pre-flight Check");
+    assert.match(preflight, /cited files on disk match the review authority/u);
+    assert.match(
+      preflight,
+      /every cited path is readable.*bytes match the cited side/u,
+    );
+    assert.match(
+      preflight,
+      /do not offer it[^\n]+without `cross-model-refuter-failed`/u,
+    );
+    assert.match(
+      readMarkdownSection(path, "Synthesis Rules"),
+      /REFUTER-UNRESOLVED \| Change nothing/u,
+    );
+  });
+
+  it("shows a refutation ledger example that the validator accepts", () => {
+    const example = readMarkdownSection(
+      `${CANONICAL_SKILL_ROOT}/goat-review/references/examples.md`,
+      "Worked Example - Refuted Template Suspicion",
+    ).match(/```text\n([\s\S]*?)\n```/u)?.[1];
+    assert.equal(validateRefutationLedgerText(example ?? "").status, "pass");
+  });
+
+  it("compares a pull request with its own base before any configured default", () => {
+    assert.match(
+      readMarkdownSection(
+        `${CANONICAL_SKILL_ROOT}/goat-review/SKILL.md`,
+        "Step 0 - Scope, Size, Spec",
+      ),
+      /resolve explicit → PR `baseRefName` → configured/u,
+    );
   });
 
   it("qualifies refuter recipes with an enforced boundary and a closed fallback", () => {
