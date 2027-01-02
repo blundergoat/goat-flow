@@ -207,10 +207,11 @@ Use this shape when Pass 1 raises a plausible template or output-format suspicio
 
 **Expected outcome:**
 - Mark the suspicion `REFUTED` when `SKILL.md` contains both output-template lines.
-- Write a refutation ledger entry:
-  - Original suspicion: `SKILL.md` may omit automated-review and refuter integrity lines.
-  - Refuting evidence: `SKILL.md` (search: `Automated-review provenance`); `SKILL.md` (search: `Refuter pass`).
-  - Rationale: the main template exposes both conditional lines.
+- Write one ledger line, without `|` inside fields:
+
+```text
+- R-001 | Suspicion: `SKILL.md` may omit both lines. | Evidence: `SKILL.md` (search: `Automated-review provenance`); `SKILL.md` (search: `Refuter pass`). | Rationale: the template has both.
+```
 
 **Zero-finding final note:** "Checked Review Integrity against both optional references; no issue surfaced because the output template includes the required conditional lines."
 

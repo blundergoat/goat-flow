@@ -468,14 +468,21 @@ function validateRefuterOutcomes(
       counts[3] <= availableLeads.length,
       "verified refuter leads cannot exceed active confirmed/adjusted IDs outside the submitted outcomes",
     );
+    // A second model that could not check a locally proven finding adds no doubt about it.
+    const stillUnresolved = Object.keys(outcomes).filter(
+      (id) =>
+        outcomes[id] === "unresolved" &&
+        integrity.finalDispositions?.[id] === "unresolved",
+    );
     requireAuthority(
-      tally.unresolved > 0 === integrity.flags.has("cross-model-unresolved"),
-      "cross-model-unresolved must match host-accepted unresolved refuter outcomes",
+      stillUnresolved.length > 0 ===
+        integrity.flags.has("cross-model-unresolved"),
+      "cross-model-unresolved must match findings that the refuter and the final map both leave unresolved",
     );
     requireDegradationReferences(
       integrity,
       "cross-model-unresolved",
-      Object.keys(outcomes).filter((id) => outcomes[id] === "unresolved"),
+      stillUnresolved,
       violations,
     );
     validateRefuterTags(outcomes, definitions);
@@ -533,11 +540,13 @@ function tallyRefuterOutcomes(
       "Refuter outcomes needs R-IDs and confirmed/refuted/unresolved values",
     );
     const disposition = integrity.finalDispositions?.[id];
+    const allowed = {
+      confirmed: ["confirmed", "adjusted"],
+      refuted: ["refuted"],
+      unresolved: ["confirmed", "adjusted", "unresolved"],
+    }[outcome];
     requireAuthority(
-      disposition &&
-        (outcome === "confirmed"
-          ? ["confirmed", "adjusted"].includes(disposition)
-          : disposition === outcome),
+      disposition && allowed.includes(disposition),
       `${id} refuter outcome conflicts with its final disposition`,
     );
     tally[outcome] += 1;

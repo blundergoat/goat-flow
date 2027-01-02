@@ -68,7 +68,7 @@ logger.error("Payment processing failed", {
     payment_gateway: gateway,
     amount_cents:    amountCents,
     currency:        currency,
-    error_type:      typeName(exception),
+    "exception.type": typeName(exception),
     error_code:      classify(exception),
 })
 ```
@@ -131,7 +131,7 @@ Failures usually want **both** a log (the detail) and a metric (the rate):
 logger.error("Payment processing failed", {
     order_id:        orderId,
     payment_gateway: gateway,
-    error_type:      typeName(exception),
+    "exception.type": typeName(exception),
     error_code:      classify(exception),
 })
 
@@ -155,7 +155,7 @@ Rules:
 
 - Use lowercase names. Separate namespaces with dots and join words within a component with underscores.
 - The leading namespace marks metrics as application-owned. Use `svc.` as a generic default, or replace it with your service or org prefix (for example, `billing.` or `acme.`) so app-owned metrics do not collide with infrastructure or third-party signals.
-- When working in a target project, check `.goat-flow/learning-loop/patterns/observability.md` if it exists; it may define project-specific namespaces, metric prefixes, or label conventions that override the generic examples here.
+- A project playbook or coding standard may define its own namespaces, metric prefixes or label conventions. These override the generic examples here.
 - **Encode variable dimensions as labels, not in the name.** `svc.payment.failures` with `gateway=stripe` - never `svc.payment.stripe.failures`.
 
 ### Instrument type and suffix
@@ -207,7 +207,7 @@ meter.counter("svc.payment.failures").add(1, {
     error_code: classify(exception), // Bounded set: timeout, network, declined, ...
 })
 logger.error("Payment processing failed", {
-    error_type: typeName(exception),
+    "exception.type": typeName(exception),
     error_code: classify(exception),
 })
 ```
@@ -261,5 +261,6 @@ Verification is the difference between "I added a log" and "I added a useful log
 - `.goat-flow/skill-docs/skill-preamble.md` - Proof Gate and OBSERVED / INFERRED tagging discipline applied when this playbook directs you to verify instrumentation.
 - `.goat-flow/skill-docs/skill-conventions.md` - footgun and lesson entry shapes for recording recurring instrumentation traps with file evidence.
 - [OTel events](https://opentelemetry.io/docs/specs/semconv/general/events/) - logs that mark a moment in a trace.
+- [Deprecating span events](https://opentelemetry.io/blog/2026/deprecating-span-events/) - why new code writes a log for a moment in a trace.
 - [OTel messaging spans](https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/) - parent and link guidance for message creation contexts.
 - [OTel metric semantic conventions](https://opentelemetry.io/docs/specs/semconv/general/metrics/) and [HTTP metrics](https://opentelemetry.io/docs/specs/semconv/http/http-metrics/) - authoritative units and attribute names.

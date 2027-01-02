@@ -40,10 +40,10 @@ When the answers settle the plan, load goat-plan and give it:
 - each still-open choice, marked open;
 - the write authority the request already carries, plus any update the user's reply explicitly approved.
 
-goat-plan selects the mode in Step 0. A named destination alone grants no write authority.
+goat-plan selects the mode in Step 0. Naming an existing plan grants no write authority.
 
 - For an existing plan, hand off a read-only audit for reconciliation (Mode R). Use Named-File Update only for requested edits or corrections the user explicitly approves, limited to the named files.
-- For a new plan without write authority, request an inline plan (Mode 2). With write authority, use File-Write and honour any named destination.
+- For a new plan, use File-Write and honour any named destination. If the user forbids files or wants the plan in chat, request an inline plan (Mode 2).
 
 Answers to choice questions never widen authority; only an explicit approval in the user's reply adds an update. A plan-only request stops after the plan is delivered, and nothing is implemented.
 

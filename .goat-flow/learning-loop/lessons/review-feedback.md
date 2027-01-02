@@ -68,7 +68,7 @@ last_reviewed: 2027-01-01
 ## Lesson: Blindly applying critique recommendations without verifying claims
 
 **Status:** active | **Created:** 2026-04-14
-**Incident count:** 3 | **Latest occurrence:** 2027-01-01
+**Incident count:** 4 | **Latest occurrence:** 2027-01-02
 
 **Prevention:**
 1. Before changing any numeric claim in a canonical doc, run the verification command yourself - never trust a critique's count.
@@ -85,6 +85,8 @@ last_reviewed: 2027-01-01
 **Recurrence 2026-12-06 (remedy copied after the problem was verified):** While planning hook reply changes from outside feedback notes, the agent checked each reported problem against source and then copied two proposed remedies into the plan unchecked. One rule showed the reply's byte-count line whenever stderr was shortened. `workflow/hooks/hook-launch-runtime.mjs` (search: `isStderrTruncated: isManagedResult`) sets that flag past 4,096 bytes, and the Gruff hook's own stderr report passes that on long replies, so the rule would have kept the line where it cost most. The other named `test/unit/hook-stop-delivery.test.ts` (search: `Output: exact 7 stdout`) as the assertion to update; that test pins `codexStopRecoveryWarning`, a different renderer. A review of the plan against source caught both before any code changed.
 
 **Recurrence 2027-01-01 (stricter rule advised before trying valid input):** In a review of PR #87, the agent advised that `evals/run.mjs` (search: `function addsActiveTest`) should require the `applyDiscount` call inside the test callback. A probe before the edit showed that the rule would reject two valid tests. One calls a helper defined outside the callback, and the other checks a value computed above it. The code stayed unchanged and the advice was withdrawn.
+
+**Recurrence 2027-01-02 (shorter wording advised without reading what it allowed):** A review of PR #92 found that an approval exception in `workflow/skills/goat-debug/SKILL.md` covered network use but not credentials. To stay under the word limit, the agent suggested "Apart from that named run", which would also have dropped the approvals for production and local state. Rereading the whole sentence before the edit led to a narrower fix (search: "network/credential use"). The same review called two planning presets inconsistent without reading the prompt in `src/dashboard/preset-prompts.json` (search: "Not a task list yet"), which shows that they are meant to stay in chat.
 
 ---
 ## Lesson: Structural audit passing hides cold-path content drift (8-critique finding)

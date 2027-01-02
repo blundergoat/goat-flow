@@ -65,13 +65,13 @@ A pointer names the capability or material and the distinct branches that should
 - **Front-load the trigger.** Put the task, surface, symptom, or decision first.
 - **Trigger on the work, not the filename.** Route when the agent touches the governed surface even when the user never names the document.
 - **Use one trigger per branch.** Collapse synonyms for the same case; keep genuinely different cases.
-- **Name capability plus conditions.** For a skill description, answer what it enables and when it should load.
+- **Name the material and when to load it.** A skill description needs only the second part, as `Use when ...`, because the skill name is already visible.
 - **Do not summarise the workflow in metadata.** A compressed process can become a shortcut that replaces loading the body.
 - **Use real task vocabulary.** Include meaningful symptoms, artefacts, operations, file types, and domain terms.
 - **Read the pointer alone.** It is the agent's whole discovery context before loading the target.
 
 ```yaml
-description: Reviews code changes for correctness, test integrity, and maintainability. Use when evaluating a diff, pull request, or agent-written implementation before approval.
+description: Use when evaluating a diff, pull request, or agent-written implementation before approval.
 ```
 
 Repeat `When to use` in the body only when it selects a branch, states a meaningful exclusion, or changes execution. Test discovery separately: a good pointer fires consistently on in-scope variations and stays silent on difficult near-misses.
@@ -214,7 +214,7 @@ Walk this once against the actual draft before claiming the document is done.
 
 1. The surface, audience, authority order, and source-of-truth map are clear.
 2. Every always-loaded line changes behaviour, states a hard boundary, or routes to material that does.
-3. Every pointer front-loads the trigger, names capability plus real branches, and does not summarise the hidden workflow.
+3. Every pointer front-loads the trigger, names its real branches, and does not summarise the hidden workflow.
 4. The document has one default path; every alternative has an observable condition; prescription matches task fragility and the demonstrated failure.
 5. Output-shaping rules state the positive contract; hard guardrails include the safe path and precise scope; real exceptions are conditional branches.
 6. Every procedural step ends on a checkable, sufficiently demanding completion criterion.

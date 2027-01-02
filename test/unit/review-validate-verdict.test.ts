@@ -719,6 +719,86 @@ describe("exclusive final review dispositions", () => {
     );
   });
 
+  // A second model that could not open the file says nothing about a finding the reviewer already reproduced.
+  it("keeps a locally proven finding as it is when the second model could not check it", (test) => {
+    const root = createReviewedProject(test);
+    const report = withIntegrityFields(validReview(root), {
+      "Refuter pass":
+        "yes; confirmed=0, refuted=0, unresolved=1, leads-verified=0, model=test-refuter",
+      "Refuter outcomes": '{"R-004":"unresolved"}',
+    }).replace(" [CONFIRMED-CROSS-MODEL]", "");
+    assert.deepEqual(validateReviewReport(report, root).violations, []);
+    assertDispositionFailure(
+      withIntegrityFields(report, {
+        "Degradation flags": "gates-not-run, cross-model-unresolved",
+        "Degradation evidence": canonicalReviewJson({
+          "cross-model-unresolved": "R-004 could not be opened.",
+          "gates-not-run": "No gates were requested.",
+        }),
+      }),
+      root,
+      /cross-model-unresolved must match/,
+    );
+    assertDispositionFailure(
+      withIntegrityFields(report, {
+        "Refuter pass":
+          "yes; confirmed=0, refuted=1, unresolved=0, leads-verified=0, model=test-refuter",
+        "Refuter outcomes": '{"R-004":"refuted"}',
+      }),
+      root,
+      /conflicts with its final disposition/,
+    );
+  });
+
+  // In a report with several findings, only the one that is still open may be listed as unresolved by both reviewers.
+  it("names only the open finding when the second model could not check two", (test) => {
+    const root = createReviewedProject(test);
+    const report = withIntegrityFields(validReview(root), {
+      Verdicts: "3/0/0/1",
+      "Final dispositions":
+        '{"R-001":"confirmed","R-002":"confirmed","R-003":"confirmed","R-004":"unresolved"}',
+      "Refuter pass":
+        "yes; confirmed=0, refuted=0, unresolved=2, leads-verified=0, model=test-refuter",
+      "Refuter outcomes": '{"R-001":"unresolved","R-004":"unresolved"}',
+      "Degradation flags": "gates-not-run, cross-model-unresolved",
+      "Degradation evidence": canonicalReviewJson({
+        "gates-not-run": "No gates were requested.",
+        "cross-model-unresolved":
+          "R-004 needs the caller's configuration contract.",
+      }),
+    })
+      .replace(" [CONFIRMED-CROSS-MODEL]", "")
+      .replace(
+        "**Group configuration fallback gaps**",
+        "**Unconfirmed: group configuration fallback gaps**",
+      )
+      .replace(
+        /^(- R-004.*)$/mu,
+        "$1 | Missing proof: caller contract | Next check: inspect the caller",
+      );
+    assert.deepEqual(validateReviewReport(report, root).violations, []);
+    assertDispositionFailure(
+      report.replace("R-004 needs the caller's", "R-001 needs the caller's"),
+      root,
+      /cross-model-unresolved.*name/,
+    );
+  });
+
+  // Reviewers copy the snapshot's own source name, so the refusal has to give them the report's wording.
+  it("prints the scope labels to use when the report names them wrongly", (test) => {
+    const root = createReviewedProject(test);
+    assertDispositionFailure(
+      validReview(root).replace("source=explicit path list,", "source=paths,"),
+      root,
+      /for a file list use source=explicit path list, base=n\/a, head=per-path and uncommitted=n\/a/,
+    );
+    assertDispositionFailure(
+      validReview(root).replace("uncommitted=n/a,", "uncommitted=yes,"),
+      root,
+      /use source=explicit path list, base=n\/a, head=per-path, authority=review-v1:sha256:[0-9a-f]{64}, uncommitted=n\/a/,
+    );
+  });
+
   it("reconciles PR bot counters and distinguishes missing ingestion from an empty response", (test) => {
     const { projectRoot, base, head } = createVersionedReviewedProject(test);
     const report = withIntegrityFields(

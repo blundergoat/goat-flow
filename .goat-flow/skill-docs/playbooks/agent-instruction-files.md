@@ -25,7 +25,7 @@ A new agent should be able to find the right source, act within its permissions 
 
 | Agent | Project files it reads |
 |---|---|
-| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/**/*.md`. With none of the three `CLAUDE` files, version 2.1.281 or later reads `AGENTS.md` instead, unless the user turned that off |
+| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/**/*.md`. With none of the three `CLAUDE` files in the working folder or above it, Claude Code reads `AGENTS.md` instead, unless the user turned that off |
 | Codex | `AGENTS.md`. An `AGENTS.override.md` replaces the `AGENTS.md` beside it |
 | GitHub Copilot | `.github/copilot-instructions.md` and `.github/instructions/**/*.instructions.md`. Some features, such as Copilot CLI and code review, also read `AGENTS.md` and `CLAUDE.md` |
 | Antigravity | `AGENTS.md`, `GEMINI.md` and `.agents/rules/*.md`, but not rules in subfolders. It silently skips a rule file whose frontmatter has no valid `trigger` |

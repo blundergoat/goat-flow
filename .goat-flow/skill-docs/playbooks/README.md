@@ -37,7 +37,7 @@ For skill testing and hardening, load `skill-quality-testing.md` beside this REA
 | [`github-bug-issues.md`](./github-bug-issues.md) | You write a GitHub bug description or hand an investigation to a developer | Nothing |
 | [`answering-review-comments.md`](./answering-review-comments.md) | You deal with automated review comments on your own pull request | Optional `gh` |
 | [`ticket-notes.md`](./ticket-notes.md) | You write ticket notes: kick-off (KO), developer update, walk-through (WT), post-deploy plan or result, or a review comment that sums up a saved review | Nothing |
-| [`changelog.md`](./changelog.md) | You write or edit `CHANGELOG.md` | Nothing |
+| [`changelog.md`](./changelog.md) | You write, edit or review `CHANGELOG.md` | Nothing |
 | [`release-notes.md`](./release-notes.md) | You write or review release notes: a GitHub release, blog post, email, in-app banner or social post | Nothing |
 | [`actionlint.md`](./actionlint.md) | You edit or review a GitHub Actions workflow (`.github/workflows/*.yml` or `.github/workflows/*.yaml`), or the request names actionlint. Other YAML is out of scope | Optional `actionlint` CLI |
 

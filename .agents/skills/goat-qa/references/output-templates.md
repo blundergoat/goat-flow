@@ -134,7 +134,8 @@ Assessed: [revision identity]
 
 When the gate auto-released, the Phase 2 blocks above already appear in this same response; emit
 this plan after them and do not repeat the ledger or the integrity section. Add this template's
-`Changes by`, `Testing by` and `Doer-verifier separation` lines to that one integrity section.
+`Changes by` and `Testing by` lines to that one integrity section. Also omit this
+template's `Misaligned effort` section, because the Phase 2 blocks already contain it.
 
 ```markdown
 [Tested: or Assessed:] [revision identity]
@@ -144,6 +145,7 @@ this plan after them and do not repeat the ledger or the integrity section. Add 
 ### Should test if time allows  <!-- Matrix High-value pairs, highest risk first; include proof class -->
 ### Already covered  <!-- BEHAVIOURAL Defer pairs at any risk; name the covering test and any required check still to run; include proof class -->
 ### Safe to skip  <!-- Other matrix Defer pairs; include rationale and proof class -->
+### Misaligned effort  <!-- Evidence-backed test-to-risk mismatches, or `none found` -->
 
 **Test-selection record**
 | Disposition | Regression and impact | Current overlap | Stable contract | Level | Evidence status | Owner or path and semantic anchor | Handoff invariant and next check |
@@ -158,7 +160,6 @@ this plan after them and do not repeat the ledger or the integrity section. Add 
 
 - Changes by: [agent/developer]
 - Testing by: [who executes]
-- Doer-verifier separation: [FULL / PARTIAL / NONE]
 
 ## Flow Diagram  <!-- on request or when branches make the steps hard to follow. Use Mermaid flowcharts with 8-15 nodes, happy path first, and gap status per node. -->
 ```
@@ -174,7 +175,7 @@ this plan after them and do not repeat the ledger or the integrity section. Add 
 <!-- Declared boundary from A1: directory, module, or risk class. -->
 
 ## Inventory and Risk Ranking
-| File | Role | Risk | Proof Class |
+| File | Role | Inspection Priority | Proof Class |
 <!-- Roles: load-bearing / interface boundary / integration glue / UI / support -->
 
 ## Coverage Analysis

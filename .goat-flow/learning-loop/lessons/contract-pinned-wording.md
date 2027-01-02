@@ -1,6 +1,6 @@
 ---
 category: contract-pinned-wording
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Changing prose, a path, an adjacent section, or a word budget that tests or semantic anchors already pin, and the full-suite failures that follow when the exact old text was not searched first. Other pinned-contract lessons, such as anchor-preserving compaction and user-visible serialization, are [contract-testing.md](contract-testing.md); instruction and reference word budgets are [instruction-word-budgets.md](instruction-word-budgets.md).
@@ -9,12 +9,16 @@ last_reviewed: 2026-12-31
 
 **Status:** active | **Created:** 2026-04-25 | **Evidence:** OBSERVED
 **Severity:** INTEGRATION
-**Incident count:** 42 | **Latest occurrence:** 2026-12-31
+**Incident count:** 44 | **Latest occurrence:** 2027-01-02
 **Merged:** 2026-10-11 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split to recover its headroom.
 
 **Prevention:** Before changing prose, a path, or an adjacent command, search the tests and durable semantic anchors for the exact old text; sibling parity proves agreement, not preservation of downstream contracts. Keep fixtures inside their consuming subtest. When fixture size feeds a derived assertion, recompute it with the production formula after every fixture edit. Update a contract only when product semantics change. Before drafting in a near-cap skill, measure the current word budget and pay for additions from unpinned text; before quoting a budget or score outcome, measure the exact sizes with the function the gate uses and state the margin.
 
 Read Markdown helper signatures before calling them; a setup exception is not evidence that the intended contract is missing.
+
+- **Recurrence 2027-01-02:** Removing `existing` and `network` from the approval list in `workflow/skills/goat-debug/SKILL.md` failed a test that protects the list from `source, configuration` onward. I had searched the tests for a phrase starting with `existing`, which that test does not contain, so the search found nothing. The list kept `network`, and a short exception now covers the one permitted run. Search for the words that stay as well as the words you remove. `test/contract/skill-hardening-skills-1.test.ts` (search: "applies repository authority to goat-debug diagnostic mutations").
+
+- **Recurrence 2027-01-02:** Adding `Pasted text` to the target list in `workflow/skills/goat-clarity/SKILL.md` broke the parser described in the second 2026-12-31 entry below. It accepts only `/goat-clarity` command rows, and the quality prompt states how many there are. The skill's own contract test had passed, and the index had returned this lesson, but I did not open it. Moving the words into the next sentence fixed it. Before adding, removing or reordering rows in a skill's list, run every test that reads that list. `test/unit/quality-report-contract.test.ts` (search: "matches goat-clarity's declared target-selector count").
 
 - **Recurrence 2026-12-31:** Shortening the local Quick intake removed the instruction to cite the index blob for staged changes and the working file for unstaged changes. The Git delta contract failed. Restoring the sentence preserved that distinction and passed the skill word limit. `test/contract/skill-hardening-security-1.test.ts` (search: "covers versioned application and agentic threats plus every Git delta state"). During the folder retry, the policy contract also caught a shortened condition for an unresolved trusted base. Restoring its wording brought the same 112 tests back to green within the word limit. See the same test file (search: "binds goat-security policy exceptions and scanners to trusted authorities").
 

@@ -12,8 +12,8 @@ On full-depth, also read `.goat-flow/skill-docs/skill-conventions.md`.
 
 ## When to Use
 
-Use when diagnosing a bug or understanding unfamiliar code. For onboarding, use investigate mode.
-- Bug/symptom --> **Diagnose mode**. Exploring, no bug --> **Investigate mode**. Verifying a fix that is already applied --> `/goat-qa` Fix Replay.
+Use when diagnosing a bug or understanding unfamiliar code.
+- Bug/symptom --> **Diagnose mode**. Exploring, no bug --> **Investigate mode**. Verifying an already-applied fix --> `/goat-qa` Fix Replay.
 
 **If you want to "just try something" before tracing the code path, STOP.** That is the failure mode this skill exists to prevent.
 
@@ -34,7 +34,7 @@ Use when diagnosing a bug or understanding unfamiliar code. For onboarding, use 
 
 ## Step 0 - Choose Depth
 
-**Already-applied fix:** If the request is only to verify a fix that is already applied, load `/goat-qa` and give it the change, the original failing steps, and the expected result for Fix Replay; run no D1-D4 here. Pass the steps as supplied, never reconstructed. If that replay fails and the user asks why, start a new diagnosis at D1. Exception: a fix implemented from this skill's approved D3 plan is verified at D4, even when the request arrives in a later session.
+**Already-applied fix:** If the request is only to verify an already-applied fix, load `/goat-qa` and give it the change, the original failing steps, and the expected result for Fix Replay; run no D1-D4 here. Pass the steps as supplied, never reconstructed. If that replay fails and the user asks why, start a new diagnosis at D1. Exception: a fix implemented from this skill's approved D3 plan is verified at D4, even when the request arrives in a later session.
 
 **New diagnosis:** Valid explicit depth wins within governing policy. Otherwise Full risk/scope triggers override Quick defaults:
 - **Quick:** isolated 1-2 files, diagnosis only, or supplied reproduction; bounded primary-path investigation and compact report.
@@ -45,6 +45,7 @@ Use when diagnosing a bug or understanding unfamiliar code. For onboarding, use 
 **Both diagnosis depths:** D1 + applicable D1.5 + D2; read primary file, test 2 hypothesis categories, attempt reproduction or state gap. Before D2, run D1.5 or state `reproduction already minimal`, `reduction not applicable`, or `unsafe to reduce` with literal input/command and reason. Quick never enters D3 or D4 directly.
 
 **Full is gated, not linear:** run D1 through D2, then stop, investigate deeper, or request a fix plan. Full diagnosis-only may stop at D2. If a Quick diagnosis leads to a fix request, promote to Full at the D2 gate; do not skip either approval. D3 planning follows the first approval; implementation requires the separate D3 approval; D4 follows implementation only.
+
 **Footgun check:** Use the preamble's learning-loop retrieval on `.goat-flow/learning-loop/footguns/` and `.goat-flow/learning-loop/lessons/` for the target area. Surface matches or an explicit retrieval miss; do not broad-load either bucket.
 
 **Browser evidence detection:** URL, local page, screenshot, rendering, or browser console/network symptoms require `.goat-flow/skill-docs/playbooks/browser-use.md`; it owns availability, installation approval, and manual fallback.
@@ -57,7 +58,7 @@ For Diagnose mode, read `references/diagnostic-techniques.md` only for ranking-m
 
 **UI-visible bugs:** Use the browser playbook to observe the symptom before forming hypotheses. Browser output is OBSERVED. Interpretations remain INFERRED until mapped to `file + semantic anchor`.
 
-After reading the primary file (the first relevant file at the entry or failure boundary, not a file named by chance), declare a scope snapshot: symptom boundary (what is failing), affected components (files/modules/services involved), and decision-relevant source/runtime/configuration state as the baseline. Drift is material when it touches an affected component or the reproduction; record it without persisting secrets or raw sensitive values.
+After reading the primary file (the first relevant file at the entry or failure boundary, not a file named by chance), declare a scope snapshot: symptom boundary (what is failing), affected components (files/modules/services involved), and decision-relevant source/runtime/configuration state as the baseline. Drift is material when it touches an affected component or the reproduction; record it without persisting secrets or raw sensitive values. Check the affected files for uncommitted changes and recent commits; report any that introduced the fault.
 
 Write 2-3 hypotheses spanning at least 2 of: Data, Logic, Timing, Environment, Configuration. If the bug involves loops, indices, or pagination, include a boundary/counting hypothesis.
 
@@ -69,7 +70,7 @@ After tracing, mark each: CONFIRMED / ADJUSTED / ELIMINATED / UNRESOLVED with `f
 
 **Multi-component failures:** Record each boundary's input, output, and broken invariant; investigate the failing component. New instrumentation follows diagnostic-experiment authority below.
 
-**Diagnostic-experiment authority:** Read-only observation may proceed within repository rules, as may execution against disposable state created by this investigation; disclose target-controlled execution (running code or configuration the target project supplies) when required. Experiments affecting existing source, configuration, local state, network, production, or sensitive data follow the stricter approval boundary. Before mutation, state target, expected signal, affected state, rollback, and a cleanup marker; wait for explicit current-session approval. Track diagnostic mutations separately from fixes. Incomplete cleanup blocks a fixed claim, and user-owned diagnostics are never removed without permission.
+**Diagnostic-experiment authority:** Read-only observation may proceed within repository rules, as may execution against disposable state this investigation created. Check side effects first. Run existing tests and supplied reproductions in place only when writes stay within disposable test output. Ask before slow, networked or credentialed runs, except one disclosed run of a command the user named. Always ask if existing data could change or effects are unclear. Disclose target-controlled execution (running the target's own code or configuration) when required. Apart from the named command's network/credential use, experiments affecting source, configuration, local state, network, production, or sensitive data follow the stricter approval boundary. Before mutation, state target, expected signal, affected state, rollback, and a cleanup marker; wait for explicit current-session approval. Track diagnostic mutations separately from fixes. Incomplete cleanup blocks a fixed claim, and user-owned diagnostics are never removed without permission.
 
 If repeated reads or experiments produce no new decision signal, checkpoint: state what was checked, which hypotheses remain, and the next distinguishing evidence needed.
 
@@ -85,8 +86,6 @@ If repeated reads or experiments produce no new decision signal, checkpoint: sta
 **Output:** Reduced case and method, or a supported minimal/not-applicable/unsafe disposition; literal command/input/steps; tested removals; updated hypothesis set. A removed factor is irrelevant only under the same decision-relevant context.
 
 **Optional bisect path (state-mutating):** Bisect is never required for a reporting-only diagnosis. In reporting-only or no-write mode, describe the option but do not run it. Otherwise require a clean worktree, validate known-good and known-bad refs plus a deterministic, non-destructive predicate at both endpoints, disclose the commands and rollback, then wait for explicit current-session approval. Urgency, an outage, or broad permission to diagnose does not override these gates. A dirty worktree stops this path; an isolated worktree is a separately approved option, not an automatic workaround. After approval, run only the diagnostic predicate. Run `git bisect reset` on success, error, cancellation, or interruption while that approval still holds. A governing freeze leaves state unchanged and outranks this cleanup: report the pending reset and wait for explicit cleanup authority, because resumption alone does not release it.
-
-After minimisation, re-rank survivors before D2; consult the reference's ranking matrix if needed.
 
 ### D2 - Diagnosis
 

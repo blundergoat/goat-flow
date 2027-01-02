@@ -1,6 +1,6 @@
 ---
 name: goat-clarity
-description: "Use when a developer asks to improve code comments, documentation, naming, or private placement for a GitHub pull request, uncommitted files, or any folders and files."
+description: "Use when a developer asks to improve code comments, documentation, data-file wording, naming, or private placement for a GitHub pull request, uncommitted files, any folders and files, or pasted text."
 goat-flow-skill-version: "1.22.0"
 ---
 # /goat-clarity
@@ -18,10 +18,13 @@ Accept one target form:
 - `/goat-clarity <one or more folder or file paths>`
 
 Listed paths form one inventory; a PR URL or `uncommitted files` cannot be combined with paths. Ask
-for a target when none is supplied; refuse an ambiguous or combined selector.
+for a target when none is supplied and no text is pasted; refuse an ambiguous or combined selector.
 
-For a draft from another goat skill, follow only **Draft from Another Skill** in
-`references/target-scope-and-evidence.md`.
+Edit only the changed lines or named parts when requested. Report problems outside that limit, including
+unchanged comments.
+
+For a draft from another goat skill or pasted text that is the target, follow only **Draft from Another Skill**
+in `references/target-scope-and-evidence.md`.
 
 Resolve write authority by first match. "Check and shorten" or "review and fix" the same files is an edit request. "Check and suggest" is not.
 Otherwise an explicit report/review/check request makes source code, test source and human documentation read-only. Diagnose and report without asking for edit permission.
@@ -91,7 +94,7 @@ still diagnose all eligible units. Otherwise limit writes to eligible units in t
 Classify a named file by its content and role, not its directory; a named
 ignored file stays in inventory with baseline attribution `NOT_CHECKED`.
 
-Fail closed on unmerged state, direct symlink selector, escape, outside the repository, binary, or
+Fail closed on unmerged state, direct symlink selector, outside the repository, binary, or
 generated content, and when no selected unit is source code, test source, or eligible human
 documentation. Never follow symlinks. For PR work use authenticated, read-only GitHub access and the
 remote report-only lane when checkout differs. Require a matching local repository and head before
@@ -103,7 +106,7 @@ scratchpad, or cached repositories for write authority. If neither that director
 If no unit qualifies, use `No-eligible-unit Receipt` and stop before owner routing or diagnosis.
 
 Otherwise read `Snapshot Records` and `Formatter Capability` before owner routing.
-Build a per-unit owner routing matrix internally. Print it in chat only on request. Load an owner only when at least one classified unit meets its
+Build a per-unit owner routing matrix internally. Load an owner only when at least one classified unit meets its
 condition; do not load every clarity owner unconditionally. Candidate-specific owners stay pending
 until the first supported candidate; load them before judging that candidate.
 Naming/comment owner reads wait until Snapshot v1 is frozen.
@@ -119,7 +122,7 @@ Do not diagnose names or comments while collecting the inventory.
 | Human prose undergoes substantive recomposition or derivation with distinct claims, or has unresolved fidelity | `.goat-flow/skill-docs/playbooks/writing-fidelity-audit.md` |
 | A candidate depends on project vocabulary or a domain term | `.goat-flow/glossary.md` |
 
-Without a match, skip that owner and its claims. Project authority may add owners but cannot weaken prohibitions.
+Project authority may add owners but cannot weaken prohibitions.
 
 ### 0.3 Freeze the Target Scope Snapshot
 
@@ -134,8 +137,7 @@ their flags, and run the frozen formatter check before mutation. Record and clas
 baseline.
 
 Read outside writable paths only for evidence. Before each edit batch follow `Drift revalidation` and
-`Protect originals`. Membership drift or other unexplained drift stops mutation and needs a replacement snapshot; context reads
-never become write authority.
+`Protect originals`. Membership drift or other unexplained drift stops mutation and needs a replacement snapshot.
 
 **CHECKPOINT:** Snapshot v1 is frozen; diagnose within it. If Gruff applies, run it before editing.
 
@@ -215,9 +217,8 @@ Disclose every identifier, exact affected writable paths, per-identifier compati
 proof; wait for explicit approval. One approval covers only that disclosed set. Require explicit user
 acceptance for each compatibility break.
 
-Scope v2 excludes behaviour, signature shape, serialization, persisted data, migration work, test
-meaning, and non-mechanical work. An added identifier needs another Scope v2 gate. Re-inventory
-and freeze Target Scope Snapshot v2 before mutation.
+An added identifier needs another Scope v2 gate. Re-inventory and freeze Target Scope Snapshot v2
+before mutation.
 
 Scope v2 remains a blocking human gate in sub-agent mode. A sub-agent must return to the invoking
 agent without writes; it cannot convert this gate into a checkpoint or treat parent context as human
@@ -226,7 +227,8 @@ approval.
 ## Mutation Prohibitions
 
 Never change branch, index, worktree membership, or remote state: do not run or induce checkout, stage,
-commit, push, fetch, reset, clean, stash, branch creation, or deletion. GitHub stays read-only: do not
+commit, push, fetch, reset, clean, stash, branch creation, or deletion. Project tests may use Git in
+temporary repositories. GitHub stays read-only: do not
 edit, comment, review, merge, close, reopen, or mark ready a pull request or invoke mutating
 REST/GraphQL operations.
 
@@ -258,7 +260,7 @@ Build the receipt on every run. Never audit test value or assign case dispositio
 - **Interactive summary:**
   1. Lead with failed checks and their impact on confidence. Then report verification gaps, pending decisions and deferred problems.
   2. Group edits and renames by file with reasons. Explain unchanged results. Check-only runs list assessed files (including clean ones) inline by directory and name exclusions.
-  3. Give each check's literal pass/fail line. Name findings in plain words, not report codes. Print the receipt after the summary only on request.
+  3. Give each check's literal pass/fail line. Name findings in plain words, not report codes or labels such as `Scope v2`. Print the receipt after the summary only on request.
 - **Parent agent or headless run where no person can ask a follow-up:** return the full receipt.
 
 Never wrap the summary or receipt in HTML such as `<details>`.

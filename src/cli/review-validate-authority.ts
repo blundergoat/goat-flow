@@ -964,7 +964,7 @@ export function validateAuthorityScope(
       violations,
       "authority-format",
       line,
-      "Scope snapshot labels must match its Authority snapshot source, base, head, fingerprint, and uncommitted state",
+      `Scope snapshot labels must match its Authority snapshot; use source=${labels.source}, base=${labels.base}, head=${labels.head}, authority=${snapshot.fingerprint}, uncommitted=${labels.uncommitted}`,
     );
 }
 

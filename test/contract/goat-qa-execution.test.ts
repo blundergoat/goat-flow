@@ -411,6 +411,62 @@ describe("goat-qa replies to a person", () => {
   });
 });
 
+describe("goat-qa plans and audits", () => {
+  it("says that it handles manual tests and offers to write the tests it plans", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const skillPath = `${qaRoot}/SKILL.md`;
+      // An agent sees only the description when it decides whether to load the skill.
+      assert.match(
+        readProjectFile(skillPath),
+        /^description: "Use when [^\n]*planning or running manual tests of a change/mu,
+        skillPath,
+      );
+      // Saved replies sent people to a planning skill to add two or three unit tests.
+      assert.match(
+        readMarkdownSection(skillPath, "Phase 2 - Gap Analysis"),
+        /offer to write its tests outside this skill\. Suggest `\/goat-plan` only when that work needs several milestones/u,
+        skillPath,
+      );
+      assert.match(
+        readMarkdownSection(skillPath, "Audit Mode"),
+        /After that plan, offer to write its tests as Phase 2 does/u,
+        skillPath,
+      );
+    });
+    assert.match(
+      readMarkdownSection("docs/skills.md", "/goat-qa"),
+      /QA offers to write the tests as separate work, and suggests `\/goat-plan` only when that work needs several milestones/u,
+    );
+  });
+
+  it("keeps the plan and audit templates in step with the skill", () => {
+    assertForEachTarget(QA_ROOTS, (qaRoot) => {
+      const path = `${qaRoot}/references/output-templates.md`;
+      const plan = readTemplateBlock(
+        path,
+        "### Standard mode - Phase 3 output",
+        "### Audit mode",
+      );
+      // Phase 3 lists misaligned effort, and a plan sent after the pause has no Phase 2 table to carry it.
+      assert.match(plan, /^### Misaligned effort/mu, path);
+      assert.match(plan, /- Changes by:[^\n]*\n- Testing by:/u, path);
+      // Nothing defined these three values, so the same request earned a different one each time.
+      assert.doesNotMatch(plan, /separation/iu, path);
+      // Audit rates risk for each behaviour; a file's role only decides what to read first.
+      assert.match(
+        readTemplateBlock(path, "### Audit mode", "### Audit post-gate plan"),
+        /^\| File \| Role \| Inspection Priority \| Proof Class \|$/mu,
+        path,
+      );
+      assert.match(
+        readMarkdownSection(`${qaRoot}/SKILL.md`, "Audit Mode"),
+        /Worked Audit example:[^\n]*Classify a behaviour in/u,
+        qaRoot,
+      );
+    });
+  });
+});
+
 describe("goat-qa large changes", () => {
   it("continues on a named slice above each threshold and reports the rest as unverified", () => {
     // A large change gets a partial report straight away, so what was left out has to stay visible.
@@ -506,7 +562,7 @@ describe("goat-qa execution authority outside the skill", () => {
         routeMap,
         [
           continuation,
-          /\| Testing gaps, coverage, verification planning, existing-test runs, verify a fix \| `\/goat-qa` \|/u,
+          /\| Testing gaps, coverage, verification planning, existing-test runs, manual testing, verify a fix \| `\/goat-qa` \|/u,
           /\| Bug, failure, unexpected behaviour \| `\/goat-debug` \|/u,
         ],
         dispatcherPath,

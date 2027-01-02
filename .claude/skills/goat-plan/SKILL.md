@@ -30,6 +30,8 @@ Create, revise or resume milestones in `.goat-flow/plans/<active>/`.
 
 ## Step 0 - Intake
 
+Before checks or timing, follow `references/milestone-examples.md` → Find the command.
+
 1. **Classify the input shape before any plan-state read.** Path-only guard runs first: a task/milestone path alone or ambiguous context phrase selects **Path-Only Intake / Read-Only Orientation**. Do NOT update `.active`, milestone status fields, task checkboxes, or code. Switching a mismatched `.active` needs approval. Code or plan changes need an explicit action verb.
 
 2. **Run learning-loop retrieval before mode-specific reads.** Follow the preamble's INDEX-first retrieval and emit `Relevant prior learnings:`. Use brief/plan terms; add decisions for architecture, policy, or setup. For path-only intake, search only for plan-orientation and task-state failure classes. Do not retrieve implementation-domain learnings from the task path; open entries only when a hit affects safe orientation.
@@ -37,13 +39,13 @@ Create, revise or resume milestones in `.goat-flow/plans/<active>/`.
 For bug drafts or bug-fix plans, read `.goat-flow/skill-docs/playbooks/github-bug-issues.md`. A draft alone selects Mode 2: return it before plan-state lookup. Writable bug-fix plans with `investigation-notes/` save one report per evidenced bug, linked from its milestones; symptoms alone put reproduction first.
 
 3. **Inspect existing plan state only after retrieval.**
-- Explicit plan paths select that directory; milestone paths select their parent. Only resume, reconcile or file requests scan the valid advisory `.active` subdir.
-- If missing/invalid, list non-archive dirs and recent `M*.md`, ask which is current, and offer to update `.active`; this is not setup failure.
+- Explicit plan paths select that directory; milestone paths select their parent. Only requests needing existing plan state consult `.active`.
+- If missing/invalid, list non-archive dirs and recent `M*.md`, ask which is current, and offer to update `.active`. If it holds only plan folders, list those and ask.
 - For stale plans, compare code and modification dates.
 
 4. **Pick exactly one mode.** First match:
 
-**0: Path-Only Intake / Read-Only Orientation** - path-only or ambiguous task path. Summarize status, ask next action, stop.
+**0: Path-Only Intake / Read-Only Orientation** - path-only or ambiguous task path.
 
 **No-file guard: Mode R or 2** - reporting-only/no-file constraints forbid writes: reconcile/audit requests select read-only Mode R; other requests select Mode 2. No-implementation alone does not forbid plan edits. Conflicting write/no-write instructions preserve bytes and require clarification.
 
@@ -55,11 +57,11 @@ For bug drafts or bug-fix plans, read `.goat-flow/skill-docs/playbooks/github-bu
 
 **R: Reconcile Existing Plan State** - reconcile/audit without requested edits: compare evidence, propose corrections, stop without writes.
 
-**2: Read-Only Analysis** - inline planning without artifact authority.
+**2: Read-Only Analysis** - a question about approach ("how would you approach this?") or a plan wanted in chat.
 
-**3: Small File-Write** - explicit planning artifacts for Hotfix / Small Feature (1-2 milestones); use Mode 4's write path with compact ceremony.
+**3: Small File-Write** - any other planning request for Hotfix / Small Feature (1-2 milestones); use Mode 4's write path with compact ceremony.
 
-**4: File-Write (Standard+)** - explicit planning artifacts for Standard / System / Infrastructure; resolve missing destination/scope before writing.
+**4: File-Write (Standard+)** - any other planning request for Standard / System / Infrastructure; resolve missing destination/scope before writing.
 
 Before planning web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md` for reuse, recovery and observable outcomes.
 
@@ -129,7 +131,7 @@ Tick validated assumptions. Record invalidation and stop dependent work; amend o
 
 For Standard+, answer "If this plan fails, the most likely cause is ..." in an existing task, assumption, or Stop / rescope condition.
 
-**CHECKPOINT:** Read-Only Analysis stops inline. Write modes enter Phase 2; no Phase 1 approval pause.
+**CHECKPOINT:** Write modes enter Phase 2; no Phase 1 approval pause.
 
 ## Phase 2 - Deliver Milestones
 
@@ -137,7 +139,7 @@ Use only the Step 0 mode's delivery block.
 
 ### Mode 0: Path-Only Intake / Read-Only Orientation
 
-- Read filenames plus Status, Lane, and Depends on; run the source-compatible `plans check <plan-path> --strict`. Checker errors stop body reads.
+- Read filenames plus Status, Lane, and Depends on; run `goat-flow plans check <plan-path> --strict`. Checker errors stop body reads.
 - Use `--max-active` only when the operator supplied it for this session; otherwise omit it for canonical config or default one. Never infer a cap from the active count or borrow an earlier override; if an absent override is needed, stop and ask.
 - Active means `in-progress`, `testing-gate`, or `human-verification-pending`. An absent or empty Lane means `default`. Check the final join below before source work or timing.
 - One session owns one milestone. An explicit path or user instruction selects it; select the sole active milestone automatically. With several active milestones and no selection, report each bounded next item, then ask which milestone this session owns.
@@ -155,13 +157,13 @@ Edit the named file in place; a path alone does not qualify. Preserve unaffected
 
 ### Mode 2: Read-Only Analysis (no files)
 
-Present Phase 1 inline and stop; no files or `.goat-flow/plans/` changes. Skip Phase 3.
+Present Phase 1 inline and stop. Skip Phase 3.
 
-**Transition out:** When explicitly asked to save, reuse Phase 1. Rewrite inline links relative to each milestone file. Hotfix/Small Feature selects Mode 3. Standard+ selects Mode 4. Across turns, re-read instructions, `.active`, and named sources. Do not repeat breakdown. Clarify an ambiguous "let's go ahead".
+**Transition out:** When explicitly asked to save, reuse Phase 1. Rewrite inline links relative to each milestone file. Hotfix/Small Feature selects Mode 3. Standard+ selects Mode 4. Across turns, re-read instructions, `.active`, and named sources. Clarify an ambiguous "let's go ahead".
 
 ### Mode 3: Small File-Write (Hotfix / Small Feature)
 
-Direct Hotfix invocation uses Mode 3. Write compact artifacts immediately; present paths and summary.
+Write compact artifacts immediately; present paths and summary.
 
 ### Mode 4: File-Write (Standard+)
 
@@ -191,11 +193,11 @@ Save outputs in `<plan>/evidence/`, findings in `<plan>/investigation-notes/`, h
 
 **Progress:** For adopted plans, apply `references/issue-format.md` → Plan progress updates after meaningful planning or implementation batches, at handoff, and for material approval/check/rework changes, unless the user restricts writes. Skip unchanged resumes. Carry this rule into execution handoffs.
 
-**Lane eligibility:** Activate not-started work only when every dependency is complete, its lane is free, and the active count is below the cap. For lane or capacity contention, show eligible IDs, lanes, and dependencies; ask, never select by number. Lanes grant no writer ownership; use disjoint scopes, applicable write claims, and an agreed merge boundary. Read `references/milestone-examples.md` → Lane lifecycle for downgrade recovery.
+**Lane eligibility:** Activate not-started work only when every dependency is complete, its lane is free, and the active count is below the cap. For lane or capacity contention, show eligible IDs, lanes, and dependencies; ask, never select by number. Lanes grant no writer ownership; use disjoint scopes, applicable write claims, and an agreed merge boundary.
 
 **Final join:** Exclude `abandoned`, `superseded`, and `deferred`; `blocked` still participates. Require one participating dependency sink whose transitive dependency closure covers every other participating milestone. Authors join every participating lane tip. For broken joins, `plans check --strict` warns on completed plans, fails otherwise. Multiple sinks or uncovered work requires a plan amendment before source work or timing.
 
-**Owner activation/resume:** Require authorization, lane checks and `in-progress` or `testing-gate`. Run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action. Stop on rejected Start.
+**Owner activation/resume:** Require authorization, a strict pass, lane checks and `in-progress` or `testing-gate`. Run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action. Stop on rejected Start.
 
 **Blocked work:** If blocked, stop timing, set `blocked` with its Status reason, report why and stop; no approval needed. An unanswered question only stops timing. Unstarted dependency waits stay `not-started`. An explicit resume request is approval: recheck blocker, scope, permissions, lane and capacity before reactivating and restarting timing.
 
@@ -221,7 +223,7 @@ Before closing a plan, read `references/plan-completion.md` and follow its full 
 
 - Use claim-based Proof, risk-first tasks, and mid-proof before switching modules or after a bounded edit batch.
 - MUST stop dependent work on invalidated assumptions, Stop / rescope conditions, scope changes, or conflicting evidence.
-- Preserve failing evidence. MUST obtain approval before amendments, reopening, completion, abandonment, supersession or deferral.
+- Preserve failing evidence. MUST obtain approval before amendments, reopening, completion, abandonment, supersession or deferral. Corrected totals need only reporting.
 - Keep every milestone and final completion behind AI proof plus human sign-off.
 - MUST NOT invoke or prompt for `/goat-critique`; run it only on explicit request.
 - MUST NOT include self-deletion, self-archival, commit, or push instructions.

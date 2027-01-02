@@ -384,7 +384,7 @@ function parseScopeSnapshot(
       violations,
       "integrity-format",
       field.line,
-      "Scope snapshot must declare source, base, head, authority, drift, uncommitted, signals, bundle, and chunking in canonical order",
+      "Scope snapshot must give source, base, head, authority, drift, uncommitted, signals, bundle and chunking in that order; source is worktree, staged, unstaged, PR, branch diff, range .., range ..., commit, area or explicit path list; for a file list use source=explicit path list, base=n/a, head=per-path and uncommitted=n/a",
     );
     return null;
   }

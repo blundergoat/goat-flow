@@ -85,6 +85,7 @@ export function registerClarityProofCases(
       "AMBIGUOUS",
       "preserve repository-owned flags",
       "scope the command to formatter-owned writable paths",
+      "under a line limit, run the write command only where the baseline check passed",
       "complete formatter-capability outcome",
       "current project authority",
       "temporary copy inside the repository is forbidden",
