@@ -1,6 +1,6 @@
 ---
 category: verification-preflight
-last_reviewed: 2026-12-25
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Adding, tuning, and trusting a repo-wide gate - dependency-audit baselines, count locks and provenance dates, what a PASS line does and does not prove, and the shell mechanics of the commands a gate runs. Formatter and lint debt is [verification-formatting.md](verification-formatting.md); an ad-hoc search that corrupts a file is [verification-scanners.md](verification-scanners.md); ordering edits and gate runs during a change, including a transient failure inside preflight, is [verification-gate-runs.md](verification-gate-runs.md).
@@ -9,9 +9,9 @@ last_reviewed: 2026-12-25
 
 **Status:** active | **Created:** 2026-06-07
 **Severity:** CORRECTNESS
-**Incident count:** 3 | **Latest occurrence:** 2026-09-26
+**Incident count:** 4 | **Latest occurrence:** 2027-01-02
 
-**Prevention:** When a shell gate has an EXIT trap or report renderer, capture both its summary and `$?` before treating it as final evidence; a green report line is not sufficient if the process status disagrees. End no-op-safe renderer helpers with `return 0`, make zero-match parser pipelines explicit with `|| true`, and keep the closeout an explicit error-count branch. Evidence anchors: `scripts/preflight-checks.sh` (search: `_emit_section_row`), `scripts/preflight-checks.sh` (search: `if [[ "$errors" -gt 0 ]]; then`).
+**Prevention:** Make the gate's own exit status the command's exit status, and read the summary line before you record a result. When a shell gate has an EXIT trap or report renderer, capture both its summary and `$?` before treating it as final evidence; a green report line is not sufficient if the process status disagrees. End no-op-safe renderer helpers with `return 0`, make zero-match parser pipelines explicit with `|| true`, and keep the closeout an explicit error-count branch. Evidence anchors: `scripts/preflight-checks.sh` (search: `_emit_section_row`), `scripts/preflight-checks.sh` (search: `if [[ "$errors" -gt 0 ]]; then`).
 
 **What happened:** During the directory-restructure closeout, `bash scripts/preflight-checks.sh` rendered `PASS   49 checks · 0 warnings · 54.0s` while the process returned exit 1; an explicit capture reproduced the contradiction as `PASS   49 checks · 0 warnings · 53.1s` followed by `exit=1`.
 
@@ -20,6 +20,8 @@ last_reviewed: 2026-12-25
 **Recurrence 2026-07-12:** The new preflight runner passed focused checks, but `Doc/code drift` failed until `.goat-flow/code-map.md` listed the runner; keep the top-level script inventory current. `scripts/preflight-checks.sh` (search: `code-map.md scripts list drifts from scripts/ filesystem`).
 
 **Recurrence 2026-09-26:** Commit `03b81959` added `scripts/wsl-compact.sh` and `scripts/wsl-disk-cleanup.sh` without code-map rows. On PR #61 the `checks` job passed, and the drift surfaced only in `test-slow (2/5)` as a failing `checkDrift: installer round-trip fixture` test, whose name does not mention the code-map. Read the preflight report embedded in that failure for the `✗` row before debugging the fixture. Since 2026-10-14 the round-trip test no longer embeds preflight, so the same drift now fails the `checks` job's code-map row: `scripts/preflight-checks.sh` (search: `code-map.md scripts list matches filesystem`).
+
+**Recurrence 2027-01-02:** I ran preflight in the background and ended the command with `echo`. The completion notice said exit code 0, which was the status of `echo`. Preflight had printed `FAIL   95 checks · 1 warning · 58.4s` and exited 1. I recorded a pass and closed the milestone before I read the log, then reopened it. Save the status and end with it: `rc=$?; ...; exit $rc`.
 
 ---
 
@@ -97,9 +99,9 @@ last_reviewed: 2026-12-25
 **Caught at:** VERIFY
 **Incident count:** 11 | **Latest occurrence:** 2026-12-27
 
-**Prevention:** A hook contract change is verified only after the slow integration suite runs (`npm run test:full` or `npm run publish:check`); preflight and `npm test` omit the installer and dashboard files that hold most of these fixtures. In Bash regex helpers, copy `BASH_REMATCH[n]` into locals before any recursive call or nested regex operation that can overwrite it. When a hook contract changes root eligibility or user-visible wording, grep adjacent fixtures and exact-message assertions before the first focused run, and classify each fixture by contract intent: positive registration fixtures must be eligible, while negative and migration fixtures must reject an ineligible managed row. Apply mirror edits with the edit tool's accepted patch grammar, anchor repeated heredoc edits with their owning function or contract comment, and prove each source and mirror pair with `diff -u`. Do not stop at the hook's own `--self-test=full`: rerun the repo-wide ShellCheck command over `scripts/`, `workflow/hooks/`, and `.goat-flow/hooks/` and the full `bash scripts/preflight-checks.sh`, because fixture clones exercise stricter paths than isolated hook runs.
+**Prevention:** Preflight and `npm test` skip the slow suites, which hold most installer and dashboard fixtures. For a hook contract change, trace which of those suites the change affects and run them alongside preflight: `scripts/run-tests.mjs` (search: `function isSlowTest`) decides which files count as slow. Run the hook self-tests the change requires as well. `npm run test:full` stays the gate before a release; an ordinary hook change does not need every slow suite. When a hook contract changes root eligibility or user-visible wording, grep adjacent fixtures and exact-message assertions before the first focused run, and classify each fixture by contract intent: positive registration fixtures must be eligible, while negative and migration fixtures must reject an ineligible managed row. Apply mirror edits with the edit tool's accepted patch grammar, anchor repeated heredoc edits with their owning function or contract comment, and prove each source and mirror pair with `diff -u`. Do not stop at the hook's own `--self-test=full`: rerun the full `bash scripts/preflight-checks.sh` too, because fixture clones exercise stricter paths than isolated hook runs.
 
-**What happened:** A guardrail-hook hardening pass looked correct after the first edit, but the canonical self-test failed because `BASH_REMATCH` was reused after a recursive command-check helper. Once fixed, every hook copy passed its own `--self-test` while full preflight still failed, because the repo-wide ShellCheck profile is stricter than the hook-local path and the installer round-trip fixture clones the checkout before running temp-repo preflight.
+**What happened:** A guardrail-hook hardening pass looked correct after the first edit, but the canonical self-test failed because `BASH_REMATCH` was reused after a recursive command-check helper; Bash code must copy those matches into locals first. Once fixed, every hook copy passed its own `--self-test` while full preflight still failed, because the repo-wide ShellCheck profile is stricter than the hook-local path and the installer round-trip fixture clones the checkout before running temp-repo preflight.
 
 **Root cause:** Hook-local proof was treated as sufficient for a change that also crosses the repository lint profile, the installer, and every fixture encoding the old registration contract.
 

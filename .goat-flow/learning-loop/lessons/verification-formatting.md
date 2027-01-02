@@ -1,6 +1,6 @@
 ---
 category: verification-formatting
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Formatter, lint, and Knip debt that only surfaces at repo-wide scope - style flags, and copied or untracked files that inherit debt. The static gates a touched TypeScript file must pass before a verification claim are [verification-touched-gates.md](verification-touched-gates.md); adding or tuning a preflight gate is [verification-preflight.md](verification-preflight.md).
@@ -45,16 +45,16 @@ last_reviewed: 2027-01-01
 
 **Status:** active | **Created:** 2026-04-18
 **Severity:** INTEGRATION
-**Decision changed:** Attribute each file a repo-wide gate rejects to the change set or to baseline debt before touching task code, and repair the real checkout rather than a temp clone.
+**Decision changed:** Call a repo-wide failure baseline debt only after the same check fails on the baseline or you have traced its cause. Repair the real checkout rather than a temp clone.
 **Trigger phase:** VERIFY
 **Incident count:** 6 | **Latest occurrence:** 2026-09-21
 **Merged:** 2026-09-05 - renamed from "Repo-wide preflight can be blocked by unrelated formatter drift"; absorbed "Temp-repo preflight harnesses inherit formatting debt from copied test files" (2026-04-19) and "New server helper files still count as repo-wide formatting debt" (2026-04-20); one root cause.
 
-**Prevention:** If preflight or the installer round-trip fixture fails on formatting, compare the failing files with `git status` for the task. A failing file outside the change set is baseline debt: report it in a separate "repo-wide checks still blocked" section and do not call preflight a task regression. A failing file inside the change set is a task gate: format it in the real checkout, rerun the exact failing check, then the focused test. Never format only the temp clone; the fixture copies the current checkout before its embedded preflight, so it heals when the checkout does. Evidence anchor: `test/integration/audit-drift-checkdrift-installer-round-trip-fixture.test.ts` (search: `checkDrift: installer round-trip fixture`).
+**Prevention:** If preflight fails on formatting, compare the failing files with the list of files this task wrote. A file outside that list can still fail because of this task, for example through a changed setting, formatter version or generated input. Before calling the failure baseline debt, confirm that the same check fails on the baseline, or trace the cause through the inputs and settings that check reads. Then report it in a separate "repo-wide checks still blocked" section. A required check that fails stays a visible failure either way. A failing file this task wrote is a task gate: format it in the real checkout, rerun the exact failing check, then the focused test. Never format only a temp copy; repair the checkout it came from. The installer round-trip fixture stopped running preflight in its copy on 2026-10-14, so a formatting failure now shows in preflight and CI's `checks` job, not there. The recurrences below predate that unless they say otherwise. Evidence anchor: `test/integration/audit-drift-checkdrift-installer-round-trip-fixture.test.ts` (search: `not inside this copy`).
 
 **What happened:** Preflight failed on four unformatted files outside the change set after the dedicated setup validator was deleted, although shellcheck, typecheck, targeted tests, and the removed-path grep had all passed for the change itself. `scripts/prettier-check.sh` named `src/cli/classify-state.ts`, `src/dashboard/app.ts`, `test/integration/preamble-sync.test.ts`, and the since-split quality-command unit test.
 
-**Root cause:** Preflight and the round-trip fixture scan the whole checkout, not the diff, so a clean change set still inherits committed or working-tree debt, and a temp clone copied from an unformatted checkout replays the same failure.
+**Root cause:** Preflight scans the whole checkout, not the diff, so a clean change set still inherits committed or working-tree debt. Any temp clone that runs the same gates replays the failure, as the round-trip fixture did until 2026-10-14.
 
 **Recurrence 2026-04-19:** The round-trip test cloned the repo, patched the copy, and failed because the cloned `test/integration/audit-drift.test.ts` was unformatted in the source checkout; the formatter gate checks every `test/**/*.ts` in the clone, not only the patched files.
 **Recurrence 2026-04-20:** Extracting setup-detection helpers left `src/cli/server/dashboard.ts`, `src/cli/server/setup-detect.ts`, and `src/cli/server/dashboard-assets.ts` unformatted; preflight and the fixture failed together.

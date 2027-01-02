@@ -1,6 +1,6 @@
 ---
 category: agent-behavior
-last_reviewed: 2026-12-28
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Reading the request and retrieving memory - parsing what was asked, honouring an explicit next step, naming the real failure class in retrieval terms, sizing a proposal to the reproduced defect, and treating end-of-task rules as deliverables. Using tools and the environment is [agent-tooling.md](agent-tooling.md); what an explicit skill invocation obliges is [skill-invocation.md](skill-invocation.md).
@@ -94,7 +94,8 @@ Related: `feedback_gruff_never_disable` (auto-memory, 2026-05-25).
 
 **Created:** 2026-04-18
 **Severity:** INTEGRATION
-**Incident count:** 2 | **Latest occurrence:** 2026-09-25
+**Decision changed:** Search by symptom and file or tool name, then try other words for the same event before reporting that no record exists.
+**Incident count:** 3 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** Build the first retrieval query from target area + symptom + named file/tool, not from milestone names or architecture abstractions. If the first pass is abstract, reword toward the concrete failure class before concluding a miss.
 
@@ -107,6 +108,8 @@ Related: `feedback_gruff_never_disable` (auto-memory, 2026-05-25).
 **Updated 2026-05-27:** The same failure class applies to learning-loop retrieval generally: roadmap phrases such as "support matrix" and "registry canonicality" miss entries because buckets store concrete incident language. Use the concrete symptom, platform, or file/tool name first, reword once, then record a miss instead of broad-loading the bucket.
 
 **Recurrence 2026-09-25:** While checking goat-plan's word limits, the INDEX query `word budget|word cap|words cap|budget tier` returned three word-cap entries and missed the goat-plan footgun, whose title names `goat-plan` and writes `word-budget` with a hyphen. The three hits made retrieval look complete, so plan guidance written from them told agents to pair each addition with a same-file cut, against that footgun's rule to compact new wording and keep existing rules. A later grep of bucket bodies for guidance removed to fit a cap found it. Put the target skill or file name in the first query and allow hyphenated variants; partial hits do not prove coverage. Evidence: `.goat-flow/learning-loop/footguns/skill-guidance.md` (search: `goat-plan surface additions collide with near-full word-budget contract caps`).
+
+**Recurrence 2027-01-02:** A search including `compaction`, `handoff` and `context window` returned 22 rows in the lessons index and missed the stop rule. The 2 January memory assessment wrongly reported that no incident existed. Each of those terms alone also missed it, because the lesson says "context summary". Before reporting that no record exists, try other words for the same event. Another agent's note found the lesson in `.goat-flow/learning-loop/lessons/verification-gate-runs.md` (search: `## Lesson: A plan's stop condition still binds after a context summary`).
 
 ## Lesson: Recurring terminal bugs must start with learning-loop retrieval
 

@@ -1,16 +1,19 @@
 /**
  * Run one sandboxed command and stop it at the first limit it reaches.
  *
- * Killing the sandbox ends every process inside it, because they share one process namespace that closes with its first process.
+ * Killing the first process inside the sandbox ends the rest, because they share one process namespace that closes with it.
  * Only the parser sees standard output. Standard error is counted in bytes and discarded.
  */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 
 import type { SandboxCommand } from "./containment.js";
 import type { ScanLimits } from "./contract.js";
 
 const SAMPLE_MILLISECONDS = 250;
+/** How often, and how many times, to check that a sandbox has paused before ending it anyway. */
+const PAUSE_CHECK_MILLISECONDS = 5;
+const PAUSE_CHECKS = 40;
 
 /** Why a supervised command ended; every value except `exited` means goat-flow stopped it or could not start it. */
 export type ScanEnding =
@@ -38,6 +41,7 @@ export interface SupervisedOutcome {
 /** One process as the kernel reports it. */
 interface ProcessSample {
   parent: number;
+  paused: boolean;
   residentBytes: number;
 }
 
@@ -52,6 +56,7 @@ function readProcess(id: string): ProcessSample | null {
     const resident = /^VmRSS:\s+(\d+) kB$/mu.exec(status)?.[1] ?? "0";
     return {
       parent: Number(/^PPid:\s+(\d+)$/mu.exec(status)?.[1]),
+      paused: /^State:\s+T/mu.test(status),
       residentBytes: Number(resident) * 1024,
     };
   } catch {
@@ -101,6 +106,42 @@ function exceededResource(root: number, limits: ScanLimits): ScanEnding | null {
   return total.memoryBytes > limits.memoryBytes ? "memory-limit" : null;
 }
 
+/** Kill each process that one parent started directly. An unreadable process list leaves them running. */
+function killChildren(parent: number): void {
+  try {
+    // The sandbox's first process is a direct child, and ending it ends the scanner and its workers.
+    for (const id of readdirSync("/proc")) {
+      if (/^\d+$/u.test(id) && readProcess(id)?.parent === parent)
+        process.kill(Number(id), "SIGKILL");
+    }
+  } catch {
+    // The host hid the process list, or the child ended first. The caller still ends the parent.
+  }
+}
+
+/**
+ * End a sandbox, even one that is still starting.
+ *
+ * Bubblewrap ties its inner process to the outer one late in startup. Killing only the outer one before then leaves the scanner running.
+ * Pausing the outer process first means it cannot start an inner one after we look for it.
+ *
+ * @param child - the sandbox's outer process
+ * @param checksLeft - how many more times to wait for the pause; at zero the sandbox is ended without it
+ */
+function endSandbox(child: ChildProcess, checksLeft = PAUSE_CHECKS): void {
+  // A program that never started, or has already ended, leaves nothing to kill.
+  if (child.pid === undefined || !child.kill("SIGSTOP")) return;
+  // The pause takes effect a moment after the signal, and an inner process may still appear until it does.
+  if (checksLeft > 0 && readProcess(String(child.pid))?.paused === false) {
+    setTimeout(() => {
+      endSandbox(child, checksLeft - 1);
+    }, PAUSE_CHECK_MILLISECONDS);
+    return;
+  }
+  killChildren(child.pid);
+  child.kill("SIGKILL");
+}
+
 /**
  * Start one sandbox command and wait until it ends or reaches a limit.
  *
@@ -137,7 +178,10 @@ export function superviseScan(
       // If the user presses Ctrl+C just before the timeout, keep the result marked as cancelled.
       if (ending !== "exited") return;
       ending = reason;
-      child.kill("SIGKILL");
+      // A stopped scan's output is never used. Closing it here means a process we could not find cannot keep the user waiting.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      endSandbox(child);
     };
     /** Stop because the user interrupted the command. */
     const cancel = (): void => {

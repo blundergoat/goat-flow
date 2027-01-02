@@ -1,11 +1,11 @@
 ---
 category: verification
-last_reviewed: 2026-12-20
+last_reviewed: 2027-01-02
 ---
 
 ## Pattern: Cross-runner quality-report triage by convergence
 
-**Context:** `goat-flow quality` produces one JSON report per runner (Claude, Codex, Antigravity, Copilot) and their findings overlap unevenly. Acting on every finding linearly wastes effort when one is real and another is hallucinated; let the agreement shape set the verification order.
+**Context:** `goat-flow quality` generates a prompt. Each runner (Claude, Codex, Antigravity, Copilot) answers it with its own report, which is saved in a separate step: `goat-flow quality save` from the CLI (`docs/cli.md`, search: `Persist one current quality report`), or the server for an enforced dashboard session (`docs/cli.md`, search: `Enforced dashboard sessions retain their separate staged-draft contract`). The findings overlap unevenly. Acting on every finding linearly wastes effort when one is real and another is hallucinated; let the agreement shape set the verification order.
 
 **Approach:** Establish each report's project, mode, rubric, revision, assessed workspace, and grounding first. Prioritize security and correctness by evidence; use runner agreement to order equally risky candidates, never as proof. Then group comparable claims by how many runners flagged them:
 1. **Convergent (all runners):** high signal, usually something with loud evidence such as a failing preflight gate. Verify once anyway, because every runner may have read the same outdated state, then fix.
@@ -52,9 +52,9 @@ throw new Error("Condition X did not become true within 5 seconds");
 
 ## Pattern: Verification scope must match change scope
 
-**Context:** Any change that touches more than code.
+**Context:** Choosing which checks a change needs before you call it done.
 
-**Approach:** Code-only changes are verified by tests. Changes to docs, setup prompts, or workflow templates need those files read as well, and files you build on need auditing first, because their errors propagate. For learning-loop bucket edits, run `goat-flow index` itself. It rewrites all four indexes, so check the learning-loop tree's dirty state immediately before regenerating, not at session start; if unrelated buckets are dirty, snapshot their `INDEX.md` files first or run it against an isolated copy, and keep only the owning `INDEX.md`. `stats --check` proves byte freshness but does not surface write-side generation diagnostics.
+**Approach:** For a code change, run the tests that own the changed behaviour, lint, the source typecheck when `.ts` or `.mts` files changed, and preflight: `AGENTS.md` (search: `Always run owning suites and preflight`). Lint and typecheck skip `test/`, so a changed test needs its own suite run. Changes to docs, setup prompts, or workflow templates need those files read as well, and files you build on need auditing first, because their errors propagate. For learning-loop bucket edits, run `goat-flow index` itself. It rewrites all four indexes, so check the learning-loop tree's dirty state immediately before regenerating, not at session start; if unrelated buckets are dirty, snapshot their `INDEX.md` files first or run it against an isolated copy, and keep only the owning `INDEX.md`. `stats --check` proves byte freshness but does not surface write-side generation diagnostics.
 
 **Evidence (OBSERVED):** 2026-08-26: `stats --check` returned `status: pass` for a prose-only empty bucket while `goat-flow index` emitted `[unindexed-bucket-content]`. The split is explicit in `src/cli/stats/index-freshness.ts` (search: `const expected = formatIndex`) and `src/cli/learning-loop-index/generate.ts` (search: `unindexedContentDiagnostics`). 2026-09-05: a patterns-only rewrite regenerated `footguns/INDEX.md` from another session's uncommitted bucket edits made after the session-start status check; restoring it from HEAD was safe only because its pre-regen checksum still matched HEAD.
 

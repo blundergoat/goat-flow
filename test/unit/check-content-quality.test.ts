@@ -581,6 +581,133 @@ describe("runContentQualityChecks: target discovery", () => {
     );
   });
 
+  // Only decision records report a missing file; shorthand, local state and struck-through history stay silent.
+  it("reports a missing cited file in decision records without flagging other documents", () => {
+    const decisionsDir = ".goat-flow/learning-loop/decisions/";
+    const decisionPath = `${decisionsDir}ADR-001-history.md`;
+    const similarPath = "docs/decisions/ADR-002-copied.md";
+    const documents = new Map([
+      [
+        decisionPath,
+        [
+          "Live evidence: `src/gone.ts` (search: `lostSymbol`).",
+          "Shorthand: `gone.ts` (search: `shorthandSymbol`).",
+          "Local state: `.goat-flow/plans/old/M01.md` (search: `localNote`).",
+          "~~`src/retired.ts` (search: `retiredSymbol`)~~ (retired at commit `abc1234`).",
+        ].join("\n"),
+      ],
+      [similarPath, "Copied: `src/gone.ts` (search: `lostSymbol`)."],
+      [".goat-flow/glossary.md", "`src/gone.ts` (search: `lostSymbol`)."],
+    ]);
+    const ctx = makeCtx({
+      fs: stubFS({
+        exists: (path) => path === decisionsDir || documents.has(path),
+        listDir: (path) =>
+          path === decisionsDir ? ["ADR-001-history.md"] : [],
+        glob: (pattern) => (pattern === "**/*.md" ? [similarPath] : []),
+        readFile: (path) => documents.get(path) ?? null,
+      }),
+    });
+
+    const result = runContentQualityChecks(ctx);
+    const staleAnchors = result.findings.filter(
+      (finding) => finding.rule === "stale-semantic-anchor",
+    );
+
+    assert.equal(result.filesScanned, documents.size);
+    assert.deepEqual(
+      staleAnchors.map(({ path, line, severity }) => [path, line, severity]),
+      [[decisionPath, 1, "warning"]],
+    );
+    assert.match(
+      staleAnchors[0]?.message ?? "",
+      /src\/gone\.ts does not exist/u,
+    );
+    assert.doesNotMatch(
+      staleAnchors[0]?.message ?? "",
+      /no longer appears in/u,
+      "a missing file must not read as a missing phrase",
+    );
+  });
+
+  // The same missing file must get the same answer whatever its script extension and whichever way the author wrote the citation.
+  it("treats script names and extensionless paths alike in both citation styles", () => {
+    const decisionsDir = ".goat-flow/learning-loop/decisions/";
+    const decisionPath = `${decisionsDir}ADR-001-history.md`;
+    const content = [
+      ...["ts", "mts", "cts", "mjs", "cjs", "sh"].map(
+        (extension) => `Shorthand: \`gone.${extension}\` (search: \`name\`).`,
+      ),
+      "Path first: `scripts/build` (search: `pathFirst`).",
+      "Combined: (`scripts/build`, search: `combined`).",
+      "After another file: `src/live.ts` (search: `liveSymbol`), `scripts/build` (search: `afterFile`).",
+      "Ordinary slash text: `src/live.ts` (search: `liveSymbol`) grants `read/write` access (search: `lostSymbol`).",
+    ].join("\n");
+    const documents = new Map([
+      [decisionPath, content],
+      ["src/live.ts", "export const liveSymbol = true;\n"],
+    ]);
+    const ctx = makeCtx({
+      fs: stubFS({
+        exists: (path) => path === decisionsDir || documents.has(path),
+        listDir: (path) =>
+          path === decisionsDir ? ["ADR-001-history.md"] : [],
+        readFile: (path) => documents.get(path) ?? null,
+      }),
+    });
+
+    const staleAnchors = runContentQualityChecks(ctx).findings.filter(
+      (finding) => finding.rule === "stale-semantic-anchor",
+    );
+
+    assert.deepEqual(
+      staleAnchors.map(({ line, message }) => [line, message]),
+      [
+        [7, 'Cited file scripts/build does not exist (search: "pathFirst").'],
+        [8, 'Cited file scripts/build does not exist (search: "combined").'],
+        [9, 'Cited file scripts/build does not exist (search: "afterFile").'],
+        [10, 'Semantic anchor "lostSymbol" no longer appears in src/live.ts.'],
+      ],
+    );
+  });
+
+  // A record that explains strike-through must not hide its own live citation or report the retired one instead.
+  it("keeps checking live citations after prose that shows the strike-through marker as code", () => {
+    const decisionsDir = ".goat-flow/learning-loop/decisions/";
+    const decisionPath = `${decisionsDir}ADR-001-history.md`;
+    const content = [
+      "Retire a citation with `~~`.",
+      "Live evidence: `src/gone.ts` (search: `lostSymbol`).",
+      "~~`src/retired.ts` (search: `retiredSymbol`)~~ (retired at commit `abc1234`).",
+      "Show the marker beside a backtick as `` `~~ ``.",
+      "Later evidence: `src/gone-later.ts` (search: `laterSymbol`).",
+      "~~`src/retired-later.ts` (search: `retiredSymbol`)~~ (retired at commit `abc1234`).",
+    ].join("\n");
+    const ctx = makeCtx({
+      fs: stubFS({
+        exists: (path) => path === decisionsDir || path === decisionPath,
+        listDir: (path) =>
+          path === decisionsDir ? ["ADR-001-history.md"] : [],
+        readFile: (path) => (path === decisionPath ? content : null),
+      }),
+    });
+
+    const staleAnchors = runContentQualityChecks(ctx).findings.filter(
+      (finding) => finding.rule === "stale-semantic-anchor",
+    );
+
+    assert.deepEqual(
+      staleAnchors.map(({ line, message }) => [line, message]),
+      [
+        [2, 'Cited file src/gone.ts does not exist (search: "lostSymbol").'],
+        [
+          5,
+          'Cited file src/gone-later.ts does not exist (search: "laterSymbol").',
+        ],
+      ],
+    );
+  });
+
   it("validates every chained search needle against the preceding target file", () => {
     const glossaryPath = ".goat-flow/glossary.md";
     const targetPath = "src/cli/current.ts";

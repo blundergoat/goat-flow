@@ -2,7 +2,7 @@
 
 **Date:** 2026-04-13
 **Status:** Accepted
-**Updated:** 2026-09-05 - condensed; the implementation inventory and check counts are dropped now that the removal has shipped. Absorbed (removed): ADR-012-quality-checks-expansion, which carried the determinism constraint.
+**Updated:** 2027-01-02 - limited the no-clock rule to the static audit, because one harness check reads review dates. 2026-09-05 - condensed; the implementation inventory and check counts are dropped now that the removal has shipped. Absorbed (removed): ADR-012-quality-checks-expansion, which carried the determinism constraint.
 
 ## Context
 
@@ -16,7 +16,9 @@ Scanner-era refinements survive only as history: project-shape scoring was remov
 
 Audit is the single evaluation engine for every goat-flow command, including setup; the scanner/rubric system is deleted.
 
-Every audit check is deterministic: no LLM calls, randomness, network I/O, or clock dependence. A check that cannot produce the same verdict from the same filesystem state does not belong in the audit. The scanner-era `feedback-recency` check compared file dates against a 90-day window; nothing under `src/cli/audit/` reads the clock today. Agent judgment lives in the separate `quality` command, which produces a prompt and a saved report, not an audit verdict.
+No audit check uses LLM calls, randomness, or network I/O. The static audit is `goat-flow audit` without `--harness` or `--trusted-target`. It also reads no clock, so the same filesystem state gives the same verdict, and a check that cannot meet that rule does not belong there.
+
+`audit --harness` reads the clock for one check. A footgun or lesson bucket last reviewed more than 90 days ago fails the feedback-loop check, so that verdict can change with the date alone (`src/cli/audit/harness/check-feedback-loop.ts`, search: `function staleBucketCause`). The scanner-era `feedback-recency` check, which compared file dates against a 90-day window, stays removed. Agent judgment lives in the separate `quality` command, which produces a prompt and a saved report, not an audit verdict.
 
 Setup routes on `classifyProjectState()` and validates with `runAudit()`:
 

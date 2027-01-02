@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-06-07
-**Updated:** 2026-10-11 - absorbed records are cited by filename slug because the same numbers also belong to other records in the history, and the second-memory-store row no longer cites this record as its own evidence. Absorbed (all removed): ADR-045-index-cost-date-columns, ADR-004-config-file-and-directory-learning-loop, ADR-016-cold-path-truth-maintenance, ADR-035-learning-loop-index, ADR-001-remove-confusion-log.
+**Updated:** 2027-01-02 - learning-loop and plan paths are fixed, the bucket size checks cover footguns and lessons only, and pattern entries belong in `patterns/`, not in lessons. 2026-10-11 - absorbed records are cited by filename slug because the same numbers also belong to other records in the history, and the second-memory-store row no longer cites this record as its own evidence. Absorbed (all removed): ADR-045-index-cost-date-columns, ADR-004-config-file-and-directory-learning-loop, ADR-016-cold-path-truth-maintenance, ADR-035-learning-loop-index, ADR-001-remove-confusion-log.
 **Supersedes:** the ADR-017 marker path `.goat-flow/tasks/.active`; ADR-017's marker semantics remain in force.
 
 ## Context
@@ -26,11 +26,11 @@ Durable memory, shared skill doctrine, hooks, and plans live under one `.goat-fl
 
 ### Config surface
 
-`.goat-flow/config.yaml` is the only machine-readable config surface; the former gitignored local config was removed. It names the learning-loop paths (`footguns.path`, `lessons.path`, `decisions.path`, `plans.path`) and the skill list (`skills.install`, an explicit list or `all`). ADR-014 owns the semantics of `agents` and the optional calibration fields. The template `.gitignore` keeps `.goat-flow/plans/` and logs out of version control.
+`.goat-flow/config.yaml` is the only machine-readable config surface; the former gitignored local config was removed. It names the skill list (`skills.install`, an explicit list or `all`) and holds project choices such as hook settings. Learning-loop and plan paths are not choices: the reader always uses the canonical paths above and ignores old `path` overrides (`src/cli/config/reader.ts`, search: `old path overrides are ignored`). ADR-014 owns the semantics of `agents` and the optional calibration fields. The template `.gitignore` keeps `.goat-flow/plans/` and logs out of version control.
 
 ### Entry format
 
-Footguns and lessons are category bucket files, not one incident per file: `footguns/<category>.md` and `lessons/<category>.md`, with `## Footgun: <name>` plus `Status / Created / Evidence`, or `## Lesson: <name>` and `## Pattern: <name>` plus `Created`. A directory `README.md` carries any preamble. Create a new category only when none fits. A bucket over 40,000 bytes is a blocking `stats --check` finding and 39,000 bytes warns, so split into narrower categories before the gate.
+Footguns, lessons and patterns are category bucket files, not one incident per file. `footguns/<category>.md` holds `## Footgun: <name>` entries with `Status / Created / Evidence`. `lessons/<category>.md` holds `## Lesson: <name>` and `patterns/<category>.md` holds `## Pattern: <name>`, each with `Created`. The index reads only its own heading in each folder, so a `## Pattern:` entry under `lessons/` is never found: `src/cli/learning-loop-index/parse-bucket.ts` (search: `const HEADING_KIND`). A directory `README.md` carries any preamble. Create a new category only when none fits. A footgun or lesson bucket over 40,000 bytes is a blocking `stats --check` finding, and one of 39,000 bytes or more warns, so split into narrower categories before the gate. No check limits the size of pattern buckets.
 
 The two-surface minimum is architectural traps in `footguns/` and behavioural mistakes in `lessons/`. `confusion-log.md` is not a third surface and must not return; structural confusion is addressed by the router table and `.goat-flow/architecture.md`. A project still carrying one may keep it as unscored history and merge useful entries into `lessons/`.
 

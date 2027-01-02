@@ -1,6 +1,6 @@
 ---
 category: agent-routing
-last_reviewed: 2026-12-27
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Turning a request into the right action - distinguishing context from approval, writing a plan versus executing it, holding a position under contradiction, and not inflating a clear request. What an explicit skill invocation obliges is [skill-invocation.md](skill-invocation.md); tool and environment habits are [agent-tooling.md](agent-tooling.md).
@@ -47,7 +47,7 @@ last_reviewed: 2026-12-27
 **Severity:** CORRECTNESS
 **Incident count:** 2 | **Latest occurrence:** 2026-08-06
 
-**Prevention:** When the user gives a clear spec, implement it literally: add no scope and reinterpret nothing. A detailed mockup is the plan, so do not enter plan mode when the user has already said what to build, and never edit files in plan mode except the plan file. If you are unsure, ask one question rather than guessing across turns. Apply a numeric limit to the named unit: "each bullet at most 150 characters" means the complete bullet, on one line unless wrapping is explicitly requested.
+**Prevention:** When the user gives a clear spec, build exactly that: add no scope and reinterpret nothing. A clear spec settles what to build, not how much process the build needs, so pass the complete brief on and follow the dispatcher's route. A hotfix or simple change goes straight to the execution loop. A non-trivial build goes through `/goat-plan` with `return-to-implement`, which keeps the user's approval to build: `workflow/skills/goat/SKILL.md` (search: `Plan/design or non-trivial build/change`). Do not enter the agent's own plan mode when the user has already said what to build, and never edit files in plan mode except the plan file. If you are unsure, ask one question rather than guessing across turns. Apply a numeric limit to the named unit: "each bullet at most 150 characters" means the complete bullet, on one line unless wrapping is explicitly requested.
 
 **What happened:** Asked to list all audit checks in the config file, the agent added preflight checks nobody requested, used section names that did not match the dashboard, put the list in the config as comments, tried to move it into an existing doc instead of the requested new file, entered plan mode for a follow-up where the user had given an exact spec, and wrote a memory file while still in plan mode. A one-turn task took five to ten turns.
 

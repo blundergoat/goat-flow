@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-08-23
-**Updated:** 2026-10-11 - the unplanned-writer list is removed; public index generation and operator recovery coordinate on path-keyed claims and guards (2026-09-26).
+**Updated:** 2027-01-02 - the first-marker row names the current installer function; the Bash installer and its `mv -n` write were removed at commit `2cc5b6d2`. 2026-10-11 - the unplanned-writer list is removed; public index generation and operator recovery coordinate on path-keyed claims and guards (2026-09-26).
 
 ## Context
 
@@ -33,7 +33,7 @@ Multi-target operations sort canonical paths before acquiring claims; a failed a
 | 1 | Milestone timing receipt and `Actual` | `plans time` through `writeMilestoneAtomically` | Guardable; its exact-content comparison moves inside the claim |
 | 2 | `.goat-flow/plans/.active` | Dashboard `POST /api/plans` through `writeActiveTaskPlan` | Guardable when the read supplies an identity the write returns; a POST-time claim alone would still let a stale selection win |
 | 2 | `.goat-flow/plans/.active` | goat-plan fresh-plan direct edit | Doctrine-only |
-| 2 | `.goat-flow/plans/.active` | `workflow/install-goat-flow.sh` first-marker creation | Already create-only (`commit_staged_payload` uses `mv -n`); must not become replacement |
+| 2 | `.goat-flow/plans/.active` | `install` first-marker creation through `writeInitialPlanMarker` | Already create-only (`src/cli/installer/apply.ts`, search: `function writeInitialPlanMarker`); must not become replacement |
 | 3 | `.goat-flow/dashboard-state.json` | Dashboard project-list, archive, and restore routes through `writeDashboardState` | Guardable once each read-modify-write carries a state identity; the payload has no revision token today |
 | 4 | `.goat-flow/logs/sessions/*.md` | Direct agent writes and `goat-flow redact --output` | Prefer unique per-session names and create-only output |
 

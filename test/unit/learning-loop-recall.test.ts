@@ -579,6 +579,39 @@ describe("recall citation freshness", () => {
     }
   });
 
+  // Writes a disposable project whose entry joins both needles in one citation, then removes it.
+  it("finds a joined citation once and reports freshness for each phrase", () => {
+    const root = makeCitationFixture(
+      realCitationTarget,
+      realCitationEntry.replace(
+        `(search: \`${CITATION_NEEDLE}\`)`,
+        `(search: \`${CITATION_NEEDLE}\` and \`retired phrase\`)`,
+      ),
+    );
+    try {
+      const result = collectLearningLoopRecall(createFS(root), BUCKET_PATHS, [
+        CITATION_PATH,
+      ]);
+      const { matches } = JSON.parse(formatLearningLoopRecall(result, "json"));
+      assert.equal(matches.length, 1);
+      assert.deepEqual(matches[0].matchedPaths, [CITATION_PATH]);
+      assert.deepEqual(
+        matches[0].matchedCitations.map(
+          (citation: { needle: string; status: string }) => [
+            citation.needle,
+            citation.status,
+          ],
+        ),
+        [
+          [CITATION_NEEDLE, "valid"],
+          ["retired phrase", "stale"],
+        ],
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   // Fixture purpose: perturb a real citation to a local plan path so presence cannot imply durable evidence.
   // Side effects: writes a disposable plan target and removes the fixture project in finally.
   it("marks ignored evidence as stale even when its literal text exists", () => {

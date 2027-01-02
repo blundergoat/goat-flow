@@ -2,13 +2,13 @@
 
 **Status:** Accepted
 **Date:** 2026-08-15
-**Updated:** 2026-10-11 - D4 transfers the decisions README with explicit protection for inherited copies without a baseline.
+**Updated:** 2027-01-02 - dated the Bash installer evidence and cited the current installer and adoption command. 2026-10-11 - D4 transfers the decisions README with explicit protection for inherited copies without a baseline.
 
 ## Context
 
 A consumer upgrading from 1.15.0 to 1.15.1 had appended 51 lines of project content to `.goat-flow/plans/README.md`. The package template had not changed between releases, yet the managed preview classified the row `local-edited` and blocked the whole upgrade: 48 replaces and two creates refused for one row, with `--force` as the only escape, which then removed the added lines. `test/integration/setup-install-upgrade-1150.test.ts` (search: `1.15.0 consumer upgrade`) reproduces it and ran RED before this decision.
 
-The obvious fix was an ownership migration: mark the seventeen plausible extension targets `user-owned` so the installer seeds them once and never touches them again. Those are the directory `README.md` files under `plans/`, `logs/*`, `scratchpad/`, `learning-loop/*`, and `skill-docs/`, plus the three `.gitignore` files. Ownership is not a label: `workflow/install-goat-flow.sh` (search: `User-owned files stay create-only`) branches `copy_file` on it, `assert_file_ownership` fails the install when declared and actual policy disagree, and every path also appears in `workflow/manifest.json` `required_files`. Only the `skill-docs/` subset has template-versus-installed drift detection through `SHARED_ARTIFACT_MIRRORS` (`src/cli/audit/artifact-templates.ts`); the READMEs and `.gitignore` files rely on the install-state hash alone.
+The obvious fix was an ownership migration: mark the seventeen plausible extension targets `user-owned` so the installer seeds them once and never touches them again. Those are the directory `README.md` files under `plans/`, `logs/*`, `scratchpad/`, `learning-loop/*`, and `skill-docs/`, plus the three `.gitignore` files. Ownership is not a label. When this was decided, the Bash installer branched `copy_file` on it, and `assert_file_ownership` failed the install when declared and actual policy disagreed: ~~`workflow/install-goat-flow.sh` (search: `User-owned files stay create-only`)~~ (retired at commit `2cc5b6d2`). The current installer also decides from the manifest whether an existing file may be replaced (`src/cli/installer/apply.ts`, search: `createOnly: isUserOwned`). Every path also appears in `workflow/manifest.json` `required_files`. Only the `skill-docs/` subset has template-versus-installed drift detection through `SHARED_ARTIFACT_MIRRORS` (`src/cli/audit/artifact-templates.ts`); the READMEs and `.gitignore` files rely on the install-state hash alone.
 
 ## Decision
 
@@ -34,7 +34,7 @@ Refresh reach is the point of system ownership. These templates carry doctrine t
 ## Consequences
 
 - A consumer who extends a managed doc keeps that content across upgrades while the template is stable, with no flag and no data loss; when the template changes they see a conflict row and choose.
-- The seventeen paths keep their `required_files` and `assert_file_ownership` bindings unchanged.
-- The decisions README joins the managed refresh set. Its narrow transfer rule uses pinned released-template hashes for recognition, never as a second baseline store; missing history does not authorize replacing an unknown copy.
+- The seventeen paths keep their `required_files` entries. `test/unit/manifest-file-ownership.test.ts` (search: `classifies every required and optional file`) checks each ownership record now that the Bash assertion is gone.
+- The decisions README joins the managed refresh set. Its narrow transfer rule uses pinned released-template hashes for recognition, never as a second baseline store; missing history does not authorize replacing an unknown copy. `docs/cli.md` (search: `has one ownership-transfer exception`) gives users the adoption command.
 - Preserved inherited guides receive no package baseline or fresh full-install receipt. Existing unrelated rows and receipts retain ADR-064's rules. Named adoption records verified package bytes normally.
-- Unsafe paths and malformed or conflicting history still block. Direct Bash installs with an existing guide require public CLI admission before mutation; fresh installs remain available.
+- Unsafe paths and malformed or conflicting history still block. Until 1.19.0 removed it, the Bash installer needed public CLI admission before it changed a project with an existing guide. The native installer keeps that refusal for direct calls (`src/cli/installer/apply.ts`, search: `decisions guide ownership requires the public CLI`); fresh installs remain available.

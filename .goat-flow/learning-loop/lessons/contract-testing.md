@@ -1,6 +1,6 @@
 ---
 category: contract-testing
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Tests that pin a contract rather than behaviour - exact wording, path semantics, word budgets, and user-visible serialization. Changing text that a test already pins, and searching for the pin first, is [contract-pinned-wording.md](contract-pinned-wording.md). When the thing under test is a hook, dashboard surface, or fixture, use the bucket that owns it.
@@ -159,18 +159,13 @@ Preserve applicability when consolidating procedures; test relocated fields thro
 **Severity:** INTEGRATION
 **Incident count:** 2 | **Latest occurrence:** 2026-08-14
 
-**Prevention:**
-1. Consider an optional post-write hook that runs the project's test command after file changes (configured via `config.yaml`, off by default)
-2. Add a "run tests" checkpoint every N edits to skills with implementation phases, not just at phase boundaries
-3. For test-heavy projects (1000+ tests), a focused test subset (changed files only) avoids the full-suite penalty while still catching regressions early
-4. Treat an explicit mid-implementation proof as a write boundary: stop later edits until the named focused slice is green.
----
+**Prevention:** Run a focused check after each meaningful batch of edits, meaning one behaviour you can name and observe, and again at every proof step the plan declares. Choose the check by tracing the changed behaviour to its callers. The names of the changed files do not show which tests cover it: `.goat-flow/skill-docs/playbooks/test-selection.md` (search: `Select checks for one change`). Treat a declared mid-implementation proof as a write boundary: make no later edits until the named check passes. Focused checks never replace the project's required gates.
 
 **What happened:** Claude Insights reported 68 buggy-code friction events across 112 sessions (61% of sessions had at least one). The `/goat-qa` skill generates test plans after implementation, and `stop-lint.sh` used to run linting after every turn before its removal from goat-flow core per ADR-037, but neither caught logic regressions mid-implementation. Tests only run when the user explicitly asks or when a milestone completes. Regressions introduced in turn 3 of a 10-turn implementation aren't caught until the end, when the debugging context is stale.
 
 **Recurrence (2026-08-14):** During comment-doctrine work, reader/layer and defect-vocabulary edits crossed a declared focused-test checkpoint before the earlier width/branch slice was proven green. The later edits were rewound and resumed only after the intended contract slice passed. Evidence anchor: `test/contract/comment-playbook-doctrine.test.ts` (search: `treats 150 as a ceiling instead of a width target`).
 
-**Root cause:** The verification loop runs at the wrong granularity. Lint after every turn catches syntax. Tests after every milestone catch logic. The gap between these two is where regressions hide.
+**Root cause:** Nothing ran between the lint step after each turn, which catches syntax, and the tests after each milestone, which catch logic. Regressions hid in that gap.
 
 ## Lesson: Semantic drift checks must normalize natural-language lists before claiming mismatch
 

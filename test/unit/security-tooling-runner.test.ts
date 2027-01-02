@@ -584,6 +584,43 @@ it(
   },
 );
 
+describe("scan supervision", { skip: linuxSkip }, () => {
+  // Bubblewrap ties its inner process to the outer one late in startup. Until then, killing only the outer one orphans the inner one.
+  // This shell never makes that tie, so every run meets the case that a real sandbox meets only for a moment.
+  it("ends a worker that would outlive its parent and hold the output open", async () => {
+    const marker = `43${process.pid}`;
+    const cancel = new AbortController();
+    const running = superviseScan(
+      { program: "/bin/sh", argv: ["-c", `sleep ${marker} & wait`] },
+      SCAN_LIMITS,
+      cancel.signal,
+    );
+    let ending: string;
+    let survivors: string[] = [];
+    try {
+      await pollForWorkers(() => workerPids(marker).length === 1);
+      assert.equal(
+        workerPids(marker).length,
+        1,
+        "the worker must have started",
+      );
+    } finally {
+      cancel.abort();
+      ending = await Promise.race([
+        running.then((outcome) => outcome.ending),
+        delay(2000, "still waiting", { ref: false }),
+      ]);
+      await pollForWorkers(() => workerPids(marker).length === 0);
+      survivors = workerPids(marker);
+      // A surviving worker would keep the supervisor waiting and stop this suite from finishing.
+      for (const id of survivors) process.kill(Number(id), "SIGKILL");
+      await running;
+    }
+    assert.equal(ending, "cancelled");
+    assert.deepEqual(survivors, []);
+  });
+});
+
 describe("sealed execution", { skip: sandboxSkip }, () => {
   it("hides the host environment, home, sockets and network from the scanner", async () => {
     // The scanner may see only the variables the sandbox sets, plus the few that its shell adds for itself.

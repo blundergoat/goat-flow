@@ -1,6 +1,6 @@
 ---
 category: hook-stop-recovery
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Stop recovery: whether a registered Stop hook reaches the model past project and hook trust gates, and whether the Stop re-entry guard can keep its state. Runtime delivery, provider result adapters, and policy-module correctness live in [hooks.md](hooks.md); install, launch, registration, and config-drift plumbing in [hook-installation.md](hook-installation.md).
@@ -51,14 +51,14 @@ last_reviewed: 2027-01-01
 ## Footgun: Absolute `mkdir -p` under Git Bash on a WSL network path leaves the Stop re-entry guard without state
 
 **Status:** active | **Created:** 2026-09-30 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Whether a Git Bash hook may create or confirm a directory by absolute path - on a `//wsl.localhost` path `mkdir -p` cannot, so enter the verified root and create the directory by relative path. Node `mkdirSync` succeeded there by absolute path on 2026-12-19.
+**Decision changed:** Whether a guard that ends a provider loop is proven on Windows - only after its state write has run there with the shipped runtime. On a `//wsl.localhost` path, Git Bash's `mkdir -p` failed by absolute path, while Node's `mkdirSync` succeeded on 2026-12-19.
 **Trigger phase:** ACT
-**Enforced-by:** `test/integration/hook-provider-contracts.test.ts` (search: `names dubious ownership`)
 
 **Prevention:**
-1. In hook scripts, `cd` into the verified root and run `mkdir -p` on a relative path. Do not pass `mkdir -p` an absolute path that can be a `//wsl.localhost` path.
-2. Treat a guard that ends a provider loop as unproven on Windows until its state write has run under Git Bash against a `//wsl.localhost` root.
-3. When a Git lookup fails, carry Git's stated reason into the hook result.
+1. After changing how a Stop guard stores its state, replay the registered command from Windows against a `//wsl.localhost` root. The dated Node replay below covers the writers it names, not later changes to them.
+2. When a Git lookup fails, carry Git's stated reason into the hook result. `test/integration/hook-provider-contracts.test.ts` (search: `names dubious ownership`) checks that message. It does not check the state write on a network path.
+
+**Bash workaround, 2026-09-30:** The Bash hook entered the verified root and ran `mkdir -p` on a relative path. That hook was removed at commit `2cc5b6d2`. Use the workaround only in a script that still runs under Git Bash.
 
 **Symptoms:** Codex Desktop on Windows re-fired Stop 2,152 times in a WSL checkout between 2026-09-29 18:29 and 2026-09-30 18:56 AEST. Each invocation reported `post-turn-safety: INCOMPLETE` with `The selected Git repository root could not be opened`; no re-entry state file appeared.
 
@@ -66,6 +66,6 @@ last_reviewed: 2027-01-01
 
 **Evidence:** Measured 2026-09-30 with Git for Windows 2.56.0 and Git Bash 5.3.15 against WSL2. Absolute creation returned 1 (`Read-only file system`) for missing and existing directories; relative creation returned 0 for both. Exclusive write, `chmod`, `mv`, and `[ -O ]` succeeded there. The registered Codex Stop command changed from three consecutive blocks to block, empty response, block, with the diagnostic `Git refused this repository for dubious ownership`. Owners: `test/fixtures/hooks-bash/workflow/hooks/post-turn-safety.sh` (search: `stop_state_relative_directory`), `src/hooks/post-turn/recovery.mts` (search: `reportRepositoryRootFailure`).
 
-**Related Gruff failure, 2026-10-01:** An absolute-mkdir-rejecting shim reproduced the lost health marker. Relative creation now preserves deduplication: `src/hooks/gruff-code-quality.mts` (search: `announceHealth`), `test/integration/gruff-code-quality-contract.test.ts` (search: `deduplicates verified health when mkdir refuses absolute paths`). This is fixture proof, not fresh native or provider proof.
+**Related Gruff failure, 2026-10-01:** An absolute-mkdir-rejecting shim reproduced the lost health marker in the Bash hook, and relative creation restored deduplication. The Node hook creates the folder with `mkdirSync` instead of the `mkdir` command: `src/hooks/gruff-code-quality.mts` (search: `function markerDirectory`). `test/integration/gruff-code-quality-contract.test.ts` (search: `deduplicates verified health when mkdir refuses absolute paths`) still covers deduplication. This is fixture proof, not fresh native or provider proof.
 
 **Native Node runtime proof, 2026-12-19:** From Windows 11 with Node 24.9.0 and Git 2.56.1.windows.2, the exact registered Stop commands ran against a disposable `//wsl.localhost` checkout that Git refused for dubious ownership. Claude ran in exec form; Codex ran its `commandWindows` override through `powershell.exe`. Both named the `safe.directory` repair. Claude blocked once with exit 2 and ended its continuation with exit 0. A new first delivery blocked again, because the script guard ends a repeat only for a continuation whose stored failure matches, then clears that record: `src/hooks/post-turn/recovery.mts` (search: `ending repeated Stop after unchanged infrastructure failure`). Codex, whose launcher owns recovery, blocked once and then answered both its continuation and a duplicate first delivery with `bounded-reentry-ended`. That replaces the block, empty response, block sequence measured on 2026-09-30. Both Node writers created `.goat-flow/scratchpad/` with `mkdirSync` on the absolute network path, both when the folder existed and after it was removed: `src/hooks/post-turn/recovery.mts` (search: `writeStopReentryState`), `workflow/hooks/hook-launch-runtime.mjs` (search: `prepareStopRecoveryStatePath`). This replays the configured commands; it is not provider delivery, and Gruff stayed disabled.

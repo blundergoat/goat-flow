@@ -2,22 +2,22 @@
 
 **Status:** Accepted
 **Date:** 2026-11-11
-**Updated:** 2026-12-07
+**Updated:** 2027-01-02 - file and row counts are dated measurements, not part of the rule. 2026-12-07 - a row's version stamp lines are compared as the release it captured.
 
 ## Context
 
-Each reviewed Windows or WSL capture row records the SHA256 of all 41 shipped hook runtime files. Until now the captures guard required every row to match every current file, so one changed byte in any file invalidated all 18 rows.
+Each reviewed Windows or WSL capture row records the SHA256 of every hook runtime file shipped when it was captured. Before this decision the captures guard required every row to match every current file. On 2026-11-11 that meant 41 files and 18 rows, so one changed byte in any file invalidated all 18.
 
 A fix on 2026-11-08 changed only the secret scanner and still forced a recapture of all 18 rows: live sessions with four providers on two hosts, each reviewed twice, spread over three days. Another scanner-only fix followed on 2026-11-11. The scanner is loaded by one hook: `src/cli/server/hooks-registry.ts` (search: `"post-turn/scanner.mjs"`) lists it for `post-turn-safety` alone, and no other runtime entry imports it. Fourteen of the 18 rows observe hooks that never run that file.
 
-The rule was amended on 2026-12-07. A release rewrites the `// goat-flow-hook-version:` line in each of the 37 runtime files that carry one, so the 1.20.0 version bump alone made every row differ from the current files. Setting that line back to the recorded `1.19.0` rebuilt the captured bytes of every file that had changed in nothing else: for the twelve rows captured on 2026-11-22, 24 of 41 files matched their recorded hash, against 3 as they stood.
+The rule was amended on 2026-12-07. A release rewrites the `// goat-flow-hook-version:` line in each runtime file that carries one, 37 files at that time, so the 1.20.0 version bump alone made every row differ from the current files. Setting that line back to the recorded `1.19.0` rebuilt the captured bytes of every file that had changed in nothing else: for the twelve rows captured on 2026-11-22, 24 of 41 files matched their recorded hash, against 3 as they stood.
 
 ## Decision
 
 A verified capture row must match every runtime file its own hook loads, apart from the file's version stamp line. Hashes it records for other files stay as captured.
 
 1. "The files a hook loads" means the hook's registered `scriptFiles`. A row attached to several hooks must match each of them.
-2. Every row still records all 41 hashes. Nothing is dropped from a row; only the comparison narrows.
+2. Every row keeps the hash of every runtime file shipped at its capture. Nothing is dropped from a row; only the comparison narrows.
 3. The registered list must cover everything a hook loads. Starting from the launcher and the hook's entry script, the guard follows every quoted relative path passed to `import`, `require` or `new URL`, file by file, and requires each file it reaches to be registered.
 4. Rows captured on different bytes use their own constant in `src/cli/hook-provider-captures.ts` (search: `RUNTIME_SHA256_WITH_EARLIER_SCANNER`).
 5. The guard is `test/integration/hook-provider-captures.test.ts` (search: `recapture the rows whose hook loads a changed runtime file`). Its failure names every stale row at once.
@@ -36,7 +36,7 @@ A verified capture row must match every runtime file its own hook loads, apart f
 ## Consequences
 
 - A release that changes only stamp lines recaptures nothing. A comment or naming cleanup in a pinned file still recaptures its rows, because a byte comparison cannot tell it from a behaviour change.
-- A scanner-only change recaptures the four Stop rows. A change to a launcher or adapter file still recaptures every row, because every hook loads those files.
+- A scanner-only change recaptures only the Stop rows. A change to a launcher or adapter file still recaptures every row, because every hook loads those files.
 - A file loaded through a computed path is not seen by the import check. Such a file must be added to the registered list by hand.
 - Support applicability is unchanged: the records still do not match an installed host, provider version or runtime hash at run time.
 

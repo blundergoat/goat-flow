@@ -106,4 +106,4 @@ Keep `Incident count` and `Latest occurrence` current.
 Mutable numbers must cite their owning file with a semantic anchor or state when they were measured.
 Counts, thresholds, and limits that can change must not read as timeless facts.
 
-Entries without `**Status:**` cannot be split into active-vs-resolved by the audit scanner. Legacy single-entry files still work during migration, but category buckets with the frontmatter + `**Status:**` contract are the preferred and audited format.
+Retrieval depends on this format. An older file that holds only prose, with no `## Footgun:` heading, adds zero rows to `INDEX.md`, so agents never find it. Convert it: add the frontmatter, give each trap its own `## Footgun:` heading, and fill in `**Status:**`, `**Created:**`, one evidence label and the cited file path. The audit scanner cannot sort an entry without `**Status:**` into active or resolved.

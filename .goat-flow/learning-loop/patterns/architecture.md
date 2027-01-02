@@ -1,6 +1,6 @@
 ---
 category: architecture
-last_reviewed: 2026-12-12
+last_reviewed: 2027-01-02
 ---
 
 ## Pattern: UNSET sentinel + recursive merge for layered CLI overlays
@@ -39,7 +39,12 @@ Use `posix.join` for POSIX sub-paths because `resolve()` can prepend a drive let
 
 **Context:** Dashboard home cards, aggregate setup summaries, or any overview route that only needs to answer "is this mechanism installed?" rather than "does the full runtime proof pass right now?"
 
-**Approach:** Split validation by intent. Let summary surfaces use the cheapest evidence that answers the summary question (file presence, cached facts, a downgraded evidence level) and keep runtime probes, self-tests, and live enforcement checks on explicit deep paths such as per-agent audits and quality pages. Test both: one route-scoped test proving the summary path stays fast, one deep-path test proving the runtime check still exists. Anchor: `src/cli/audit/audit.ts` (search: `present-only`).
+**Approach:** Split validation by intent. Let summary surfaces use the cheapest evidence that answers the summary question (file presence, cached facts, a downgraded evidence level). Let a detail view read more, but never let opening a page run the selected project's own code. Keep runtime probes behind an explicit opt-in. Test each level: one route-scoped test proving the summary path stays fast, and one proving the runtime check still exists where the user asks for it.
+
+**In goat-flow:** Hook evidence has three levels.
+- The dashboard's Home cards check only that the hook is present, and its per-agent audit details use static evidence: `src/cli/server/dashboard-audit-routes.ts` (search: `"present-only" : "static"`).
+- Quality prompts generated in the dashboard also use static evidence: `src/cli/server/dashboard-quality-routes.ts` (search: `denyMechanismEvidenceLevel: "static"`).
+- Only the CLI runs the project's hook, and only when the user adds `--trusted-target`: `docs/cli.md` (search: `Omit this flag for static inspection`).
 
 ## Pattern: Split guardrails by operational decision
 

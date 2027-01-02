@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-04-17
-**Updated:** 2026-09-05 - condensed; the 2026-08-15 amendment corrected the status from "Superseded by ADR-033", because ADR-033 moved only the marker path and left these semantics in force.
+**Updated:** 2027-01-02 - named every current reader and writer of the marker, and replaced the retired Bash installer with the current one. 2026-09-05 - condensed; the 2026-08-15 amendment corrected the status from "Superseded by ADR-033", because ADR-033 moved only the marker path and left these semantics in force.
 **Related:** ADR-033 (marker path); `.goat-flow/learning-loop/footguns/docs-and-crossrefs.md` (search: `Cross-reference fragility across docs`).
 
 ## Context
@@ -11,13 +11,16 @@ The plan workspace is gitignored local state. On this repository it held hundred
 
 ## Decision
 
-`.goat-flow/plans/.active` holds one line naming the active plan subdirectory, and `/goat-plan` alone reads it.
+`.goat-flow/plans/.active` holds one line naming the active plan subdirectory. It is advisory: it helps a reader find the current plan, and every reader must still work without it.
 
 - The value is the subdirectory name relative to the plan workspace: no trailing slash, no leading dot.
+- `/goat-plan` consults the marker only for requests that need saved plan files, such as resume or reconcile. An explicit plan path selects that directory instead, and a milestone path selects its parent.
 - If the marker names an existing subdirectory, `/goat-plan` scans only that. If it is missing or stale, that is normal local churn: list top-level entries excluding archive directories, prefer directories with recent `M*.md` files, and ask the user which is current.
+- `/goat-critique` uses the marker as an advisory locator when the user supplies no milestone, and never switches it: `workflow/skills/goat-critique/references/rubric-examples.md` (search: `as an advisory locator`).
 - `/goat` is a router only. It classifies planning intent and hands off without reading the marker.
 - Mentioning a plan path does not move the marker. Without an action verb, `/goat-plan` treats the path as read-only orientation, may report that the marker points elsewhere, and asks before switching it, changing milestone status, or implementing.
-- `workflow/install-goat-flow.sh` (search: `ADR-017`) writes the marker when exactly one `X.Y.Z`-named subdirectory exists at install time; otherwise it leaves the skill's fallback to run.
+- An ordinary `install` creates the marker only when none exists and exactly one plan directory name starts with `X.Y.Z`: `src/cli/installer/apply.ts` (search: `function writeInitialPlanMarker`) and `src/cli/managed-setup-write-set.ts` (search: `function versionPlanDirectories`). It never overwrites a marker, and `upgrade` does not create one; otherwise the skill's fallback runs. The first version of this rule lived in ~~`workflow/install-goat-flow.sh` (search: `ADR-017`)~~ (retired at commit `2cc5b6d2`).
+- The dashboard opens the plan the user clicked, then the marked plan, then the first one listed: `src/cli/server/dashboard-task-state.ts` (search: `function buildDashboardTaskState`). Switching plans there writes the marker for a plan that exists on disk: `src/cli/server/dashboard-task-state.ts` (search: `function writeActiveTaskPlan`).
 - No setup-scope audit check may fail on a missing or stale marker. Plan state is local working state, not setup integrity; at most a future check may verify skill fallback behaviour or emit an advisory metric.
 
 ## Failure Mode Comparison

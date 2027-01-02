@@ -102,12 +102,18 @@ function readStaleSemanticAnchors() {
   const stale = [];
   for (const finding of JSON.parse(raw).content?.findings ?? []) {
     if (finding.rule !== "stale-semantic-anchor") continue;
-    // Message shape: 'Semantic anchor "<needle>" no longer appears in <path>.'
-    const match = /Semantic anchor "(.+)" no longer appears in (\S+?)\.$/u.exec(
-      finding.message,
-    );
+    // Message shape when the file exists: 'Semantic anchor "<needle>" no longer appears in <path>.'
+    // A decision record citing a deleted or renamed file gets: 'Cited file <path> does not exist (search: "<needle>").'
+    const match =
+      /Semantic anchor "(?<needle>.+)" no longer appears in (?<citedPath>\S+?)\.$/u.exec(
+        finding.message,
+      ) ??
+      /^Cited file (?<citedPath>\S+) does not exist \(search: "(?<needle>.+)"\)\.$/u.exec(
+        finding.message,
+      );
     if (!match) continue;
-    stale.push({ file: finding.path, citedPath: match[2], needle: match[1] });
+    const { citedPath, needle } = match.groups;
+    stale.push({ file: finding.path, citedPath, needle });
   }
   return stale;
 }

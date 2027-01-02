@@ -652,33 +652,41 @@ export function scanContentQuality(
 }
 
 /**
- * Report a cited literal that no longer appears in an existing evidence target.
+ * Report cited evidence a reader can no longer find: a phrase missing from its file, or a missing file in a decision record.
  *
- * Missing files remain owned by path-integrity checks.
- * Historical decisions still need resolvable anchors so readers can find their cited proof.
+ * No other check reports a decision's missing file; `stats --check` does so for footguns and lessons.
+ * Other documents may cite files from another repository, so their missing files stay silent.
+ *
+ * @param isDecisionRecord - true when `listDecisionMarkdown` selected this document
  */
 function scanSemanticAnchorQuality(
   ctx: AuditContext,
   path: string,
   text: string,
+  isDecisionRecord = false,
 ): ContentFinding[] {
   return evaluateSearchAnchors(ctx.fs, text, {
-    allowMissingFiles: true,
+    allowMissingFiles: !isDecisionRecord,
     sourcePath: path,
-  })
-    .filter(
-      (evaluation) =>
-        evaluation.status === "stale" && evaluation.reason === "missing-needle",
-    )
-    .map((evaluation) => ({
-      severity: "warning" as const,
-      rule: "stale-semantic-anchor",
-      path,
-      line: evaluation.line,
-      message: `Semantic anchor "${evaluation.needle}" no longer appears in ${evaluation.filePath}.`,
-      suggestion:
-        "Update the cited path or literal needle to a current grep-resolvable anchor.",
-    }));
+  }).flatMap(({ filePath, line, needle, reason }): ContentFinding[] => {
+    // A valid citation needs no repair, and ignored local state is not checked here.
+    if (reason !== "missing-file" && reason !== "missing-needle") return [];
+    const isFileMissing = reason === "missing-file";
+    return [
+      {
+        severity: "warning",
+        rule: "stale-semantic-anchor",
+        path,
+        line,
+        message: isFileMissing
+          ? `Cited file ${filePath} does not exist (search: "${needle}").`
+          : `Semantic anchor "${needle}" no longer appears in ${filePath}.`,
+        suggestion: isFileMissing
+          ? "Cite the current file, or strike the citation through if it records history."
+          : "Update the cited path or literal needle to a current grep-resolvable anchor.",
+      },
+    ];
+  });
 }
 
 // Read current ADR filenames in deterministic order so new decisions receive prose-quality coverage automatically.
@@ -896,6 +904,7 @@ export function runContentQualityChecks(
   const findings: ContentFinding[] = [];
   const scanned = new Set<string>();
   let filesScanned = 0;
+  const decisionRecords = new Set(listDecisionMarkdown(ctx));
   // Scan curated current guidance and installed skills with the full prose rules.
   for (const rel of resolveTargets(ctx)) {
     // A missing target contributes no prose result; other audit checks own missing-file guidance.
@@ -906,7 +915,9 @@ export function runContentQualityChecks(
     scanned.add(rel);
     filesScanned++;
     findings.push(...scanContentQuality(rel, text, "full"));
-    findings.push(...scanSemanticAnchorQuality(ctx, rel, text));
+    findings.push(
+      ...scanSemanticAnchorQuality(ctx, rel, text, decisionRecords.has(rel)),
+    );
   }
   // Check each learning-loop area using the rules appropriate to recorded incidents.
   for (const dir of LEARNING_LOOP_DIRS) {

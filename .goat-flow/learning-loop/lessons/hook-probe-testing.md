@@ -27,7 +27,14 @@ last_reviewed: 2027-01-02
 **Decision changed:** Copy the provider's exact event shape and serialize command text at every JSON layer before interpreting a probe result.
 **Trigger phase:** ACT | **Caught at:** VERIFY
 
-**Prevention:** Manual Copilot/no-jq hook probes must copy the self-test contract: feed a top-level Copilot payload such as `{"toolName":"bash","toolArgs":"{\"command\":\"...\"}"}` to `bash test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` without `--check`, with `GOAT_DENY_FORCE_NO_JQ=1` only when testing the fallback parser. Evidence anchors: `src/hooks/policy-input.mts` (search: `detectPolicyOutputMode`) and `workflow/hooks/deny-dangerous/corpus.json` (search: `expect_no_jq_copilot_block`).
+**Prevention:** To probe the Copilot path by hand, send a Copilot-shaped payload on stdin to the installed hook, `node .goat-flow/hooks/deny-dangerous.mjs`, without `--check`. Save the payload in a file and redirect it with `<`, so the command under test only ever exists as JSON data. Run a denial and a harmless control with the same shape:
+
+| Payload | Expected result |
+|---|---|
+| `{"toolName":"bash","toolArgs":"{\"command\":\"chmod 777 file\"}"}` | Exit 0. One JSON object with `permissionDecision` set to `deny` and a reason that starts `Policy destructive:`. |
+| `{"toolName":"bash","toolArgs":"{\"command\":\"git status --short\"}"}` | Exit 0 and no output. |
+
+A refusal because the hook could not start does not count as the denial. Evidence anchors: `src/hooks/policy-input.mts` (search: `detectPolicyOutputMode`) and `workflow/hooks/deny-dangerous/corpus.json` (search: `expect_copilot_block`).
 
 Use a JSON serializer instead of interpolating command strings into provider events.
 Include quoted command bodies in deny and allow controls, then require one complete response object.
@@ -35,7 +42,7 @@ Bind reply assertions to the exact provider/event renderer; terminal Stop warnin
 
 **What happened:** A cross-version no-jq probe set an invented JSON-mode switch and called the hook's direct-check interface. That produced stderr and exit 2; the real Copilot-shaped payload returned a JSON denial through the host's expected exit path.
 
-**Root cause:** I invented an output-mode environment switch instead of reading the hook's `detect_output_mode` path and existing self-test helper. Copilot JSON mode is selected from payload shape (`toolName` / `toolArgs`), and Copilot denials intentionally exit 0 so the host can consume the JSON decision.
+**Root cause:** I invented an output-mode environment switch instead of reading how the hook detects its output mode and the existing self-test helper. Copilot JSON mode is selected from payload shape (`toolName` / `toolArgs`), and Copilot denials intentionally exit 0 so the host can consume the JSON decision.
 
 **Recurrence 2026-09-27:** A new Antigravity conditional-command test failed because the helper inserted unescaped double quotes into JSON.
 The same command returned the correct deny response when serialized with the documented `toolCall.args.CommandLine` shape.

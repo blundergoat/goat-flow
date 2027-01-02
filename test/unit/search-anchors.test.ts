@@ -136,4 +136,50 @@ describe("semantic anchor path boundaries", () => {
       ],
     );
   });
+
+  // Authors join phrases with words or a semicolon; a dead phrase after any of them must still be reported.
+  it("checks every needle joined by and, or or a semicolon in both citation styles", () => {
+    const fs = stubFS({
+      exists: () => true,
+      readFile: () => "export const firstSymbol = true;\n",
+    });
+
+    for (const separator of [" and ", " or ", "; ", ", and ", "; or "]) {
+      const needles = `\`firstSymbol\`${separator}"retired symbol"`;
+      for (const citation of [
+        `\`src/present.ts\` (search: ${needles})`,
+        `(\`src/present.ts\`, search: ${needles})`,
+      ]) {
+        assert.deepEqual(
+          evaluateSearchAnchors(fs, citation).map(({ needle, status }) => [
+            needle,
+            status,
+          ]),
+          [
+            ["firstSymbol", "valid"],
+            ["retired symbol", "stale"],
+          ],
+          citation,
+        );
+      }
+    }
+  });
+
+  // A document that cites itself must not prove a dead phrase with the citation that quotes it.
+  it("does not let a joined self-citation supply its own needle", () => {
+    const sourcePath = "docs/guide.md";
+    const content =
+      "See `docs/guide.md` (search: `Current heading` and `Retired heading`).\n\n## Current heading\n";
+    const fs = stubFS({ exists: () => true, readFile: () => content });
+
+    assert.deepEqual(
+      evaluateSearchAnchors(fs, content, { sourcePath }).map(
+        ({ needle, status }) => [needle, status],
+      ),
+      [
+        ["Current heading", "valid"],
+        ["Retired heading", "stale"],
+      ],
+    );
+  });
 });

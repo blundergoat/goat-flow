@@ -2,13 +2,13 @@
 
 **Status:** Accepted
 **Date:** 2026-09-19
-**Updated:** 2027-01-02 - Copilot's and Antigravity's start step changes under [ADR-053](ADR-053-claude-structured-hook-descriptors.md) (search: `Start step and Copilot tool list`). Their entry rule stays the same.
+**Updated:** 2027-01-02 - The Bash hook citations are dated, the rules cite their current functions, and the Claude range consequence matches ADR-075. Copilot's and Antigravity's start step changes under [ADR-053](ADR-053-claude-structured-hook-descriptors.md) (search: `Start step and Copilot tool list`). Their entry rule stays the same.
 **Updated:** 2026-12-06 - [ADR-075](ADR-075-attribute-gruff-findings-to-the-current-edit.md) qualifies rule 6 and resolves the unverified Claude ranges in Consequences. Claude Edit and Write can supply ranges for the current edit.
 **Updated:** 2026-10-10 - registration freezes cite ADR-053 and result coverage cites its executable contract; before implementation (2026-09-19) the entry rule was narrowed to Claude's registration because ADR-053 freezes the other providers' registration bytes.
 
 ## Context
 
-ADR-053 keeps one root contract for every managed hook: the launcher bootstrap takes the Git root of its process cwd, then the cwd's ancestors, then `CLAUDE_PROJECT_DIR`. A candidate that holds the hook script without a registration counts as corrupt, and the bootstrap stops with `managed root incomplete` (`src/cli/server/agent-hook-command.ts`, search: `function rootDiscoveryFragments`). The Gruff hook then filters paths, finds analyzer configs and asks Git for changed lines against that one root (`workflow/hooks/gruff-code-quality.sh`, search: `analyzer_target_for_path() {`; `workflow/hooks/gruff-code-quality.sh`, search: `git_diff_ranges() {`).
+ADR-053 keeps one root contract for every managed hook: the launcher bootstrap takes the Git root of its process cwd, then the cwd's ancestors, then `CLAUDE_PROJECT_DIR`. A candidate that holds the hook script without a registration counts as corrupt, and the bootstrap stops with `managed root incomplete` (`src/cli/server/agent-hook-command.ts`, search: `function rootDiscoveryFragments`). When this was decided, the Bash Gruff hook then filtered paths, found analyzer configs and asked Git for changed lines against that one root: ~~`workflow/hooks/gruff-code-quality.sh` (search: `analyzer_target_for_path() {`)~~ and ~~`workflow/hooks/gruff-code-quality.sh` (search: `git_diff_ranges() {`)~~ (both retired at commit `2cc5b6d2`).
 
 The process cwd is the session's shell cwd, which any `cd` in a Bash tool call moves. In a single-install project that is invisible. On 2026-09-19 the contract was replayed against a consumer workspace whose parent folder is not a Git repository, with one install at the parent and one in each child repository:
 
@@ -26,10 +26,10 @@ For the Gruff edit hook only, the edited file decides which install, analyzer co
 
 1. **Boundary.** Gruff analyses only paths inside the provider project directory, `CLAUDE_PROJECT_DIR` where the provider sets it. Where no such directory is exposed, the entry install's root is the boundary.
 2. **Entry install.** The entry install supplies the only hook runtime that executes. Claude's Gruff registration inspects the provider project directory first and selects it when it holds a complete install. Otherwise the ADR-053 order applies. A directory that holds a script copy but does not register Gruff is passed over, not treated as corrupt. A candidate that registers Gruff but lacks its launcher or script is still corrupt and reports unavailable. Codex, Copilot and Antigravity keep their ADR-053 registrations byte for byte, because ADR-053 freezes them until an applicable provider capture approves a change. They keep the shell-cwd entry order and still receive rules 3 to 8 through the hook script.
-3. **Owner install.** For each edited file, the owner is the nearest ancestor inside the boundary that holds a goat-flow install. The owner supplies the saved Gruff choice and the analyzer binary overrides (`workflow/hooks/gruff-code-quality.sh`, search: `config_binary_override() {`). ADR-032's containment rule applies relative to the owner's root. No script from an owner install runs unless it is also the entry install.
+3. **Owner install.** For each edited file, the owner is the nearest ancestor inside the boundary that holds a goat-flow install. The owner supplies the saved Gruff choice and the analyzer binary overrides (`src/hooks/gruff/scope.mts`, search: `export function ownerSettings`). ADR-032's containment rule applies relative to the owner's root. No script from an owner install runs unless it is also the entry install.
 4. **Nested opt-out.** `hooks.gruff-code-quality.enabled: false` in the owner's `.goat-flow/config.yaml` opts out the files under that install. They are skipped, and no parent analyses them. Files elsewhere are unaffected. An owner config that cannot be read or parsed is reported as unavailable for that file and is never read as an opt-out.
-5. **Analyzer config.** The nearest analyzer config above the file still owns it, bounded by the owner's root.
-6. **Git scope.** Changed lines come from the Git repository that contains the edited file. Tracked files keep diff ranges, and untracked new files keep whole-file ranges.
+5. **Analyzer config.** The nearest analyzer config above the file still owns it, bounded by the owner's root (`src/hooks/gruff/scope.mts`, search: `export function analyzerTarget`).
+6. **Git scope.** Changed lines come from the Git repository that contains the edited file. Tracked files keep diff ranges, and untracked new files keep whole-file ranges (`src/hooks/gruff/ranges.mts`, search: `export function changedRanges`).
 7. **No repository.** When no Git repository contains the file, Gruff uses provider-supplied ranges if the payload carries them. Otherwise it analyses the whole edited file and labels the coverage as whole-file without Git. A Git failure inside a repository stays `git-scope-failed` and never becomes a whole-file result.
 8. **Several files.** Each file resolves separately, and the combined outcome is the most severe per-file state.
 
@@ -53,10 +53,10 @@ deny-dangerous, deny-git-mutations and post-turn safety keep ADR-053's root cont
 - For Codex, Copilot and Antigravity, a shell cwd inside a Gruff-disabled child still stops the parent's Gruff registration. That limit stays until a provider capture allows their registrations to change.
 - A Claude consumer gets the new entry rule only after `hooks sync` or a reinstall rewrites its Gruff registration. The per-file owner, Git and opt-out rules arrive with the hook script.
 - Files under a disabled nested install produce no Gruff message. How skipped and out-of-boundary edits are reported is decided separately and must not present them as completed analysis.
-- Whether Claude edit payloads carry usable changed ranges is unverified, so rule 7 currently resolves to the whole-file branch for Claude.
+- Claude Edit and Write payloads can supply the current edit's ranges under ADR-075 (`src/hooks/gruff/ranges.mts`, search: `function claudeRanges`). When a payload cannot prove them, rules 6 and 7 still choose the Git range or the whole file. When this was decided the payload was unverified, so rule 7 always used the whole-file branch for Claude.
 - This decision claims no provider delivery. The architecture's trusted-capture and delivery requirements still apply.
 - ADR-053 carries an `Updated` line pointing here for the Gruff exception.
 
 ## Reversibility
 
-Two-way. Restoring the shared bootstrap for Claude's Gruff handler, regenerating the template and contract, and syncing returns the ADR-053 contract. The per-file rules live in the hook script and its mirror and revert with them. Reverting restores the measured defects above, so revisit only with a reproduction showing that the provider project directory is unreliable as an entry root.
+Two-way. Restoring the shared bootstrap for Claude's Gruff handler, regenerating the template and contract, and syncing returns the ADR-053 contract. The per-file rules live in `src/hooks/gruff/` and the hook files generated from it, and revert with them. Reverting restores the measured defects above, so revisit only with a reproduction showing that the provider project directory is unreliable as an entry root.

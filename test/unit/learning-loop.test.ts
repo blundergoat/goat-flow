@@ -332,6 +332,19 @@ describe("extractLessonsFacts freshness + placeholder filtering", () => {
     assert.deepEqual(facts.staleRefs, []);
   });
 
+  it("reports a live stale ref after prose that shows the strike-through marker as code", () => {
+    const fs = stubFS(
+      {
+        [`${fixtureDir}verification.md`]:
+          "---\ncategory: verification\nlast_reviewed: 2026-04-18\n---\n\n## Lesson: history\n\nRetire a path with `~~`.\n\n`docs/gone.md` is cited as current.\n\n~~`docs/retired.md`~~ once existed.\n",
+      },
+      { [fixtureDir]: ["verification.md"] },
+    );
+    const facts = extractLessonsFacts(fs, stubConfig(), pinnedNow);
+    assert.equal(facts.staleRefs.length, 1);
+    assert.match(facts.staleRefs[0] ?? "", /docs\/gone\.md/u);
+  });
+
   it("does not flag gitignored-by-design paths as stale (.goat-flow/plans, scratchpad, logs)", () => {
     // .goat-flow/plans/*, scratchpad/*, and logs/* are intentionally gitignored
     // per .goat-flow/plans/.gitignore - they're local session state. Lessons

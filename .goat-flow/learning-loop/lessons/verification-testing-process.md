@@ -11,7 +11,7 @@ last_reviewed: 2027-01-02
 **Severity:** CORRECTNESS
 **Decision changed:** Prove both a prompt timeout response and termination of owned descendants; unrelated processes must remain alive.
 **Trigger phase:** VERIFY
-**Incident count:** 6 | **Latest occurrence:** 2027-01-02
+**Incident count:** 7 | **Latest occurrence:** 2027-01-02
 **Merged:** 2026-09-15 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split along the process-lifecycle seam to recover its headroom.
 
 **Prevention:** Test timeout runners with a confirmed-started descendant that retains an inherited output handle. Assert readiness, response mode, timeout message, return deadline, owned-process termination and an unrelated live control; a kill signal or timeout message alone does not prove the user regains control. Evidence anchors: `scripts/preflight-command-runner.mjs` (search: `cleanup deadline reached after process-group escalation`), `src/hooks/process-tree.mts` (search: `function stopHookProcessTree`).
@@ -52,6 +52,12 @@ Closing the local streams bounded capture completion without stopping the worker
 Capture now owns a POSIX process group and uses Windows tree termination when a limit fires.
 The regression checks overflow and timeout, confirms descendant readiness, verifies termination and keeps an unrelated live process as a control.
 Evidence: `scripts/capture-command.mjs` (search: `process.kill(-child.pid, "SIGKILL")`), `test/unit/check-touched.test.ts` (search: `terminates owned tool descendants on overflow and timeout without stopping unrelated work`).
+
+**Recurrence 2027-01-02:** Preflight hung for over four minutes in the scanner test `stops output floods on either stream`. The supervisor sent its one SIGKILL and the outer `bwrap` process died, but the inner one kept running under another parent and kept writing to the open pipe. The supervisor waited for `close` and never retried, so neither the output limit nor its own timeout could end the run. It continued only after I killed the inner process by hand.
+
+A trace showed why `--die-with-parent` did not help: `bwrap` can start the command before it arms that setting on its inner process. Killing the outer process in between orphans the inner one. Cancelling at random moments during startup hung 40 of 776 runs. The flood itself never hung in 19,997 replays, so it shares this cause by inference.
+
+The supervisor now pauses the outer process, kills its direct child, then kills the outer one. It also closes its own pipes, so a process it cannot find cannot delay the answer. The same replay then hung 0 of 10,301 runs and left no process behind. Evidence: `src/cli/security/scan-supervisor.ts` (search: `function endSandbox`) and `test/unit/security-tooling-runner.test.ts` (search: `ends a worker that would outlive its parent and hold the output open`).
 
 **Recurrence 2027-01-02:** I treated a single `ps` reading after the timeout reply as proof that a controller child had survived. Under concurrent load the child disappeared 12 ms later, before fixture cleanup. Poll both owned processes within one short deadline and keep the unrelated process as a live control. See `test/integration/post-turn-launcher-recovery.test.ts` (search: `assertControllerStopped`).
 

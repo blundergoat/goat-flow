@@ -1,6 +1,6 @@
 ---
 category: verification-gruff
-last_reviewed: 2026-12-28
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** The Gruff analyzer specifically - comment rules, doc-comment complexity, binary discovery, and baseline handling. Other repo-wide gates live in [verification-preflight.md](verification-preflight.md); size-gate crossings caused by added text live in [verification-size-gates.md](verification-size-gates.md).
@@ -52,7 +52,7 @@ last_reviewed: 2026-12-28
 **Status:** active | **Created:** 2026-05-28
 **Incident count:** 2 | **Latest occurrence:** 2026-12-12
 
-**Prevention:** When testing `gruff-code-quality.sh` against sibling Gruff implementations, copy or reference each project's real `.gruff-*.yaml`, keep the normal `PATH` while prefixing local Gruff binaries, and run both direct `analyse --format json` schema probes and hook-shaped probes with changed ranges. Evidence anchors: `src/hooks/gruff/analyzer.mts` (search: `discoverAnalyzer`), `test/integration/gruff-code-quality-smoke.test.ts` (search: `changed line finding`).
+**Prevention:** When testing the installed hook, `.goat-flow/hooks/gruff-code-quality.mjs`, against sibling Gruff implementations, copy or reference each project's real `.gruff-*.yaml`, keep the normal `PATH` while prefixing local Gruff binaries, and run both direct `analyse --format json` schema probes and hook-shaped probes with changed ranges. Evidence anchors: `src/hooks/gruff/analyzer.mts` (search: `discoverAnalyzer`), `test/integration/gruff-code-quality-smoke.test.ts` (search: `changed line finding`).
 
 **What happened:** Hook-shaped probes against `/home/devgoat/projects/gruff-workspace/gruff-go`, `gruff-php`, `gruff-py`, and `gruff-rs` failed or printed nothing for reasons unrelated to JSON compatibility: placeholder `.gruff-*.yaml` files such as `rules: {}` were invalid for several analyzers, and the Rust probe replaced `PATH` with only Gruff directories plus `/usr/bin:/bin`, hiding `cargo` from `gruff-rs/bin/gruff-rs`.
 

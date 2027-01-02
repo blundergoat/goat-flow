@@ -18,13 +18,14 @@ import {
 /**
  * File tokens and search needles in citation order.
  *
- * Match the author's citation in one of three forms; each search group holds one or more comma-separated needles:
+ * Match the author's citation in one of three forms; a search group joins its needles with commas, semicolons, "and" or "or":
  * - Combined path and needles in one parenthesis group (path in group 1, needle list in group 2).
  * - A bare file token (group 3) that a following search anchor may use.
+ *   A path without an extension, such as `scripts/build`, counts only right before its anchor, so `read/write` in prose is not a file.
  * - A standalone search anchor (needle list in group 4) whose target depends on the preceding text.
  */
 const SEARCH_CITATION_TOKEN_REGEX =
-  /\(\s*`([^`]+)`\s*,\s*search:\s*((?:`[^`]+`|"(?:\\.|[^"\\])*")(?:\s*,\s*(?:`[^`]+`|"(?:\\.|[^"\\])*"))*)\s*\)|`((?:[^`]+\.[a-zA-Z0-9]{1,10}|\.[a-zA-Z0-9_-]+))`|\(search:\s*((?:`[^`]+`|"(?:\\.|[^"\\])*")(?:\s*,\s*(?:`[^`]+`|"(?:\\.|[^"\\])*"))*)\s*\)/g;
+  /\(\s*`([^`]+)`\s*,\s*search:\s*((?:`[^`]+`|"(?:\\.|[^"\\])*")(?:(?:\s*[,;]\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)(?:`[^`]+`|"(?:\\.|[^"\\])*"))*)\s*\)|`((?:[^`]+\.[a-zA-Z0-9]{1,10}|\.[a-zA-Z0-9_-]+|[^`\s]+\/[^`\s]+(?=`[ \t]*\.?[ \t]*(?:\n[ \t]*)?\(search:)))`|\(search:\s*((?:`[^`]+`|"(?:\\.|[^"\\])*")(?:(?:\s*[,;]\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)(?:`[^`]+`|"(?:\\.|[^"\\])*"))*)\s*\)/g;
 
 /** One needle in a search group's list: backtick text (group 1) or a double-quoted string with escapes (group 2). */
 const CITATION_NEEDLE_REGEX = /`([^`]+)`|"((?:\\.|[^"\\])*)"/g;
@@ -34,7 +35,7 @@ const CITATION_NEEDLE_REGEX = /`([^`]+)`|"((?:\\.|[^"\\])*)"/g;
  * Needle quoting is matched so a `)` inside a needle does not end the citation early.
  */
 const SEARCH_CITATION_SPAN_REGEX =
-  /\((?:\s*`[^`]+`\s*,)?\s*search:(?:\s|,|`[^`]*`|"(?:\\.|[^"\\])*")*\)/g;
+  /\((?:\s*`[^`]+`\s*,)?\s*search:(?:\s|[,;]|and\b|or\b|`[^`]*`|"(?:\\.|[^"\\])*")*\)/g;
 
 /** One concrete `(search: ...)` citation after filesystem validation. */
 export interface SearchAnchorEvaluation {
@@ -62,11 +63,28 @@ export interface MarkdownFence {
   length: number;
 }
 
+/**
+ * Replace struck-through text, treating `~~` inside inline code as an example of the marker.
+ * Otherwise a record that explains strike-through hides its own live citations and reports the retired ones.
+ *
+ * @param content - Markdown to read; a struck span may cross lines, and an inline code span stays on one line
+ * @param replaceSpan - returns the text that takes the place of one struck span, markers included
+ * @returns content with each struck span replaced; text without any struck span is unchanged
+ */
+export function replaceStruckSpans(
+  content: string,
+  replaceSpan: (span: string) => string,
+): string {
+  // Code spans match first and stay as they are, so a marker inside one cannot open a struck span.
+  return content.replace(
+    /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)|~~[\s\S]*?~~/g,
+    (span) => (span.startsWith("~~") ? replaceSpan(span) : span),
+  );
+}
+
 /** Exclude evidence the author struck through while keeping findings aligned with the original line numbers. */
 function maskStrikethroughPreservingLines(content: string): string {
-  return content.replace(/~~[\s\S]*?~~/g, (span) =>
-    span.replace(/[^\r\n]/g, " "),
-  );
+  return replaceStruckSpans(content, (span) => span.replace(/[^\r\n]/g, " "));
 }
 
 /** Detect an invalid fence opener so ordinary author text is not hidden from citation checks. */
@@ -177,7 +195,7 @@ function lineNumberAtOffset(content: string, offset: number): number {
  * Turn one search group into a citation per needle, all on the group's line.
  *
  * @param filePath - the file the group cites
- * @param needleList - the group's comma-separated needles, as the token regex captured them
+ * @param needleList - the group's joined needles, as the token regex captured them
  * @param content - the author's text, used to find the group's line
  * @param matchIndex - where the group starts in that text
  * @returns one citation per needle, in the author's order
@@ -295,9 +313,9 @@ function extractSearchAnchorCitations(content: string): SearchAnchorCitation[] {
   );
 }
 
-/** Check that the author named one file; glob patterns and template paths cannot identify evidence to verify. */
+/** Check that the author named one file; glob patterns and template paths such as `path/to/guard` cannot identify evidence to verify. */
 function isConcreteSearchAnchorPath(filePath: string): boolean {
-  return isFileRef(filePath) && !/[*?{}<>]|\.\.\./.test(filePath);
+  return isFileRef(filePath) && !/[*?{}<>]|\.\.\.|^path\/to\//.test(filePath);
 }
 
 /** Keep the author's citation alongside its failure reason so the audit can show exactly which evidence needs repair. */
