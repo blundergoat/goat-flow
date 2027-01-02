@@ -3,11 +3,9 @@ goat-flow-reference-version: "1.22.0"
 ---
 # Milestone Formats
 
-Small keeps execution, proof and recovery. Standard adds context. High-risk addresses named failures.
-
 ## Project guidance
 
-Follow project instructions and handbook indexes by task or symptom. Check `docs/coding-standards/`, `docs/playbooks/`, `.goat-flow/skill-docs/playbooks/`, project-owned `playbooks/` directories at any depth and other named locations. Include unindexed playbooks.
+Follow project instructions and handbook indexes by task or symptom. Check `docs/coding-standards/`, `docs/playbooks/`, `.goat-flow/skill-docs/playbooks/README.md`, project-owned `playbooks/` directories at any depth and other named locations. Include unindexed playbooks.
 
 Match guidance to each milestone's tasks and affected files. Open candidates and verify each path and heading or unique search anchor. Skip missing, duplicate or irrelevant references.
 
@@ -198,9 +196,11 @@ High-risk detail has no safety-reducing cap; above 1,200 words, name the safety 
 
 Read `../SKILL.md`: Phase 2 Mode 0 owns cap provenance and session selection; Phase 3 owns activation, gates, writer ownership, and the final dependency join. Omitted or empty Lane means `default`; all three active statuses consume their lane and the global cap.
 
-### Downgrade recovery
+## Find the command
 
-Before using an older checker, stop every extra open receipt. Keep one milestone active; block the others with a `Status reason:` preserving prior state, downgrade pause, and cap-compatible resume condition. Rerun strict validation before downgrade. Restore each prior state only after lane-cap support returns; preserve every task and receipt history.
+For an untrusted project, look from a folder outside it. Always verify trusted paths and matching versions via `goat-flow --version` or `npx --no --offline -- @blundergoat/goat-flow@<goat-flow-skill-version> --version`. Use the matching command for every check and timer. If missing, offer one download with consent and recheck. Download with `--yes` in place of `--no --offline`. If unavailable, report checks unrun and block activation. Preserve checker failures. Never install globally.
+
+Before activating or resuming, require a strict pass. If only totals are wrong, correct and report them, then rerun. For any other error, change nothing and ask.
 
 ## Effort Estimates
 
@@ -210,7 +210,7 @@ Before using an older checker, stop every extra open receipt. Keep one milestone
 - Agent-time excludes human waits; exact minutes inform calibration, never promises.
 - Tasks/Proof/Mid-implementation proof plus `Plan/admin overhead: n min other` must reproduce product/proof/other categories and headline.
 - Roughly 70/20/10 is diagnostic, never a quota/gate. Remove duplicate proof; never pad product; retain risk-justified deviations.
-- Run `goat-flow plans check .goat-flow/plans/<active> --strict` before implementation and after transitions. Writable modes apply corrections and rerun; read-only modes only propose them.
+- Run `goat-flow plans check .goat-flow/plans/<active> --strict` before implementation and after transitions. Writable modes apply corrections and rerun; read-only modes only propose them. For saved work, follow Find the command.
 
 ### Forecast bases and ranges
 
@@ -223,7 +223,7 @@ A basis requires its derived range/headline in both modes. Legacy points and ran
 
 ### Count work before allocating minutes
 
-Split independently verifiable product changes into separate tasks. Count each required foreground proof execution, including baseline, post-change and repeated stability runs. Multiple commands beneath one proof checkbox still represent separate executions; give each a counted item. Reusing existing output adds no run. Record the admin item once, then derive the headline before distributing product/proof/other minutes. Planned allocations are not measured execution costs.
+Split independently verifiable product changes into separate tasks. Count each required foreground proof execution, including baseline, post-change and repeated stability runs. Multiple commands beneath one proof checkbox represent separate executions; give each a counted item. Reusing existing output adds no run. Record the admin item once, then derive the headline before distributing product/proof/other minutes.
 
 For foreground proof with evidence of repeatable duration, put `[FIXED]` immediately after the checkbox, before its proof ID. Use a positive `(est: N min proof)` in Proof or Mid-implementation proof. Supply a forecast basis counting ordinary items, then add the fixed minutes once to each rounded bound and include them in the proof split. For fixed-only work, use zero ordinary units and the fixed total for all three bounds. Marked milestones stay eligible for whole-milestone comparisons and are excluded from receipt-based work-unit rates.
 
@@ -279,8 +279,6 @@ At the gate, give effort in one line: budget with range, minutes taken and the d
 
 `work-unit calibration:` describes the selected plan. `advised rates:` uses up to the newest 40 eligible receipts from the owning project, including archives. A receipt qualifies after human acceptance with a reconciled measured Actual and matching unit count. Below three samples, outside a project, or with an unusable published band, copy the default. When the likely is floored to 1.00, record the measured median in the basis source.
 
-Positive raw receipts remain valid when minutes round to zero; eligibility does not establish comparability.
-
 Retrospective self-reports cannot calibrate. One ratio cannot size later milestones.
 
 ## Deferred and Backlog Routing
@@ -291,7 +289,7 @@ Record each cut item and destination once; route to `backlog.md` under Next, Lat
 
 ## Assumption Tracking
 
-Assumptions are beliefs, not tasks. Tick each with evidence; an invalidated assumption stops dependent work and preserves the failure for human review.
+Tick each assumption with evidence; an invalidated assumption stops dependent work and preserves the failure for human review.
 
 ```markdown
 ## Assumptions
@@ -340,4 +338,4 @@ Impact: dependent rotation work remains blocked; the requirement is not silently
 Options: change provider, rescope with explicit approval, or abandon while preserving evidence.
 ```
 
-`/goat-plan` never runs `/goat-critique` automatically. A requested critique remains separate report-only work until the user asks to apply it.
+`/goat-plan` never runs `/goat-critique` automatically.

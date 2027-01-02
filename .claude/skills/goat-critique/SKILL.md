@@ -51,7 +51,7 @@ goat-critique runs only full delegated mode: Phases 1-5, 5.5 meta-audit, 5.6 out
 
 Spawn all three sub-agents in parallel using the host's real delegation mechanism.
 
-Before spawning C, build its payload and initialize state using **Fresh-eyes boundary and recovery** in `references/sub-agent-directives.md`.
+Before spawning, apply **Every reviewer** and **Fresh-eyes boundary and recovery** in `references/sub-agent-directives.md`: pick the playbooks, build C's payload and initialize state.
 
 ### The Core Trio Lens
 
@@ -67,8 +67,8 @@ C has no lens quota; use `N/A - fresh-eyes scope` when a lens adds nothing.
 
 | Agent | Reads | Does NOT read |
 |---|---|---|
-| A (Risk) | artifact + architecture.md + targeted INDEX-first footgun/lesson hits + rubric | git history, config.yaml |
-| B (Alternatives) | artifact + architecture.md + `git log --oneline -20` + config.yaml + rubric | footguns, lessons |
+| A (Risk) | artifact + source files it names + architecture.md + targeted INDEX-first footgun/lesson hits + rubric | git history, config.yaml |
+| B (Alternatives) | artifact + source files it names + architecture.md + `git log --oneline -20` + config.yaml + rubric | footguns, lessons |
 | C (Fresh Eyes) | supplied artifact + selected rubric payload ONLY | other project evidence; disclose harness context |
 
 ### Sub-Agent Definitions
@@ -89,7 +89,7 @@ Execute in this order:
 
 **1. Context leak scan.** Apply **Fresh-eyes boundary and recovery** first: scan C through stdin, trace matches to its permitted payload, and inspect available activity. Textual absence never proves isolation; discard leaks and use the shared replacement allowance.
 
-**1b. Completeness gate.** Verify every applicable Result-envelope field (`Evidence reviewed:` through `Residual uncertainty:`, strength, coverage ledger and B's ranked alternative). A/B each get one completeness replacement; C uses the same run-wide allowance as leaks. Unresolved omissions produce `sub-agent completeness limited`; honest unassessed rows are complete.
+**1b. Completeness gate.** Verify every applicable Result-envelope field. A/B each get one completeness replacement; C uses the same run-wide allowance as leaks. Unresolved omissions produce `sub-agent completeness limited`; honest unassessed rows are complete.
 
 **2. Classify each finding,** first match wins: **Split** (any two agents ≥2 severity levels apart, or explicit reject vs blocking), **Consensus** (≥2 agents within ±1), **Unique** (one agent only). Silence is not a dismiss; treat as Unique.
 
@@ -142,7 +142,7 @@ Before drafting, apply Final-finding schema, Report sections and Audit payload i
 
 **BLOCKING GATE:** Send the reply, then ask every open choice and the **Final question** per **Questions During a Critique** in `references/interactive-intake.md`, which says when to ask nothing. A letter alone grants no permission. Each "Make" choice is an apply request authorizing only the group it names. Named findings authorize only those. Route plan choices through goat-plan. Ask First boundaries need their own approval unless named per its **Protected files**. After plan critique, suggest `/goat-plan`.
 
-**Phase 5.6 - Record the Decision (outcome capture).** After the host receives the human's A/B/C/D pick, follow **After the Choice** in `references/interactive-intake.md` and save a fresh linked `outcomes` record using **Saved records and recovery**. Only chosen changes → accepted.
+**Phase 5.6 - Record the Decision (outcome capture).** After the host receives the human's answers, follow **After the Choice** in `references/interactive-intake.md` and save a fresh linked `outcomes` record using **Saved records and recovery**. Only chosen changes → accepted.
 
 ## Critique Rubrics
 

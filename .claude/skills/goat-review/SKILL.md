@@ -25,7 +25,7 @@ Select diff (Quick), PR (Quick default), or area audit (Full).
 - Measure scope (default: combined dirty worktree). Request PR/base/head, commit/range, worktree, or area if the scope is ambiguous, and never guess commit windows.
 - Above 20 files or 3000 changed lines, split the selected scope per `references/examples.md` → Frozen Bundle. Announce the chunks and continue without waiting for approval. Record `chunking=accepted` for the adopted plan. Ask when a time limit forces a choice about scope. If the user declines chunking before Pass 1, emit the scope snapshot and `Review stopped: chunking-declined`, then stop without findings.
 
-**PR/base, clean worktree:** without checkout, resolve explicit → configured (`.goat-flow/config.yaml` → `skills.goat-review.local_pr_base`) → remote HEAD → prompt → `main`; fetch only with network approval. Record URL/baseRefName/source/SHA/failures. Automated-review conclusions stay unread until both local passes finish.
+**PR/base, clean worktree:** without checkout, resolve explicit → PR `baseRefName` → configured (`.goat-flow/config.yaml` → `skills.goat-review.local_pr_base`) → remote HEAD → prompt → `main`; fetch only with network approval. Record URL/baseRefName/source/SHA/failures. Automated-review conclusions stay unread until both local passes finish.
 
 **Scope sizing:** Apply `references/examples.md` (search: `Depth Signals`) and its Material-Risk Override. Refused Full: `risk-depth-declined`, Conclusion `partial`, verdict max `PARTIAL`.
 

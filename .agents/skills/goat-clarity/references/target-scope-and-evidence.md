@@ -18,6 +18,10 @@ Read `Placement Decision` for a placement candidate, `Test Source` for selected 
 Use this when another goat skill hands over text the user has not seen, such as questions or a final
 reply. The text is not a file, so skip the inventory, snapshot, undo copies, formatter, Gruff and receipt.
 
+For pasted text, skip the numbered steps. Load `writing-human-facing-prose.md`, apply its Scope Gate and
+load the guides it names for that kind of text or rewrite. Respect requested length and tone. Return
+revised text and list any omitted facts. Save only on explicit request through the normal file workflow.
+
 1. Treat the text as human documentation you may edit. Load `writing-human-facing-prose.md`, and
    `writing-diagnostics.md` when its trigger is met. Apply every prose rule: the text is a report, even
    when it is sent as a reply.
@@ -50,7 +54,7 @@ Choose one PR evidence lane:
   each match the bound PR-head bytes before the first edit. Normal frozen-path diagnosis and eligible
   clarity mutation may then proceed.
 - **Remote report-only:** authenticated provider evidence resolves the repository and immutable base
-  and head snapshots, but the local repository or head does not match. Writable paths are empty. Read
+  and head snapshots, but the local repository or head does not match, or a selected path is dirty. Writable paths are empty. Read
   project authority and selected units only from the bound provider snapshots, diagnose clarity and
   never edit local or remote state. Record formatter proof `NOT_CHECKED` and
   runtime verification `NOT_RUN`, then revalidate the PR head before the final receipt.
@@ -65,8 +69,8 @@ Use `PR_FEEDBACK_OUT_OF_SCOPE` when metadata established identity but no claim u
 When required content cannot be established, record `PR_FEEDBACK_NOT_CHECKED` and ask before a
 changed-files-only pass.
 
-A dirty selected inventory path blocks the matched lane because its bytes do not represent the bound
-PR head. Record unrelated dirty paths as context; they do not block unless they supply authority or
+A dirty selected inventory path selects the remote report-only lane because its bytes do not represent
+the bound PR head. Name those files in the reply. Record unrelated dirty paths as context; they do not block unless they supply authority or
 evidence, in which case the authority-state and drift rules apply.
 
 ### Uncommitted files
@@ -123,7 +127,7 @@ Every permitted move must preserve behavior and compatibility; the root's perman
 | A general clarity request or placement diagnosis alone | Preserve bytes and propose the exact operation through Scope v2. |
 | Cross-file or uncertain placement, even when both paths are selected | Scope v2; freeze the disclosed paths after second approval. |
 | A public or exported identifier | Root's spelling exception only, with second approval and per-identifier compatibility disclosure. |
-| Named-argument parameters, serialized fields or keys, behavior, signature shape, persisted data, migration, or test meaning | Outside both clarity lanes, except requested data-file text; route to `goat-plan`. |
+| Public or exported named-argument parameters, serialized fields or keys, behavior, signature shape, persisted data, migration, or test meaning | Outside both clarity lanes, except requested data-file text; route to `goat-plan`. |
 
 ## Test Source
 
@@ -255,7 +259,8 @@ authority. Attribute formatter failures through `receipt-evidence.md` → Status
 comparison preserves the frozen command plus repository-owned path and configuration context.
 After the bounded clarity edits, rerun the check before typecheck, tests, or Gruff. Run the frozen write
 command only on modified formatter-owned writable paths when project authority permits it, inspect the
-formatter diff, map its changed spans, and rerun the check.
+formatter diff, map its changed spans, and rerun the check. Under a line limit, run the write
+command only where the baseline check passed.
 
 An owned command with a failed availability check has execution status `UNAVAILABLE`, not capability `NOT_FOUND`.
 Keep its resolved ownership and exact command; preserve affected bytes when required pre-mutation proof cannot run.
@@ -263,9 +268,7 @@ Baseline `FAIL` remains recorded even when the final check passes. Deliberate om
 
 ## Full Snapshot
 
-Freeze these fields as an internal record before diagnosis. In an interactive session keep this
-record private unless the user asks for it. Headless and delegated runs return this
-full record. Always disclose the required Scope v2 details before approval.
+Freeze these fields before diagnosis. `SKILL.md` says when to show them.
 
 ```text
 Target Scope Snapshot

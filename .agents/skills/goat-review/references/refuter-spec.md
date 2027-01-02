@@ -8,7 +8,7 @@ Reference for `/goat-review` Pass 3. The SKILL.md body contains the triggers, ap
 ## Refuter Prompt Template
 
 ```
-You are a code review refuter. Independently challenge each finding against the declared review authority; never substitute the current checkout.
+You are a code review refuter. Independently challenge each finding against the declared review authority; never substitute the current checkout. The host has checked that the cited files in your working directory match that authority, so read them there.
 
 REVIEW AUTHORITY (metadata only):
 <authority>
@@ -61,14 +61,14 @@ The refuter runtime returns JSON to the host and never writes directly. The host
 The host reviewer applies these rules to the refuter output:
 
 - Refuter output is advisory. Empty, broad, uncited, or unresolvable evidence has no effect on the final finding.
-- Before any refuter result changes severity, action, disposition, or Ship Verdict, the host re-derives the evidence from the declared authority and records the relevant Pass 2 proof. Failure preserves the finding and adds `refuter-citation-unverified`.
+- Before any refuter result changes severity, action, disposition, or Ship Verdict, the host re-derives the evidence from the declared authority and records the relevant Pass 2 proof. Failure preserves the finding, records the answer as `unresolved` and adds `refuter-citation-unverified`.
 - Preserve the original R-ID through synthesis. `Final dispositions` assigns one terminal outcome per ID; active findings exclude refuted history. Every host-verified refutation also has one ledger record.
 
 | Refuter Verdict | Host Action |
 |-----------------|-------------|
 | REFUTER-CONFIRMED | After host reproduction, add `[CONFIRMED-CROSS-MODEL]` |
 | REFUTER-REFUTED | After the host reproduces the removing guard, move to `## Refuted by Refuter`; preserve reasoning |
-| REFUTER-UNRESOLVED | Keep original severity; add `cross-model-unresolved` to Review Integrity |
+| REFUTER-UNRESOLVED | Change nothing: a finding you confirmed or adjusted keeps its title, severity and disposition. Add `cross-model-unresolved` only for a finding you also left unresolved |
 | LEAD | Run normal Pass 2 verification before promoting to finding; must satisfy Proof Capsule rules |
 
 ## Review Integrity Extension
@@ -80,7 +80,7 @@ When Pass 3 runs, add to Review Integrity:
 - Refuter outcomes: <canonical JSON submitted R-ID map: confirmed|refuted|unresolved>
 ```
 
-Nonzero submitted outcomes require `Refuter outcomes` with matching counts; leads stay separate. Confirmed may end adjusted; refuted/unresolved must match the final map. Unresolved findings use `Unconfirmed:`, needs-signal/needs-decision, `Missing proof:`, and `Next check:`.
+Nonzero submitted outcomes require `Refuter outcomes` with matching counts; leads stay separate. Confirmed may end adjusted; refuted must match the final map; unresolved may end confirmed, adjusted or unresolved. Findings unresolved in the final map use `Unconfirmed:`, needs-signal/needs-decision, `Missing proof:`, and `Next check:`.
 
 Emit `skipped` with zero counts and model=n/a when no refuter ran; truthful legacy `no` remains accepted. The host's nonempty result map names its actual model.
 
@@ -91,6 +91,8 @@ Before spawning the refuter, verify the target refuter runtime is both installed
 # Before spawning Claude Code:
 command -v claude && claude auth status
 ```
+
+**Check that the second model can read the code.** `--restricted` cannot run Git. Offer Pass 3 only when the cited files on disk match the review authority. Verify every cited path is readable from the project root and its bytes match the cited side, including staged and worktree reviews. Compare against the frozen evidence, index or selected commit as applicable. A clean diff alone cannot prove a deleted file is present. For missing, unreadable, mismatched or unverified content, do not offer it and record `skipped` as above without `cross-model-refuter-failed`.
 
 Version-only commands such as `claude --version`, `codex --version`, `copilot --version`, or `agy --version` prove installation only; they do not prove authentication. If the opposite runtime is not authenticated, skip Pass 3 and log `cross-model-refuter-failed` in Review Integrity. Do not attempt to authenticate during a review.
 
@@ -103,7 +105,7 @@ review artifacts.
 
 **Codex as refuter: no supported recipe.** Codex's help documents `--output-schema <FILE>`, which takes a schema file path. It delivers the final reply only through `--output-last-message <FILE>`, which writes raw text to disk, or as `--json` event lines whose format the help does not describe. Until the installed help documents a final reply the host can capture in memory, a Claude Code host skips Pass 3 as Pre-flight Check describes.
 
-**Claude Code as refuter, from a Codex, Copilot, or Antigravity host:**
+**Claude Code as refuter, from a Codex, Copilot, or Antigravity host.** Run it from the reviewed project's root:
 
 ```bash
 claude -p --restricted --output-format json --json-schema '<schema as a JSON string>' \
