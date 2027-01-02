@@ -1,15 +1,17 @@
 ---
 category: gruff-cleanup
-last_reviewed: 2026-12-12
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Running Gruff, checking its findings, capturing JSON and choosing when to rerun it. For comment edits and file-length limits, see [gruff-edits.md](gruff-edits.md). For problems after a split or rename, see [refactor-fallout.md](refactor-fallout.md).
 
 ## Lesson: Nested template literals hide entire code regions from gruff-ts masking
 
-**Status:** active | **Created:** 2026-06-11
+**Status:** resolved | **Created:** 2026-06-11
 
-**Prevention:** When a gruff finding contradicts code you can see (an unused-import with a visible usage, or a rule silent where it clearly should fire), probe the masked source before trusting either side - import `maskNonCode` from the installed analyzer and count occurrences. Until gruff-ts masks nested templates correctly, hoist inner template literals into named consts (clearer code anyway) and report the masker bug upstream. Evidence anchor: `test/integration/dashboard-projects-api.test.ts` (search: `Hoisted out of the fetch template`).
+**Resolution:** gruff-ts 0.6.0 fixed the masking error, and goat-flow installs a later version. On 2027-01-02 version 0.9.0 gave the same findings for a sample with nested templates and for its plain copy. The same fix resolved the trap in `.goat-flow/learning-loop/footguns/hook-scanning.md` (search: `Nested template literals can blind`).
+
+**Prevention before 0.6.0:** When a gruff finding contradicted code you could see (an unused-import with a visible usage, or a rule silent where it clearly should have fired), the remedy was to probe the masked source before trusting either side: import `maskNonCode` from the installed analyzer and count occurrences. Hoisting inner template literals into named consts avoided the error. Evidence anchor: `test/integration/dashboard-projects-api.test.ts` (search: `Hoisted out of the fetch template`).
 
 **What happened:** `waste.unused-import` flagged `rename` in `test/integration/dashboard-projects-api.test.ts` even though `await rename(root, moved)` was plainly used later in the file. Probing `maskNonCode` from the installed gruff-ts showed the cause: a template literal nested inside another template's `${...}` interpolation corrupted the masker's interpolation-depth state, blanking roughly sixty lines of real code. Every line rule was blind to that region, so the import's only usage did not count - and any real finding in the blanked region would have been invisible too.
 

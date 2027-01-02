@@ -1,6 +1,6 @@
 ---
 category: verification-gate-runs
-last_reviewed: 2026-12-28
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Running gates during a change - stopping each edit batch at its declared proof, checking every target after a failed multi-file patch, invoking tools with the repository's own flags, and telling a transient gate failure from a task regression. Adding or trusting a repo-wide gate is [verification-preflight.md](verification-preflight.md); what a test must establish is [verification-testing.md](verification-testing.md).
@@ -166,12 +166,15 @@ If TAP output could be truncated, capture the first run to a fresh disposable pa
 **Decision changed:** When a plan's stop condition has fired, hold the gated edit and its proof, carry on with the unaffected tasks, and raise the question at the next human contact, whatever a resume instruction says about not asking.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** After any context summary, re-read the active plan's stop and rescope conditions before the first edit. A summary's instruction to continue without asking covers how to resume; it does not lift a condition the plan made blocking. `workflow/skills/goat-plan/SKILL.md` (search: `MUST stop dependent work on invalidated assumptions, Stop / rescope conditions, scope changes, or conflicting evidence`) owns the rule.
 
 **What happened:** A skill-trial plan said to stop and ask if a baseline run already showed the target decision, because the edit would then prove nothing. One baseline did. The session was summarised and resumed with an instruction to continue without questions, and the agent made the one-clause edit and ran its candidate trial. That run matched the baseline, so the trial showed no behaviour change. A later re-read of the plan caught it, and the edit went to the human gate as an open decision.
 
-**Root cause:** The agent let the resume instruction override a blocking condition that the plan, not the conversation, had set.
+**Recurrence 2027-01-02:** A plan said to stop for approval before reopening records that earlier work had closed. After a context summary that repeated the rule, the agent found a gap in one of those records and edited it straight away. Rereading the plan at the proof step caught it. The agent restored both files from the starting copy and left the gap for the owner to decide. Finding a real error does not lift the condition: note it, leave the closed record alone and ask at the next review.
+
+**Root cause:** The agent let the resume instruction, or the wish to fix a real error, override a blocking condition that the plan, not the conversation, had set.
 
 ## Lesson: Leave a review's selected files alone between its snapshot and its final validation
 

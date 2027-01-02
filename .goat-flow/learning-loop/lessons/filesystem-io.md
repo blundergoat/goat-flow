@@ -1,9 +1,9 @@
 ---
 category: filesystem-io
-last_reviewed: 2026-10-17
+last_reviewed: 2027-01-02
 ---
 
-**Scope:** File paths and I/O across runtimes - Unicode text replacement, Windows extended paths, non-fatal IO contracts, and Node wrapper typing. Fixtures that create the files a test asserts are [test-fixtures.md](test-fixtures.md).
+**Scope:** File paths and I/O across runtimes - repeated-row and Unicode text replacement, Windows extended paths, non-fatal IO contracts, and Node wrapper typing. Fixtures that create the files a test asserts are [test-fixtures.md](test-fixtures.md).
 
 ## Lesson: Repeated documentation rows need section-scoped replacements
 
@@ -14,7 +14,7 @@ last_reviewed: 2026-10-17
 **Caught at:** VERIFY
 **Incident count:** 1 | **Latest occurrence:** 2026-10-17
 
-**Prevention:** Transform an unchanged source once, or replace within explicit section bounds. Count the expected entries in each section; a whole-file count cannot prove placement.
+**Prevention:** Transform an unchanged source once, or replace within explicit section bounds. Count the expected entries in each section; a whole-file count cannot prove placement. Preflight catches only part of this: it drops duplicate rows before comparing, and it does not compare the `src/hooks/` list.
 
 **What happened:** Repeated first-match replacements added `policy-segments.mjs` twice under the workflow hook tree and omitted the installed hook tree. Isolated preflight rejected the installed inventory. A single pass over the original lines placed one entry in each of the three source/runtime trees.
 
@@ -31,7 +31,7 @@ last_reviewed: 2026-10-17
 
 **Prevention:** Build WSL VHDX paths with `[IO.Path]::Combine`, then inspect them with `[IO.File]` and `[IO.FileInfo]`. Test discovery against the registered WSL 2 distributions without shutting them down. Evidence: `scripts/wsl-compact.sh` (search: `$vhdPath = [IO.Path]::Combine`).
 
-**What happened:** The first compaction-menu implementation used PowerShell `Join-Path`. A read-only Windows PowerShell probe raised `PSArgumentNullException` for one registration whose `BasePath` began with `\\?\`. After switching to the .NET APIs, the probe found the VHDX files for all three WSL 2 registrations on this machine on 2026-09-26.
+**What happened:** The first compaction-menu implementation used PowerShell `Join-Path`. A read-only Windows PowerShell probe raised `PSArgumentNullException` for one registration whose `BasePath` began with `\\?\`. After switching to the .NET APIs, the probe found the VHDX files for all three WSL 2 registrations on this machine on 2026-09-26. On 2027-01-02, `Join-Path` still raised that exception for an ordinary Windows folder written with the prefix.
 
 **Root cause:** I assumed the path helper accepted every filesystem path form returned by the WSL registry without probing the registered values.
 
@@ -41,7 +41,7 @@ last_reviewed: 2026-10-17
 
 **Status:** active | **Created:** 2026-05-23
 
-**Prevention:** After any repo-wide Unicode punctuation rewrite, immediately run the exact target-character grep across tracked files. If using Perl in byte mode, match UTF-8 bytes such as `\xE2\x80\x94` for em dash, or use an explicitly UTF-8-aware command. Evidence anchors: original no-op command (search: `s/\x{2014}/-/g`), verification grep (search: `git ls-files -z | xargs -0 rg -n $'\u2014'`), corrected byte replacement (search: `s/\xE2\x80\x94/-/g`).
+**Prevention:** After any repo-wide Unicode punctuation rewrite, search the tracked files for the exact character. For an em dash in Bash, run `git ls-files -z | xargs -0 rg -n $'\u2014'`. In Perl, match the UTF-8 bytes with `s/\xE2\x80\x94/-/g`, or add `-CSD` so that `s/\x{2014}/-/g` works. Without `-CSD`, that second form exits 0 and changes nothing. All of these were replayed on 2027-01-02.
 
 **What happened:** During a repo-wide em-dash-to-hyphen replacement, the first command exited zero but changed nothing because Perl's default byte-mode input did not match the Unicode codepoint pattern.
 
@@ -57,7 +57,9 @@ last_reviewed: 2026-10-17
 
 **What happened:** While adding evidence-envelope tests, the first focused run failed because the non-fatal append-failure test expected `ENOTDIR` or "not a directory". The actual Node error for a file blocking `mkdirSync(..., { recursive: true })` was `EEXIST: file already exists`. The production behavior was correct: `appendEvidenceEnvelope()` returned `{ ok: false }` and emitted a warning without throwing, but the assertion overfit one possible filesystem errno.
 
-**Root cause:** I asserted incidental OS/Node error text instead of the behavioral contract. For non-fatal IO paths, the important proof is that the caller receives a failure result and the operation does not throw; errno strings vary with which path segment blocks directory creation.
+On 2026-07-19 a new directory check began rejecting the blocked folder before `mkdirSync` runs, with its own message: `src/cli/evidence/envelope.ts` (search: `must be a project-local directory`). The error pattern had to be widened again. The assertions on `ok` and the warning did not change.
+
+**Root cause:** I asserted incidental OS/Node error text instead of the behavioral contract. For non-fatal IO paths, the important proof is that the caller receives a failure result and the operation does not throw; the errno depends on which path segment is a file. On Linux with Node 22, a recursive `mkdirSync` gives `EEXIST` when that file is the target itself and `ENOTDIR` when it is a parent.
 
 ---
 

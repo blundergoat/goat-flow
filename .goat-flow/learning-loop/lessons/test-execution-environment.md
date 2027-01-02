@@ -1,6 +1,6 @@
 ---
 category: test-execution-environment
-last_reviewed: 2026-12-25
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Choosing and invoking the right runner - which binary and loader actually execute, why a file argument may not narrow the suite, and when proof needs the published invocation path rather than source mode. Shell and process behaviour is [test-shell-environment.md](test-shell-environment.md).
@@ -143,7 +143,7 @@ last_reviewed: 2026-12-25
 **Severity:** INTEGRATION
 **Incident count:** 2 | **Latest occurrence:** 2026-06-04
 
-**Prevention:** For "clean checkout" proofs, use a real clone when the test suite includes hooks, audit checks, or git-root discovery. Use `git archive` only for tests that are explicitly gitless. If an archive run fails with `deny-dangerous-self-test.sh --self-test=smoke failed`, rerun in a real clone before changing hook logic. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` (search: `git rev-parse --show-toplevel`), `workflow/hooks/deny-dangerous/corpus.json` (search: `"command": "echo safe"`), `test/unit/audit-command/agent-deny-hooks-drift.test.ts` (search: `passes when the installed deny hook matches the canonical template`), `package.json` (search: `"test:fast"`).
+**Prevention:** For "clean checkout" proofs, use a real clone when the test suite includes hooks, audit checks, or git-root discovery. Use `git archive` only for tests that are explicitly gitless. If hook or audit tests fail only in an archive, rerun them in a real clone before changing hook logic. Evidence anchors: `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` (search: `git rev-parse --show-toplevel`), `workflow/hooks/deny-dangerous/corpus.json` (search: `"command": "echo safe"`), `test/unit/audit-command/agent-deny-hooks-drift.test.ts` (search: `passes when the installed deny hook matches the canonical template`), `package.json` (search: `"test:fast"`).
 
 **What happened:** During clean-checkout verification, `git archive HEAD | tar -x` produced a no-`dist/` tree, but `npm test` failed five deny-hook audit tests. The failure was not the test partition fix: the archived tree had no `.git`, so `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous.sh` could not resolve `git rev-parse --git-common-dir` and failed closed. The equivalent local `git clone --no-hardlinks --branch fix/audit-drift-fast-slow-partition --single-branch ...` had `.git`, no `dist/`, and passed `npm test` with `# pass 557`, `# fail 0`, `CLONE_NPM_TEST_EXIT_0`.
 

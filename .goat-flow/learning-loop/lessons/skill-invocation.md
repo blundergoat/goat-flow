@@ -1,6 +1,6 @@
 ---
 category: skill-invocation
-last_reviewed: 2026-11-28
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** What an explicit skill invocation obliges - not downgrading it by judgment, treating it as delegation consent, honouring plan-only scope, and not assuming goat skills are the only skills present. Reading the request itself is [agent-routing.md](agent-routing.md).
@@ -9,7 +9,7 @@ last_reviewed: 2026-11-28
 
 **Status:** active | **Created:** 2026-04-27
 
-**Prevention:** If the user types `/goat-critique`, `/goat-plan`, or any `/goat-*` command, run every phase. Do not evaluate whether an artifact is worth the full treatment: the user decides that by invoking it. A skill's "NOT this skill" section is pre-invocation routing guidance for the dispatcher, not a post-invocation override. Evidence anchor: `workflow/skills/goat-critique/SKILL.md` (search: `Treat explicit invocation as consent for the full delegated protocol`).
+**Prevention:** When the user types a `/goat-*` command, let the skill's Step 0 select the mode the request calls for, then run every phase that mode requires. Do not evaluate whether an artifact is worth the treatment: the user decides that by invoking it. `/goat-critique` on a concrete artifact always runs the full delegated protocol. Its one exception is a planning-intake request, which runs in the current context and spawns no critics. Guidance on when to choose another skill, such as a `DEFER TO` line, applies before the skill is invoked and never overrides the invocation. Evidence anchor: `workflow/skills/goat-critique/SKILL.md` (search: `Treat explicit invocation as consent for the full delegated protocol`).
 
 **What happened:** The user invoked `/goat-critique` to improve a quality mode label. The agent judged two short strings too trivial for the three-sub-agent protocol, cited the skill's own "NOT this skill" section, brainstormed directly, and returned a shallow answer. The user was furious.
 
@@ -23,7 +23,7 @@ last_reviewed: 2026-11-28
 
 **Status:** active | **Created:** 2026-04-26
 
-**Prevention:** When a user explicitly invokes a skill that spawns sub-agents as its core protocol, that invocation is the consent; proceed without re-asking. Ask only when the dispatcher auto-routed to the skill and the user did not request it. Evidence anchor: `workflow/skills/goat-critique/SKILL.md` (search: `IS consent to spawn sub-agents and the full protocol`).
+**Prevention:** When `/goat-critique` starts on a concrete artifact in the main session, spawn its critics without asking for permission to delegate. This holds whether the user typed the command or another goat skill handed over to it. Planning intake spawns no critics, so there is nothing to ask. A sub-agent that reaches the skill returns control instead of spawning critics itself. Evidence anchor: `workflow/skills/goat-critique/SKILL.md` (search: `IS consent to spawn sub-agents and the full protocol`) and (search: `Direct/chained host entry needs no delegation prompt`).
 
 **What happened:** The user invoked `/goat-critique`, which spawns three sub-agents in Phase 1, and the agent asked "Can I proceed with spawning the three critique agents?" although the skill file already stated that explicit invocation is consent. The turn was wasted and the user, who had consented by typing the command, was frustrated.
 
@@ -67,7 +67,7 @@ last_reviewed: 2026-11-28
 **Severity:** INTEGRATION
 **Incident count:** 3 | **Latest occurrence:** 2026-04-01
 
-**Prevention:** Use `goat*` without the dash for glob patterns, iterate literal canonical names rather than deriving them by prefixing, and test the dispatcher first in any skill enumeration.
+**Prevention:** Take the skill list from `workflow/manifest.json`, which includes the `goat` dispatcher, and test membership in that list. Never build the list from a `goat-` prefix or a `goat*` glob: the prefix misses the dispatcher, and the glob also matches a project's own skill. Test the dispatcher first in any skill enumeration. Evidence anchor: `src/cli/constants.ts` (search: `function getSkillNames`).
 
 **What happened:** `find -name 'goat-*.md'` skipped the dispatcher's `goat.md`.
 
@@ -83,7 +83,7 @@ last_reviewed: 2026-11-28
 
 **Status:** active | **Created:** 2026-04-01
 
-**Prevention:** Scope verification prompts and audit checks to goat-flow's own domain: list the `goat-*` directories, not every directory. Project-specific skills are not goat-flow's business.
+**Prevention:** Check only the skills named in `workflow/manifest.json`, including the `goat` dispatcher. Ignore every other folder under the installed skills path, even one whose name starts with `goat-`, because it belongs to the project. The name alone does not show who owns a skill; membership in that list does.
 
 **What happened:** A human testing gate prompt said to list all directories under the installed skills path and named the only ones allowed, which would report any project's own skills as violations.
 

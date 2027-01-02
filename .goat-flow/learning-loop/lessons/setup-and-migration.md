@@ -24,19 +24,19 @@ last_reviewed: 2027-01-02
 
 ---
 
-## Lesson: Skill edits must fan out to all four installed mirrors, and removed anchors cascade
+## Lesson: Skill edits must reach every installed skill root, and removed anchors cascade
 
 **Status:** active | **Created:** 2026-07-18
 **Severity:** INTEGRATION
 **Incident count:** 4 | **Latest occurrence:** 2026-12-13
 
-**Prevention:** Treat one canonical skill edit as a four-target fan-out, `workflow/skills/` plus the `.claude/`, `.agents/`, and `.github/` mirrors, and verify with `goat-flow audit . --check-drift`. After deleting or renaming any anchored function, run `goat-flow stats . --check`, rewrite the citing footgun and lesson anchors as dated resolved-history prose, then re-check bucket size. Evidence anchors: `test/unit/support-bundle.test.ts` (search: `emits clean JSON through the CLI`), `.goat-flow/learning-loop/footguns/deny-shell.md` (search: `removed 2026-07-18`).
+**Prevention:** Edit the one canonical source in `workflow/skills/`, then copy it to the three installed roots: `.claude/skills`, `.agents/skills` and `.github/skills`. `src/cli/manifest/manifest.ts` (search: `function getInstalledSkillRoots`) returns that list, so read it there instead of counting from memory. Verify with `goat-flow audit . --check-drift`. After deleting or renaming any anchored function, run `goat-flow stats . --check`, rewrite the citing footgun and lesson anchors as dated resolved-history prose, then re-check bucket size. Evidence anchors: `test/unit/support-bundle.test.ts` (search: `emits clean JSON through the CLI`), `.goat-flow/learning-loop/footguns/deny-shell.md` (search: `removed 2026-07-18`).
 
-**What happened:** A goat-critique skill and reference-pack edit was synced to three mirrors and the contract suite passed, but `goat-flow audit . --check-drift` failed on the fourth mirror under `.github/skills/`, taking the workspace-self support-bundle test with it. Separately, removing a hook helper made two footgun evidence anchors stale, failing the `feedback-loop-active` harness check, and rewriting those anchors pushed the footgun bucket over its size gate.
+**What happened:** A goat-critique skill and reference-pack edit reached three of its four copies, counting the canonical source, and the contract suite passed. `goat-flow audit . --check-drift` then failed on the installed copy under `.github/skills/`, taking the workspace-self support-bundle test with it. Separately, removing a hook helper made two footgun evidence anchors stale, failing the `feedback-loop-active` harness check, and rewriting those anchors pushed the footgun bucket over its size gate.
 
-**Root cause:** The mirror set was treated as three targets, and anchor repair was treated as free of size consequences.
+**Root cause:** The canonical source was counted as one of three targets, which left one installed root out, and anchor repair was treated as free of size consequences.
 
-**Recurrence 2026-09-10:** The committed security-skill wording change (`6e554aa2`) removed the phrase `If no admissible and available specialist exists` that `.goat-flow/learning-loop/lessons/agent-behavior.md` cited as an anchor; the four mirrors were synced correctly, but `goat-flow stats . --check` did not run with the source change, so the stale reference surfaced only during the later learning-loop closeout. Run the stats check whenever a skill edit deletes or rewrites a phrase, and grep the learning-loop buckets for the removed text before syncing mirrors. `.goat-flow/learning-loop/lessons/agent-behavior.md` (search: `coverage degrades; continue without waiting`).
+**Recurrence 2026-09-10:** The committed security-skill wording change (`6e554aa2`) removed the phrase `If no admissible and available specialist exists` that `.goat-flow/learning-loop/lessons/agent-behavior.md` cited as an anchor; the source and its installed copies were synced correctly, but `goat-flow stats . --check` did not run with the source change, so the stale reference surfaced only during the later learning-loop closeout. Run the stats check whenever a skill edit deletes or rewrites a phrase, and grep the learning-loop buckets for the removed text before syncing mirrors. `.goat-flow/learning-loop/lessons/agent-behavior.md` (search: `coverage degrades; continue without waiting`).
 
 **Recurrence 2026-10-16:** Changing the ISSUE length target in `workflow/skills/goat-plan/references/issue-format.md` removed the phrase `60 nonblank lines` that `.goat-flow/learning-loop/lessons/verification.md` cited as an anchor. The full contract suite and the mirror sync passed; `goat-flow stats --check` caught the stale reference only at milestone proof, and repointing the anchor then required an authorized index regeneration. Before a wording edit, grep the learning loop for every exact phrase the edit removes and plan the repoint and index step with it.
 
