@@ -67,18 +67,6 @@ last_reviewed: 2027-01-02
 
 **Evidence:** Measured from a clean `git archive` on 2026-08-07: the ratchet emitted stable identity `75483f7900f8f4f6` before the build and passed after `npm run build` with 449 analysed files. Anchors: `scripts/check-gruff-warning-ratchet.mjs` (search: `minimumAnalysedFiles`) and `.github/workflows/ci.yml` (search: `Build package binary`). **Recurrence 2026-09-04:** the installer round-trip fixture copied the live checkout and inherited its gitignored managed-install receipt, so the disposable repo failed its first-install assumption at the admission guard; the fixture now excludes the install-state directory, per `test/integration/audit-drift.helpers.ts` (search: `setupInstallRoundTripFixture`).
 
-## Footgun: Nested template literals can blind the gruff-ts block scanner to everything after them
-
-**Status:** active | **Created:** 2026-08-07 | **Evidence:** ACTUAL_MEASURED
-
-**Prevention:** Treat a suspiciously clean gruff result on a file with nested template literals as unparsed, not clean. Prefer plain concatenation or an extracted variable over templates nested inside interpolations, and when a size or complexity finding names a function far smaller than the reported span, suspect scanner blinding before refactoring that function.
-
-**Symptoms:** A template nested inside another template's `${...}`, such as `` `${JSON.stringify({ reason: `text ${value}` })}` ``, makes gruff-ts 0.4.0 read the inner backtick as closing the outer template, misread the following braces, and attribute the rest of the file to the enclosing function, so findings in the blinded region never appear.
-
-**Evidence:** Measured 2026-08-07: with nested templates in `reportUnavailable`, the analyzer reported `size.function-length` of 226 lines for a roughly 40-line function and zero process-exec findings for the file; replacing the nesting with concatenation removed the phantom finding and surfaced the file's real `spawnSync` warning. Anchors: `test/fixtures/hooks-bash/workflow/hooks/run-with-bash.mjs` (search: `a template literal`) and (search: `const windowsTreeKillResult = spawnSync`).
-
----
-
 ## Footgun: A `-diff` gitattribute blinds content scanners that enumerate changed paths
 
 **Status:** active | **Created:** 2026-08-10 | **Evidence:** ACTUAL_MEASURED
@@ -158,3 +146,15 @@ After regenerating the Stop hook, `test/integration/hook-provider-captures.test.
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
+
+## Footgun: Nested template literals can blind the gruff-ts block scanner to everything after them
+
+**Status:** resolved | **Created:** 2026-08-07 | **Evidence:** ACTUAL_MEASURED
+
+**Prevention:** Treat a suspiciously clean gruff result on a file with nested template literals as unparsed, not clean. Prefer plain concatenation or an extracted variable over templates nested inside interpolations, and when a size or complexity finding names a function far smaller than the reported span, suspect scanner blinding before refactoring that function.
+
+**Symptoms:** A template nested inside another template's `${...}`, such as `` `${JSON.stringify({ reason: `text ${value}` })}` ``, makes gruff-ts 0.4.0 read the inner backtick as closing the outer template, misread the following braces, and attribute the rest of the file to the enclosing function, so findings in the blinded region never appear.
+
+**Evidence:** Measured 2026-08-07: with nested templates in `reportUnavailable`, the analyzer reported `size.function-length` of 226 lines for a roughly 40-line function and zero process-exec findings for the file; replacing the nesting with concatenation removed the phantom finding and surfaced the file's real `spawnSync` warning. Anchors: `test/fixtures/hooks-bash/workflow/hooks/run-with-bash.mjs` (search: `a template literal`) and (search: `const windowsTreeKillResult = spawnSync`).
+
+**Resolution:** gruff-ts 0.6.0 fixed this; its release notes say nested `${...}` template literals no longer desynchronise masking. goat-flow installs a later version. On 2027-01-02 version 0.9.0 gave the same findings for a sample with nested templates and for its plain copy.

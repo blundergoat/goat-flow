@@ -1,6 +1,6 @@
 ---
 category: hooks
-last_reviewed: 2026-12-25
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Hook runtime delivery, provider result adapters, and policy-module correctness. Stop recovery lives in [hook-stop-recovery.md](hook-stop-recovery.md); execution cost and performance live in [hook-performance.md](hook-performance.md); scanner blind spots in [hook-scanning.md](hook-scanning.md); install, launch, registration, and config-drift plumbing in [hook-installation.md](hook-installation.md); the `deny-dangerous` policy parser in [deny-shell.md](deny-shell.md), [deny-secrets.md](deny-secrets.md), and [deny-writes.md](deny-writes.md).
@@ -63,20 +63,6 @@ Evidence: `workflow/hooks/hook-launch-runtime.mjs` (search: `applyManagedStopRec
 Evidence: `test/integration/post-turn-launcher-recovery.test.ts` (search: `preserves controller child findings while draining ordinary diagnostic excess`).
 
 
-## Footgun: Bash SECONDS can inherit a parent offset and invalidate hook result timing
-
-**Status:** active | **Created:** 2026-09-02 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Establish a hook-owned timing origin before using Bash `SECONDS` for budgets or provider result metadata.
-**Trigger phase:** ACT
-**Caught at:** VERIFY
-**Incident count:** 1 | **Latest occurrence:** 2026-09-02
-
-**Prevention:** Reset or baseline `SECONDS` at the hook process boundary, test an inherited negative value through the real Bash producer and provider-result decoder, and keep the canonical and installed hook copies byte-identical. Anchors: `test/fixtures/hooks-bash/workflow/hooks/post-turn-safety.sh` (search: `start hook budgets and result timing at this process boundary`), `workflow/hooks/hook-provider-adapters.mjs` (search: `execution duration must be a non-negative integer`), `test/integration/hook-provider-contracts.test.ts` (search: `owns elapsed timing before emitting a managed Stop result`).
-
-**Symptoms:** On 2026-09-02 Codex received `post-turn-safety: UNAVAILABLE` with `adapter-delivery-failed` after the safety scan emitted invalid execution metadata. Replaying the installed launcher with `SECONDS=-1` reproduced it, and removing the inherited value returned the expected result.
-
-**Why it happens:** Bash accepts `SECONDS` from the parent environment. The hook multiplied it directly into `durationMs`, so a negative parent offset became a negative integer the adapter correctly rejected, and a positive offset would have stayed schema-valid while overstating elapsed time and consuming the scan budget.
-
 ## Footgun: An aggregating hook must re-derive every terminal decision it aggregates
 
 **Status:** active | **Created:** 2026-08-16 | **Evidence:** ACTUAL_MEASURED
@@ -126,11 +112,13 @@ Evidence: `test/integration/post-turn-launcher-recovery.test.ts` (search: `prese
 ## Footgun: Health-marker IO can abort analysis
 
 **Status:** active | **Created:** 2026-10-01 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Guard optional marker reads and writes.
+**Decision changed:** Treat a hook's saved marker as optional. A failed read or write may repeat a notice, but it must never lose the analysis result.
 
-**Prevention:** Use `cat`; Bash's `$(<file)` can exit even inside `if`.
+**Prevention:** Keep every marker read, write and cleanup inside one guarded step that only reports its own failure. `announceHealth` shows the pattern: `src/hooks/gruff-code-quality.mts` (search: `Health persistence is optional`). When you change it, test a marker the hook cannot read or replace and check that the analysis result still arrives.
 
-**Evidence:** `src/hooks/gruff-code-quality.mts` (search: `announceHealth`) exited 1 with empty stdout after valid analysis when its marker was unreadable or obstructed by a directory. Current Node owner: `src/hooks/gruff-code-quality.mts` (search: `Health persistence is optional`).
+**What happened:** On 2026-10-01 the Bash hook exited 1 with empty stdout after a valid analysis, because its marker was unreadable or a directory stood in its place. Bash's `$(<file)` can exit the script even inside `if`; reading with `cat` avoided that. The Bash hook was removed at commit `2cc5b6d2`.
+
+**Evidence:** The Node hook catches the failure and reports `health marker could not be stored`. `test/integration/gruff-code-quality-contract.test.ts` (search: `deduplicates verified health while tolerating malformed, unwritable and reused session state`) and `test/integration/gruff-code-quality-failures.test.ts` (search: `leaves a linked health marker and its target untouched`) check that the result survives.
 
 ---
 
@@ -152,3 +140,19 @@ Evidence: `test/integration/post-turn-launcher-recovery.test.ts` (search: `prese
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
+
+## Footgun: Bash SECONDS can inherit a parent offset and invalidate hook result timing
+
+**Status:** resolved | **Created:** 2026-09-02 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Establish a hook-owned timing origin before using Bash `SECONDS` for budgets or provider result metadata.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+**Incident count:** 1 | **Latest occurrence:** 2026-09-02
+
+**Symptoms:** On 2026-09-02 Codex received `post-turn-safety: UNAVAILABLE` with `adapter-delivery-failed` after the safety scan emitted invalid execution metadata. Replaying the installed launcher with `SECONDS=-1` reproduced it, and removing the inherited value returned the expected result.
+
+**Why it happened:** Bash accepts `SECONDS` from the parent environment. The hook multiplied it directly into `durationMs`, so a negative parent offset became a negative integer the adapter correctly rejected, and a positive offset would have stayed schema-valid while overstating elapsed time and consuming the scan budget.
+
+**Evidence:** The Bash repair reset the timer at the hook boundary: `test/fixtures/hooks-bash/workflow/hooks/post-turn-safety.sh` (search: `start hook budgets and result timing at this process boundary`). The adapter check is `workflow/hooks/hook-provider-adapters.mjs` (search: `execution duration must be a non-negative integer`).
+
+**Resolution:** The Bash hook was removed at commit `2cc5b6d2`. The Node runtime measures its own elapsed time with `performance.now()`, so a parent variable cannot change it: `src/hooks/post-turn/context.mts` (search: `performance.now() - context.startedAt`). `test/integration/hook-provider-contracts.test.ts` (search: `owns elapsed timing before emitting a managed Stop result`) still runs the managed Stop hook with `SECONDS=-1` and requires a valid duration.

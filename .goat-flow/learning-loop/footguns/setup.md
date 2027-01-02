@@ -1,6 +1,6 @@
 ---
 category: setup
-last_reviewed: 2026-12-24
+last_reviewed: 2027-01-02
 ---
 
 ## Footgun: An interrupted upgrade can lose an agent before its first receipt
@@ -66,11 +66,11 @@ last_reviewed: 2026-12-24
 **Status:** active | **Created:** 2026-08-15 | **Evidence:** ACTUAL_MEASURED
 **Incident count:** 5 | **Latest occurrence:** 2026-12-07
 
-**Prevention:** When changing what a preview row means, identify which process performs the write. If that is the shell installer, the change is not done until a per-path decision reaches it and `copy_file` honours it. Prove it with an integration fixture that runs the public CLI and asserts on target bytes, in the shape of `test/integration/setup-install-upgrade-1150.test.ts` (search: `the upgrade must preserve project content under an unchanged template`). Never re-derive the classification in Bash; one contract, generated or passed, is the rule for this surface.
+**Prevention:** When changing what a preview row means, follow the decision to the code that writes the file. The change is done only when `src/cli/install-command.ts` (search: `preservePaths: installPreview.files`) passes the per-path decision and `src/cli/installer/apply.ts` (search: `preserved.has(destination)`) honours it at the write. Prove it with an integration fixture that runs the public CLI and asserts on target bytes, in the shape of `test/integration/setup-install-upgrade-1150.test.ts` (search: `the upgrade must preserve project content under an unchanged template`). Never classify the path again in the writer; one decision, passed along, is the rule for this surface.
 
-**Symptoms:** Dry-run shows the new row, the verdict and exit code change, and the user's file is still overwritten. Every classifier unit test passes, and typecheck cannot see the gap because the two halves are written in different languages.
+**Symptoms:** Dry-run shows the new row, the verdict and exit code change, and the user's file is still overwritten. Every classifier unit test passes, and typecheck reports nothing.
 
-**Why it happens:** Preview classification, admission, and authority live in TypeScript; the writes live in the installer script. Nothing in the type system, the linter, or a classifier unit test crosses that boundary.
+**Why it happens:** Preview classification, admission, and authority run before the write and in separate modules from it. Nothing in the type system, the linter, or a classifier unit test checks that the writer uses the decision. In the original failure the writer was a Bash script, so the two halves did not even share a language.
 
 **Evidence:** While implementing the 1.16.0 `local-preserved` rule on 2026-08-15, `classifyManagedSetupFile` changed and `install` exited 0, but the retired Bash installer still replaced every system-owned destination. The fix was a decision channel: `src/cli/install-command.ts` (search: `preservePaths: installPreview.files`) now passes those per-row decisions to `applyInstaller`; `src/cli/installer/apply.ts` (search: `preserved.has(destination)`) honors them at the write. The retired Bash installer used the same decision channel as flags.
 
@@ -99,8 +99,8 @@ last_reviewed: 2026-12-24
 **Status:** active | **Created:** 2026-05-26 | **Evidence:** OBSERVED
 
 **Prevention:**
-1. Add a harness through the manifest: a `workflow/manifest.json` agent entry, its hook config in `workflow/hooks/agent-config/` when hooks are supported, registration of any new instruction file in `scripts/check-instruction-parity.mjs` `LIVE_FILES`, then `bash workflow/install-goat-flow.sh` and a parity run.
-2. Reject a PR that forks a shared instruction file (`AGENTS.md`, `CLAUDE.md`) or hardcodes a harness-specific branch inside `workflow/install-goat-flow.sh`. "I need a separate file" is the wrong fix.
+1. Add a harness in two places, or `--agent <id>` rejects it: its ID in `src/cli/types.ts` (search: `export const KNOWN_AGENT_IDS`) and its `workflow/manifest.json` agent entry. ADR-020 explains the pair. Then add its hook config in `workflow/hooks/agent-config/` when hooks are supported, registration of any new instruction file in `scripts/check-instruction-parity.mjs` `LIVE_FILES`, then `node --import tsx src/cli/cli.ts install <temp-dir> --agent <id>` and a parity run.
+2. Reject a PR that forks a shared instruction file (`AGENTS.md`, `CLAUDE.md`) or hardcodes a harness-specific branch inside the installer (`src/cli/installer/apply.ts`). "I need a separate file" is the wrong fix.
 3. Before merging any new harness, run `scripts/check-path-integrity.sh` and `scripts/check-instruction-parity.mjs`.
 
 **Symptoms:** A PR copies skill files into a new `.harness-x/` directory, hand-edits an instruction file, or patches the installer with a harness-specific branch. It works on the proposer's machine and creates a divergent install surface that no parity check defends.
@@ -117,19 +117,21 @@ last_reviewed: 2026-12-24
 ## Footgun: The installer integration helpers report a spawn timeout as a content assertion failure
 
 **Status:** active | **Created:** 2026-09-08 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Whether a wall of failing `setup-install-agent-matrix` cases is a regression in the bytes you just changed. Time one installer run before diagnosing the content; on a slow host every case fails for the same reason and none of them is about your change.
+**Decision changed:** Whether a wall of failing `setup-install-agent-matrix` cases is a regression in the bytes you just changed. Check each case's `status` and time one installer run before diagnosing the content; on a slow host every case that spawned a child can time out, and none of those is about your change.
 **Trigger phase:** VERIFY
 
 **Prevention:**
-1. When `setup-install-*` cases fail with `null !== 0`, inspect `status` and `error` before diagnosing content. A timeout gives `status: null`. The current helpers allow 120 seconds on Windows and 30 elsewhere: `test/integration/setup-install.helpers.ts` (search: `runInstallerWithEnvironment`), (search: `runCliInstaller`). Copied-package fixtures must retain that platform budget.
-2. Time one install directly before blaming a diff: `bash workflow/install-goat-flow.sh <temp-dir> --agent claude`. A run near or above 30 seconds explains every failing case at once.
+1. When `setup-install-*` cases fail, read `status` and `error` before diagnosing content, and check which helper ran. A timeout needs a child process and gives `status: null`.
+   - `runCliInstaller` always spawns the CLI and allows 120 seconds on Windows and 30 elsewhere. Copied-package fixtures must retain that platform budget. `test/integration/setup-install.helpers.ts` (search: `process.platform === "win32" ? 120_000 : 30_000`).
+   - `runNodeInstaller` calls the writer in the test's own process, so a failure is `status: 1` with the writer's message in `stderr`, not a timeout. It spawns a child with a fixed 30-second limit only when the fixture passes environment overrides: `test/integration/setup-install.helpers.ts` (search: `Object.keys(environment).length > 0`).
+2. Time one install directly before blaming a diff: `node --import tsx src/cli/cli.ts install <temp-dir> --agent claude`. A run near or above the limit explains only the cases that returned `status: null`. A case with `status: 1` failed for its own reason, so read its message.
 3. Do not treat these suites as a gate for a guidance-text change on a slow host. They belong to the `slow` group, which `npm run test:slow` runs single-concurrency after a build; the `fast` group is the default `npm test`.
 
 **Symptoms:** Twenty-five of twenty-six `cross-agent install smoke matrix` cases fail with a bare `null !== 0` under an install log that shows every step succeeding, each case taking almost exactly 30 seconds. The message reads like an exit-code assertion about installed content, so the natural next move is to hunt the diff.
 
-**Why it happens:** The incident used a fixed `timeout: 30000`; current helpers give Windows a larger budget. `spawnSync` reports a killed child as `status: null`, and the assertion compares that to `0`, so a wall-clock problem reads as a content failure. Copying hundreds of small files is slow on Windows Git Bash, as recorded in `.goat-flow/learning-loop/footguns/hook-performance.md` (search: `Per-item subprocess spawning in hooks is ~40x more expensive on Windows Git Bash`).
+**Why it happens:** The incident used a fixed `timeout: 30000`; `runCliInstaller` now gives Windows a larger budget. `spawnSync` reports a killed child as `status: null`, and the assertion compares that to `0`, so a wall-clock problem reads as a content failure. Copying hundreds of small files is slow on Windows Git Bash, as recorded in `.goat-flow/learning-loop/footguns/hook-performance.md` (search: `Per-item subprocess spawning in hooks is ~40x more expensive on Windows Git Bash`).
 
-**Evidence:** Measured 2026-09-08 on Windows 11 Pro 10.0.26200 while changing Markdown, one JSON string and two test files. Run serially with `--test-concurrency=1` and nothing else touching the tree, the two suites returned `# tests 51`, `# pass 2`, `# fail 49` - 25 of 26 cases in `setup-install-agent-matrix.test.ts` and 24 of 25 in `setup-install-migrations.test.ts` - each failure around `duration_ms: 30016` with error `null !== 0`. A default-concurrency run returned the same totals, so concurrency is not the cause. A single `bash workflow/install-goat-flow.sh <temp-dir> --agent claude` on the same tree exited 0 in 46 seconds, above the helpers' 30-second budget.
+**Evidence:** Measured 2026-09-08 on Windows 11 Pro 10.0.26200 while changing Markdown, one JSON string and two test files. Run serially with `--test-concurrency=1` and nothing else touching the tree, the two suites returned `# tests 51`, `# pass 2`, `# fail 49` - 25 of 26 cases in `setup-install-agent-matrix.test.ts` and 24 of 25 in `setup-install-migrations.test.ts` - each failure around `duration_ms: 30016` with error `null !== 0`. A default-concurrency run returned the same totals, so concurrency is not the cause. A single `bash workflow/install-goat-flow.sh <temp-dir> --agent claude` on the same tree exited 0 in 46 seconds, above the helpers' 30-second budget. That Bash installer was removed at commit `2cc5b6d2`.
 
 ---
 

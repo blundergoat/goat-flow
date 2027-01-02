@@ -1,6 +1,6 @@
 ---
 category: skills
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 ---
 
 ## Footgun: Skill parity edits can miss `.github/skills/` and fail repo-level drift checks
@@ -34,7 +34,7 @@ last_reviewed: 2027-01-01
 
 **Status:** active | **Created:** 2026-05-21 | **Evidence:** ACTUAL_MEASURED
 
-**Prevention:** After any per-skill reference merge, rename, or deletion, update `workflow/manifest.json` `skills.references`, run an installer round-trip that starts with a stale reference file, and run `node --import tsx src/cli/cli.ts audit <target> --agent <id>` against a target holding the stale file to prove audit fails before reinstall and passes after.
+**Prevention:** After any per-skill reference merge, rename, or deletion, update `workflow/manifest.json` `skills.references`, run an installer round-trip that starts with a stale reference file, and run `node --import tsx src/cli/cli.ts audit <target> --agent <id>` against a target holding the stale file to prove audit fails before reinstall and passes after. A reviewed `goat-flow upgrade` skips this cleanup, so old references can stay until the next ordinary `goat-flow install`. Read the `remove` rows in `goat-flow install <project> --agent <id> --dry-run` before that install: they also name Markdown the project added itself, as the next entry explains.
 
 **Symptoms:** A target upgraded to the current release has current `SKILL.md` files and manifest-listed references, but old per-skill Markdown files remain beside them, so agents that grep `references/` read superseded guidance with old `goat-flow-reference-version` frontmatter while setup and agent-skill audits pass.
 
@@ -51,11 +51,11 @@ last_reviewed: 2027-01-01
 **Trigger phase:** SCOPE
 **Incident count:** 3 | **Latest occurrence:** 2027-01-01
 
-**Prevention:** Never put a project's own files in a goat skill folder. Keep codebase rules in `docs/coding-standards/` and link them from the instruction file. Keep repeatable how-tos in `.goat-flow/skill-docs/playbooks/`, marked `goat-flow-ownership: "user-owned"`. When changing cleanup, pass the paths and hashes from the revalidated preview to the writer. Test a concurrent edit, a new file, an unreadable directory and a file or link in place of the references folder.
+**Prevention:** An ordinary `goat-flow install` deletes these files without asking. Before you run it, read the `remove` rows in `goat-flow install <project> --agent <id> --dry-run` for each agent you install, and move every project file out first. Releases up to 1.22.0 leave these files out of that preview, so check the folder by hand there. Never put a project's own files in a goat skill folder. Keep codebase rules in `docs/coding-standards/` and link them from the instruction file. Keep repeatable how-tos in `.goat-flow/skill-docs/playbooks/`, marked `goat-flow-ownership: "user-owned"`. When changing cleanup, pass the paths and hashes from the revalidated preview to the writer. Test a concurrent edit, a new file, an unreadable directory and a file or link in place of the references folder.
 
-**Symptoms:** A team's Markdown file disappears from `.claude/skills/goat-review/references/` after `goat-flow install`, which prints `(removed stale reference)`. If the file was never committed, Git can't bring it back. Check `install --dry-run` for `remove` rows before applying. The installer does not ask for confirmation. Releases up to 1.22.0 omit these files from the preview.
+**Symptoms:** A team's Markdown file disappears from `.claude/skills/goat-review/references/` after `goat-flow install`, which prints `(removed stale reference)`. If the file was never committed, Git can't bring it back.
 
-**Why it happens:** `install` treats unlisted Markdown under a canonical skill's `references/` directory as stale, whoever wrote it. It skips new or changed files after the final preview. `goat-flow upgrade` skips this cleanup entirely.
+**Why it happens:** `install` treats unlisted Markdown under a canonical skill's `references/` directory as stale, whoever wrote it. It skips new or changed files after the final preview. A reviewed `goat-flow upgrade` skips this cleanup, so these files stay: `src/cli/installer/apply.ts` (search: `if (!options.upgrade) removed += pruneSkillReferences`).
 
 **Evidence:** Reproduced on 2026-12-28 with the source CLI at 1.22.0. In a throwaway project, `install --dry-run` reported `"remove": 0`, then `install` exited 0 and deleted `our-payment-rules.md` and `team/notes.md`. The first file survived in `docs/coding-standards/`, `.goat-flow/skill-docs/playbooks/` and `.claude/rules/`. The first fix crashed on a locked folder. `test/integration/setup-install-preview.test.ts` (search: `reports a skill folder it cannot open as blocked`) checks the refusal. Audit and preview now use `src/cli/installer/skill-references.ts` (search: `export function unlistedSkillReferences`). Give the project an instruction file before running a selected-agent audit.
 
