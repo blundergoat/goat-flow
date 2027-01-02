@@ -143,9 +143,7 @@ Format (two columns):
 
 | Excuse | Reality |
 |--------|---------|
-| "The changes are small enough to skip X" | Small changes have the highest defect density per line. |
 | "Subagents would be ceremony here." | When the task requires independent reviewers, dispatch them or report the missing review. |
-| "I already know the answer without doing X" | Overconfidence guarantees issues. Do it anyway. |
 | "Keep the draft visible while establishing RED" | It contaminates the baseline. Freeze it outside evaluator context, then rewrite in place after RED. |
 | “I followed Mode 2's more specific "Skip Phase 3".” | Select the mode from the request before applying that mode’s stop rule. |
 

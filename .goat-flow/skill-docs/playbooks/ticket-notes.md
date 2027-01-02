@@ -27,25 +27,25 @@ Use plain, short sentences. Report what the evidence establishes, identify who o
 
 ## Kick-off (KO)
 
-- **Requirement** — Describe the outcome the ticket asks for and the limits of the change.
-- **Impact to the user** — Name the affected users and what they can or cannot do today.
-- **Proposed fix** — Explain the proposed change and what still needs a decision.
-- **Testing before release and after deploy** — Separate the checks that can run before release from those that need a deployment. Give the expected result of each.
-- **Notes and dependencies** — List prerequisites, decisions and owners when known.
+- **Requirement** - Describe the outcome the ticket asks for and the limits of the change.
+- **Impact to the user** - Name the affected users and what they can or cannot do today.
+- **Proposed fix** - Explain the proposed change and what still needs a decision.
+- **Testing before release and after deploy** - Separate the checks that can run before release from those that need a deployment. Give the expected result of each.
+- **Notes and dependencies** - List prerequisites, decisions and owners when known.
 
 ## Developer update
 
-- **What changed** — Name the behaviour that changed and the evidence for it.
-- **What needed no change** — Identify anything investigated that already met the requirement and why.
-- **Follow-up** — State what remains, who can act and what would close it.
+- **What changed** - Name the behaviour that changed and the evidence for it.
+- **What needed no change** - Identify anything investigated that already met the requirement and why.
+- **Follow-up** - State what remains, who can act and what would close it.
 
 ## Walk-through (WT)
 
-- **What changed** — Explain the user journey and its new outcome. Keep steps short enough for someone to follow.
-- **Changed since kick-off** — Compare with the agreed approach. If the kick-off notes are missing, say so. Do not infer agreement from the code.
-- **Testing** — For each check in the developer's notes, identify who or what ran it, how it ran, what it proved and what remains unverified. Distinguish a developer's own checks from their coding agent's checks and from your observations. A coding agent's result never waives further testing. A local calculation cannot establish what an external service recorded.
-- **Questions for the developer** — Ask about unresolved differences between the ticket, implementation and observed results. Include the consequence of each gap.
-- **Post-deploy checks** — Give the remaining checks and expected outcomes for the relevant environments. Keep them separate from completed tests.
+- **What changed** - Explain the user journey and its new outcome. Keep steps short enough for someone to follow.
+- **Changed since kick-off** - Compare with the agreed approach. If the kick-off notes are missing, say so. Do not infer agreement from the code.
+- **Testing** - For each check in the developer's notes, identify who or what ran it, how it ran, what it proved and what remains unverified. Distinguish a developer's own checks from their coding agent's checks and from your observations. A coding agent's result never waives further testing. A local calculation cannot establish what an external service recorded.
+- **Questions for the developer** - Ask about unresolved differences between the ticket, implementation and observed results. Include the consequence of each gap.
+- **Post-deploy checks** - Give the remaining checks and expected outcomes for the relevant environments. Keep them separate from completed tests.
 
 ## Post-deploy plan
 
@@ -55,10 +55,10 @@ Give each check an action and an observable expected outcome. Include the releva
 
 ## Post-deploy result
 
-- **Summary** — State what the observations confirm and what remains open. A plan alone supplies no result.
-- **Environment** — Identify where and when the observation was made and which release it covers, if known.
-- **Sample** — Describe what was checked, the sample size or scope, the expected and observed results, and the limits of that evidence.
-- **Ongoing monitoring** — Name the signal to watch, who will check it and when to act, where supplied. Leave missing ownership explicit.
+- **Summary** - State what the observations confirm and what remains open. A plan alone supplies no result.
+- **Environment** - Identify where and when the observation was made and which release it covers, if known.
+- **Sample** - Describe what was checked, the sample size or scope, the expected and observed results, and the limits of that evidence.
+- **Ongoing monitoring** - Name the signal to watch, who will check it and when to act, where supplied. Leave missing ownership explicit.
 
 ## Review summary
 
@@ -66,9 +66,9 @@ Copy the saved review's Ship Verdict word for word as the first line of the comm
 
 Use the three headings below with at most three bullets under each. Base each answer on the saved review. Qualify only the answer affected by a finding. State the finding, its impact and the condition for resolving it there. Preserve any limits on what the reviewer examined. A positive answer on one point cannot give unconditional approval to a change with outstanding conditions.
 
-- **Does the change solve the ticket?** — Connect the reviewed behaviour to the requested outcome.
-- **Does it follow the project's standards?** — Name the relevant standard and any departure the review identified.
-- **Does it avoid unnecessary complexity?** — Explain what the review found about the approach and any simpler option it identified.
+- **Does the change solve the ticket?** - Connect the reviewed behaviour to the requested outcome.
+- **Does it follow the project's standards?** - Name the relevant standard and any departure the review identified.
+- **Does it avoid unnecessary complexity?** - Explain what the review found about the approach and any simpler option it identified.
 
 End with the full review in a collapsed block when the destination supports it. Keep the review verbatim where safe to share. If part is confidential, omit it and state the limit outside the block. Collapsing text does not make it private.
 
