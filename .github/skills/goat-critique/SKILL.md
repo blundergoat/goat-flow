@@ -67,8 +67,8 @@ C has no lens quota; use `N/A - fresh-eyes scope` when a lens adds nothing.
 
 | Agent | Reads | Does NOT read |
 |---|---|---|
-| A (Risk) | artifact + source files it names + architecture.md + targeted INDEX-first footgun/lesson hits + rubric | git history, config.yaml |
-| B (Alternatives) | artifact + source files it names + architecture.md + `git log --oneline -20` + config.yaml + rubric | footguns, lessons |
+| A (Risk) | artifact + source files it names + architecture.md + targeted INDEX-first footgun/lesson hits + rubric + playbooks | git history, config.yaml |
+| B (Alternatives) | artifact + source files it names + architecture.md + `git log --oneline -20` + config.yaml + rubric + playbooks | footguns, lessons |
 | C (Fresh Eyes) | supplied artifact + selected rubric payload ONLY | other project evidence; disclose harness context |
 
 ### Sub-Agent Definitions
@@ -81,7 +81,7 @@ Full directives: `references/sub-agent-directives.md`.
 
 Each sub-agent normally returns the reference's Result envelope and Per-finding output spec, including Proof class.
 
-**Lens coverage:** A/B analyse every lens; C probes assumptions/readability. See Lens-finding floor.
+**Lens coverage:** A/B analyse every lens. See Lens-finding floor.
 
 ## Phase 2 - Check the Findings
 

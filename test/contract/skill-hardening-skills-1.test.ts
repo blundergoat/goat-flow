@@ -309,7 +309,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       // Without this exception, the network entry in the stricter list would contradict the permission above.
       assert.match(
         skillGuidance,
-        /Apart from the named command's network use, experiments affecting source, configuration, local state, network, production, or sensitive data follow the stricter approval boundary/u,
+        /Apart from the named command's network\/credential use, experiments affecting source, configuration, local state, network, production, or sensitive data follow the stricter approval boundary/u,
         skillPath,
       );
     });

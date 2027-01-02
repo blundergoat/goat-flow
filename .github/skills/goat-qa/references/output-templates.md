@@ -134,7 +134,8 @@ Assessed: [revision identity]
 
 When the gate auto-released, the Phase 2 blocks above already appear in this same response; emit
 this plan after them and do not repeat the ledger or the integrity section. Add this template's
-`Changes by` and `Testing by` lines to that one integrity section, and leave out `Misaligned effort`.
+`Changes by` and `Testing by` lines to that one integrity section. Also omit this
+template's `Misaligned effort` section, because the Phase 2 blocks already contain it.
 
 ```markdown
 [Tested: or Assessed:] [revision identity]

@@ -85,7 +85,8 @@ Good default presets to start with:
 - `Review Uncommitted` runs `/goat-review` as a pre-commit gate for MUST-level findings only.
 - `Pre Walk-Through with Draft Targeted Testing` turns a PR and issue into reviewer questions plus targeted local UI test tasks.
 - `Test Plan vs Code Changes` compares a proposed test plan against the actual diff and calls out coverage gaps.
-- `Break Into Milestones` turns a feature brief into testable `/goat-plan` milestones.
+- `Plan Feature` and `Plan Refactor` draft a `/goat-plan` plan in the terminal. They save no files unless you ask.
+- `Break Into Milestones` turns a feature brief into testable `/goat-plan` milestones and can save them as plan files.
 - `Security Assessment` starts a `/goat-security` quick scan or full threat assessment.
 
 ### Workspace

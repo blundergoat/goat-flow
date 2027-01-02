@@ -221,6 +221,8 @@ describe("goat-critique reviewer instructions", () => {
         readMarkdownSection(directivesPath, "Fresh-eyes boundary and recovery"),
         [
           /When it is long and already saved, copy it with a command into one new packet file in the session's scratch folder, unless edits are forbidden/u,
+          // The copy is unredacted, so it must not outlive the review that needed it.
+          /Delete it once C, or its replacement, has returned/u,
           /A supplied reference is permitted regardless of its path/u,
           /Generic words such as tests are not navigation/u,
           /An unauthorized read is a leak even with no matching term in the response\. Discard that return/u,
@@ -242,8 +244,8 @@ describe("goat-critique reviewer instructions", () => {
         firstPhase,
         [
           /Before spawning, apply \*\*Every reviewer\*\* and \*\*Fresh-eyes boundary and recovery\*\*/u,
-          /\| A \(Risk\) \| artifact \+ source files it names/u,
-          /\| B \(Alternatives\) \| artifact \+ source files it names/u,
+          /\| A \(Risk\) \| artifact \+ source files it names[^|]+\+ rubric \+ playbooks \|/u,
+          /\| B \(Alternatives\) \| artifact \+ source files it names[^|]+\+ rubric \+ playbooks \|/u,
         ],
         skillPath,
       );
