@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { after, describe, it } from "node:test";
 import { PROFILES } from "../../src/cli/detect/agents.js";
@@ -25,10 +25,12 @@ import { managedHookEnvironment } from "../../src/cli/hooks-configured-runtime-e
 import {
   agentHookSpawnDescriptor,
   commandEntryReferencesSpec,
+  managedAgentHookDescriptor,
 } from "../../src/cli/server/agent-hook-command.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import {
   getHookSpec,
+  hookTemplatePath,
   listHookSpecs,
 } from "../../src/cli/server/hooks-registry.js";
 import {
@@ -51,8 +53,6 @@ import {
   runWindowsDiagnosticControls,
 } from "./hook-command-spawn-matrix.helpers.js";
 
-const PROJECT_ROOT = resolve(import.meta.dirname, "..", "..");
-const WORKFLOW_HOOKS = join(PROJECT_ROOT, "workflow", "hooks");
 const SHARED_HOOK_FILES = [
   ...new Set(listHookSpecs().flatMap((spec) => spec.scriptFiles)),
 ];
@@ -99,7 +99,7 @@ interface RegisteredHandler {
  * @returns hostile-named project root ready for exact handler replay
  */
 function createRegisteredHostileProject(
-  agentId: "claude" | "codex" | "copilot" = "claude",
+  agentId: "claude" | "codex" | "copilot" | "antigravity" = "claude",
 ): string {
   const disposableParent = mkdtempSync(
     join(tmpdir(), "goat-flow-spawn-matrix-"),
@@ -114,6 +114,8 @@ function createRegisteredHostileProject(
   } else if (agentId === "codex") {
     mkdirSync(join(projectRoot, ".codex"), { recursive: true });
     writeFileSync(join(projectRoot, ".codex", "config.toml"), "\n");
+  } else if (agentId === "antigravity") {
+    mkdirSync(join(projectRoot, ".agents"), { recursive: true });
   } else {
     mkdirSync(join(projectRoot, ".github", "hooks"), { recursive: true });
   }
@@ -138,18 +140,16 @@ function createRegisteredHostileProject(
 }
 
 /**
- * Copies the exact repository hook bytes into one project so replays cover real launch code.
+ * Copies the shipped hook templates, including the smoke corpus used by consumer installs.
  * It writes the managed hook files only; registration stays with the caller.
  *
  * @param projectRoot - existing project directory that receives `.goat-flow/hooks`
  */
 function installShippedHookFiles(projectRoot: string): void {
-  for (const file of new Set(
-    listHookSpecs().flatMap((spec) => spec.scriptFiles),
-  )) {
+  for (const file of SHARED_HOOK_FILES) {
     const installedPath = join(projectRoot, ".goat-flow/hooks", file);
     mkdirSync(join(installedPath, ".."), { recursive: true });
-    cpSync(join(WORKFLOW_HOOKS, file), installedPath);
+    cpSync(hookTemplatePath(file), installedPath);
   }
 }
 
@@ -294,6 +294,19 @@ function handlerDiagnostics(result: ReturnType<typeof spawnSync>): string {
   return `status=${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`;
 }
 
+/** Check the registered result for a complete Claude refusal whose reason matches the policy. */
+function assertClaudeDenial(
+  result: ReturnType<typeof spawnSync>,
+  reason: RegExp,
+): void {
+  assert.equal(result.status, 0, handlerDiagnostics(result));
+  assert.equal(result.stderr, "");
+  const reply = JSON.parse(String(result.stdout)).hookSpecificOutput;
+  assert.equal(reply.hookEventName, "PreToolUse");
+  assert.equal(reply.permissionDecision, "deny");
+  assert.match(reply.permissionDecisionReason, reason);
+}
+
 const POWERSHELL_HOSTS = availablePowerShellHosts();
 
 describe("hook command spawn matrix", () => {
@@ -322,8 +335,7 @@ describe("hook command spawn matrix", () => {
       denyHandler,
       denyPayload("cat .env"),
     );
-    assert.equal(secretBlocked.status, 2, handlerDiagnostics(secretBlocked));
-    assert.match(String(secretBlocked.stderr), /BLOCKED: Policy secret/u);
+    assertClaudeDenial(secretBlocked, /^Policy secret:/u);
     assert.ok(
       !String(secretBlocked.stdout).includes(ENV_CANARY) &&
         !String(secretBlocked.stderr).includes(ENV_CANARY),
@@ -347,8 +359,7 @@ describe("hook command spawn matrix", () => {
       gitHandler,
       denyPayload("git push origin main"),
     );
-    assert.equal(pushBlocked.status, 2, handlerDiagnostics(pushBlocked));
-    assert.match(String(pushBlocked.stderr), /BLOCKED: Policy /u);
+    assertClaudeDenial(pushBlocked, /^Policy repository:/u);
   });
 
   it(
@@ -571,8 +582,7 @@ describe("hook command spawn matrix", () => {
       denyPayload("cat .env"),
       nestedCwd,
     );
-    assert.equal(blocked.status, 2, handlerDiagnostics(blocked));
-    assert.match(String(blocked.stderr), /BLOCKED: Policy secret/u);
+    assertClaudeDenial(blocked, /^Policy secret:/u);
   });
 });
 
@@ -741,6 +751,38 @@ describe("catchable managed-file failures keep provider responses", () => {
     });
   }
 
+  // An empty launcher exits 0 when it runs as its own process, which both hosts read as permission.
+  for (const agentId of ["copilot", "antigravity"] as const) {
+    it(`an empty or corrupt launcher refuses in ${agentId}'s own reply format`, () => {
+      const projectRoot = createRegisteredHostileProject(agentId);
+      const descriptor = managedAgentHookDescriptor(
+        PROFILES[agentId],
+        getHookSpec("deny-dangerous")!,
+      );
+      const replay = agentHookSpawnDescriptor(descriptor);
+      for (const source of ["", CORRUPT_MODULE_SOURCE]) {
+        writeFileSync(
+          join(projectRoot, ".goat-flow", "hooks", "run-hook.mjs"),
+          source,
+        );
+        const result = runWithFileStreams(
+          replay.command,
+          replay.args,
+          {
+            cwd: join(projectRoot, replay.cwd ?? "."),
+            encoding: "utf8",
+            timeout: 60_000,
+            windowsVerbatimArguments: replay.windowsVerbatimArguments,
+          },
+          denyPayload("git status"),
+        );
+        assert.equal(result.status, 0, handlerDiagnostics(result));
+        const reply = JSON.parse(String(result.stdout));
+        assert.equal(reply.permissionDecision ?? reply.decision, "deny");
+      }
+    });
+  }
+
   it("a corrupt hook script still blocks even though its message is Bash's own", () => {
     const projectRoot = createRegisteredHostileProject();
     const denyHandler = registeredHandler(projectRoot, "PreToolUse");
@@ -784,6 +826,16 @@ describe("retained policy registrations", () => {
             ? runRegisteredHandler(root, saved, denyPayload(command))
             : runRegisteredCodexHandler(root, saved, denyPayload(command));
         // Replay the original registration even after Sync rewrites the configuration.
+        function assertSavedDenial(): void {
+          const result = replaySavedHandler(blockedCommand);
+          if (provider === "claude") {
+            assertClaudeDenial(result, /^Policy (?:destructive|repository):/u);
+          } else {
+            assert.equal(result.status, 2, handlerDiagnostics(result));
+            assert.match(String(result.stderr), /^BLOCKED: Policy /u);
+          }
+        }
+        // Verify the saved Codex connector enforces the same enabled or disabled Git choice.
         function checkConnector(status: 0 | 2): void {
           if (
             provider === "codex" &&
@@ -813,7 +865,7 @@ describe("retained policy registrations", () => {
         // Repeat the lifecycle to prove later Sync actions do not wedge the user's saved handler.
         for (let cycle = 0; cycle < 2; cycle += 1) {
           assert.equal(replaySavedHandler("git status").status, 0);
-          assert.equal(replaySavedHandler(blockedCommand).status, 2);
+          assertSavedDenial();
           const disabled = applyHookState(hookId, false, root);
           assert.equal(disabled.agents[provider].drift, undefined);
           assert.equal(
@@ -848,11 +900,13 @@ describe("retained policy registrations", () => {
             readFileSync(configPath, "utf8").includes("preserved-user-hook"),
           );
           assert.ok(readFileSync(configPath, "utf8").includes(`${hookId}.mjs`));
-          assert.equal(replaySavedHandler(blockedCommand).status, 0);
+          const afterSync = replaySavedHandler(blockedCommand);
+          assert.equal(afterSync.status, 0, handlerDiagnostics(afterSync));
+          assert.equal(afterSync.stdout, "");
           checkConnector(0);
           applyHookState(hookId, true, root);
           checkConnector(2);
-          assert.equal(replaySavedHandler(blockedCommand).status, 2);
+          assertSavedDenial();
           assert.equal(replaySavedHandler("git status").status, 0);
         }
       });
@@ -862,9 +916,9 @@ describe("retained policy registrations", () => {
       const root = createRegisteredHostileProject();
       const saved = registeredHandler(root, "PreToolUse", hookId);
       const config = join(root, ".goat-flow/config.yaml");
-      assert.equal(
-        runRegisteredHandler(root, saved, denyPayload(blockedCommand)).status,
-        2,
+      assertClaudeDenial(
+        runRegisteredHandler(root, saved, denyPayload(blockedCommand)),
+        /^Policy (?:destructive|repository):/u,
       );
       assert.equal(
         runRegisteredHandler(root, saved, denyPayload("git status")).status,

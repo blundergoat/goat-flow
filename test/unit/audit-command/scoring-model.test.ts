@@ -213,6 +213,29 @@ describe("Audit scoring model", () => {
 });
 
 describe("Audit scoring model", () => {
+  it("skips the JSON permission-rule check for an agent without JSON settings", () => {
+    const { agent } = stubAgentFacts();
+    /**
+     * Audits one agent that uses the given settings file.
+     *
+     * @param settingsFile - project path of the agent's settings, or null when it has none
+     * @returns the permission-rule check's status, or undefined when the audit left the check out
+     */
+    const statusFor = (settingsFile: string | null) =>
+      computeHarness(
+        makeCtx({
+          agents: [stubAgentFacts({ agent: { ...agent, settingsFile } })],
+        }),
+      ).scope.checks.find((check) => check.id === "settings-rules-matched")
+        ?.status;
+
+    assert.equal(statusFor(".codex/config.toml"), "skipped");
+    assert.equal(statusFor(null), "skipped");
+    assert.equal(statusFor(".claude/settings.json"), "pass");
+  });
+});
+
+describe("Audit scoring model", () => {
   it("audit details flag defaults on and can strip structured payloads", () => {
     const parsed = parseCLIArgs(["audit", ".", "--no-audit-details"]);
     assert.equal(parsed.includeAuditDetails, false);
@@ -903,7 +926,7 @@ describe("Audit scoring model", () => {
     assert.equal(concerns.constraints.score, expectedFullConstraintScore);
     assert.ok(
       concerns.constraints.findings.some((finding) =>
-        finding.includes("file-read deny is unavailable"),
+        finding.includes("checks shell commands and file-tool requests"),
       ),
     );
   });

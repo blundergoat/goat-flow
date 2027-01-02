@@ -10,17 +10,36 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  findPolicyNativeScriptBlockBodies,
   findPolicyNativeLaunchedCommands,
+  findPolicyNativeScriptBlockBodies,
+  findPolicyNativeScriptBlockCommands,
   inspectPolicyPowerShellSyntax,
+  policyTextOutsideQuotes,
   splitPolicyCommandSegments,
   splitPolicyTopLevelPipelineStages,
-  findPolicyNativeScriptBlockCommands,
-  trackPolicyGitShellDirectory,
   trackPolicyGitConfigEnvironment,
+  trackPolicyGitShellDirectory,
 } from "../../workflow/hooks/policy-segments.mjs";
 
+/** Complete an expected split of a command without heredocs, which leaves no lines for Bash to expand. */
+function withoutHeredocs(split: { kind: string }) {
+  return split.kind === "segments" ? { ...split, expandedLines: [] } : split;
+}
+
 describe("policy native block and launch inspection", () => {
+  for (const [command, cause] of [
+    ["Write-Output first,second", "a comma-separated argument list"],
+    ['Write-Output "$name"', "a variable ($) inside a quoted string"],
+    ["Write-Output {", "an unclosed script block"],
+    ['"text".GetType()', "a method call"],
+  ]) {
+    it(`names the PowerShell construct that stopped inspection: ${cause}`, () => {
+      assert.equal(
+        inspectPolicyPowerShellSyntax(command),
+        `Cannot inspect native PowerShell syntax (${cause}). Use separate literal commands with explicit arguments.`,
+      );
+    });
+  }
   for (const command of [
     "(Get-Location).Path",
     "Get-Content control.txt",
@@ -29,6 +48,14 @@ describe("policy native block and launch inspection", () => {
     "git -c color.ui=false status",
     "& 'gh.exe' pr create --fill",
     "Get-ChildItem | Select-Object Name",
+    "Get-Process | Select-Object Name,Id",
+    "Get-ChildItem | Format-Table Name,Length -AutoSize",
+    "Get-Process | FL Name, Id, CPU",
+    "Get-Process | Sort-Object Name,Id -Descending",
+    "Get-Process | select Name,Id | ft Name,Id",
+    "Get-Process | sort Name,Id | Format-List Name,Id",
+    "Get-Process | Where-Object Name -like chrome",
+    "Get-Process | ? Id -gt 1",
     "if (Test-Path .git) { git status } else { Write-Output missing }",
     "if ($true) { Write-Output Ready }",
     "if ($true) { Write-Output Ready }; Write-Output Done",
@@ -56,6 +83,16 @@ describe("policy native block and launch inspection", () => {
     "return (gh pr create --fill)",
     '"text".GetType()',
     "Get-Process | ForEach-Object Kill",
+    "Get-Content notes.txt,.env",
+    "Get-Content .env,notes.txt",
+    "Get-Process | Select-Object Name,.env",
+    "Get-Process | Select-Object Name,Id | Get-Content first,second",
+    "Get-Process | Select-Object Name,Id; Remove-Item a,b",
+    "Write-Output Select-Object Name,Id",
+    "Get-Process | Where-Object Name -like (gh pr create)",
+    "Get-Process | ? Name -eq chrome -or Id -gt 1",
+    "Get-Process | ? Name -eq $process",
+    "Get-Process | % Name -eq chrome",
     "pwsh -File unchecked.ps1",
     ". (Get-Command gh) pr create --fill",
     "Get-Content commands.txt | % {& $_}",
@@ -393,7 +430,7 @@ describe("policy composed segment inspection", () => {
     ] as const) {
       assert.deepEqual(
         splitPolicyCommandSegments(row[0], row[1]),
-        row[2],
+        withoutHeredocs(row[2]),
         JSON.stringify(row),
       );
     }
@@ -466,7 +503,7 @@ describe("policy composed segment inspection", () => {
     ] as const) {
       assert.deepEqual(
         splitPolicyTopLevelPipelineStages(row[0], row[1]),
-        row[2],
+        withoutHeredocs(row[2]),
         JSON.stringify(row),
       );
     }
@@ -575,7 +612,7 @@ describe("policy composed segment inspection", () => {
     ] as const) {
       assert.deepEqual(
         splitPolicyTopLevelPipelineStages(row[0], row[1]),
-        row[2],
+        withoutHeredocs(row[2]),
         JSON.stringify(row),
       );
     }
@@ -886,6 +923,75 @@ const directoryContextCases = [
   ],
 ] as const;
 
+describe("commands after quoted text", () => {
+  it("ends a segment after quotes that are nested in a command, a value, a comment, a heredoc or a case list", () => {
+    for (const first of [
+      `echo "$(echo "it's")"`,
+      `echo "$(echo "$(echo "it's")")"`,
+      `echo "\${x:-"it's"}"`,
+      `echo "\${x:-it's}"`,
+      `echo "\${x%'"'}"`,
+      `echo "$(ls # it's a list\n)"`,
+      `echo "$(cat <<EOF\nit's\nEOF\n)"`,
+      `echo $(cat <<-'E F'\nit's )\n\tE F\n)`,
+      `echo "$(case x in x) echo "it's";; esac)"`,
+      `echo "$((1<<2)) $(echo "it's")"`,
+      `echo "$(( (1<<2) + 1 )) $(echo "it's")"`,
+      `echo "\${x:-'"'}"`,
+      `echo "$(echo then case x)"`,
+      `echo "$(cat <<EOF\nit's\nEOF)"`,
+    ])
+      assert.deepEqual(
+        splitPolicyCommandSegments(`${first}; rm -rf '/etc'`).segments,
+        [first, " rm -rf '/etc'"],
+        first,
+      );
+  });
+  it("ends an open quote at the line that closes a heredoc", () => {
+    for (const [input, expected] of [
+      ["cat <<EOF\nit's\nEOF\nls", ["cat <<EOF", "it's\nEOF", "ls"]],
+      [
+        "cat <<A <<-'B C'\nit's\nA\n\tb\"\n\tB C\nls",
+        ["cat <<A <<-'B C'", "it's\nA\n\tb\"\n\tB C", "ls"],
+      ],
+      // Not a heredoc: a shift, and a delimiter that never comes.
+      ...["((y=1<<2))", "(( y = (1) <<2))", "y[1<<2]=3", "echo ${y:1<<2}"].map(
+        (shift) =>
+          [
+            `${shift}\necho 'a\n2\n2]=3\n2}\nb; c'`,
+            [shift, "echo 'a\n2\n2]=3\n2}\nb; c'"],
+          ] as const,
+      ),
+      ["cat <<EOF\nit's\nls", ["cat <<EOF", "it's\nls"]],
+    ] as const)
+      assert.deepEqual(
+        splitPolicyCommandSegments(input).segments,
+        expected,
+        input,
+      );
+  });
+  it("pairs quotes one by one when a nested end cannot be found, and in cmd", () => {
+    assert.deepEqual(
+      splitPolicyCommandSegments(`echo "$(echo "a"; ls "b; c"`).segments,
+      [`echo "$(echo "a"; ls "b`, ` c"`],
+    );
+    assert.deepEqual(
+      splitPolicyCommandSegments(`echo "$(" & del "a b"`, "cmd").segments,
+      [`echo "$(" `, ` del "a b"`],
+    );
+  });
+  it("keeps only the text that can act as an operator", () => {
+    for (const [input, expected] of [
+      [`echo "it's" | wc 'a|b'`, "echo  | wc "],
+      [`echo "a\nb" > "c"`, "echo  > "],
+      [`echo it\\'s | wc 'a'`, "echo it\\'s | wc "],
+      [`echo $(echo "a|b" | wc 'c') <(ls 'd')`, "echo $(echo  | wc ) <(ls )"],
+      [`echo "a" 'b | c`, "echo  'b | c"],
+    ] as const)
+      assert.equal(policyTextOutsideQuotes(input), expected, input);
+  });
+});
+
 describe("tracked Git segment context", () => {
   // It writes a temporary folder with spaces, a child folder and a plain file, so each directory-tracking case resolves against real paths.
   it("tracks literal directories and preserves uncertainty for dynamic, backgrounded or missing destinations", (t) => {
@@ -922,6 +1028,7 @@ describe("tracked Git segment context", () => {
       ["HOME=x git status", false, false],
       ["export HOME", false, true],
       ["export GIT_CONFIG_GLOBAL=x", false, true],
+      ["export GIT_CONFIG_GLOBAL=/dev/null", false, true],
       ["export +HOME -HOME", false, false],
       ["export HOME+=x", false, false],
       ["read HOME", false, true],
@@ -932,6 +1039,23 @@ describe("tracked Git segment context", () => {
       ["printf HOME x", false, false],
       ["for HOME in a", false, true],
       ["for GIT_CONFIG_GLOBAL in a", false, false],
+      // A partly computed name counts when some value could spell a Git configuration source; a fully computed one proves nothing.
+      ['export "${n}GLOBAL=x"', false, true],
+      ["export GIT_CONFIG_KEY_1$n=x", false, true],
+      ['export "GIT2_CONFIG_KEY_${n}=label"', false, false],
+      ["export GIT_CONFIG_KEY_LABEL=x", false, false],
+      ["export 'GIT_CONFIG_$n=note'", false, false],
+      ["export GIT_CONFIG_\\$n=note", false, false],
+      ['export "GIT_CONFIG_KEY_${n}2"', false, true],
+      ['export "$(echo name)=x"', false, false],
+      ['export "$line"', false, false],
+      ['declare -x "$k=$v"', false, false],
+      ['export "APP_${n}_URL=x"', false, false],
+      ['export "TEST_$n=GIT_CONFIG_GLOBAL"', false, false],
+      ['export PATH="$HOME/bin:$PATH"', false, false],
+      ['declare "HO$n=x"', false, true],
+      ['declare "GIT_CONFIG_$n=x"', false, false],
+      ['declare -x "GIT_CONFIG_$n=x"', false, true],
       ["declare HOME=x", false, true],
       ["declare GIT_CONFIG_GLOBAL=x", false, false],
       ["declare -x GIT_CONFIG_GLOBAL=x", false, true],
@@ -949,5 +1073,18 @@ describe("tracked Git segment context", () => {
         JSON.stringify(row),
       );
     }
+  });
+  it("keeps null-device config overrides visible to the Git guard", () => {
+    for (const [segment, expected] of [
+      ["export GIT_CONFIG_GLOBAL=/dev/null", true],
+      ["declare -x GIT_CONFIG_SYSTEM=/dev/null", true],
+      ["export GIT_CONFIG_GLOBAL=/dev/null HOME=x", true],
+      ["export GIT_CONFIG_COUNT=/dev/null", true],
+    ] as const)
+      assert.equal(
+        trackPolicyGitConfigEnvironment(segment, false),
+        expected,
+        segment,
+      );
   });
 });

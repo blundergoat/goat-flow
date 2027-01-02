@@ -7,8 +7,8 @@
  * The launcher passes through the event and delivers the result in the format the agent expects.
  */
 import { spawn } from "node:child_process";
-import { lstatSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve, win32 } from "node:path";
+import { lstatSync, readFileSync, realpathSync, writeSync } from "node:fs";
+import { basename, isAbsolute, relative, resolve, win32 } from "node:path";
 import { captureHookProcessUntilDeadline, } from "./hook-supervisor.mjs";
 /** Detect the existing parent-escape and absolute-path forms; callers decide whether empty paths are allowed. */
 function isHookPathOutsideProject(relativeHookPath) {
@@ -45,13 +45,37 @@ export function hookScriptContainmentFailure(projectRoot, hookScriptPath) {
     }
     return null;
 }
+/** An empty script also exits successfully. For these hooks the agent could mistake silence for permission or a clean scan. */
+const SILENT_SUCCESS_HOOKS = new Set([
+    "deny-dangerous.mjs",
+    "deny-git-mutations.mjs",
+    "post-turn-safety.mjs",
+]);
+/** Check for the exit assignment used by current and older native hooks. Damage elsewhere in the script can still go undetected. */
+function hookScriptContentFailure(hookScriptPath) {
+    if (!SILENT_SUCCESS_HOOKS.has(basename(hookScriptPath)))
+        return null;
+    let hookScriptText;
+    try {
+        hookScriptText = readFileSync(hookScriptPath, "utf8");
+    }
+    catch {
+        // An unreadable guard cannot establish a decision.
+        return "hook script could not be read";
+    }
+    // A commented-out assignment or a quoted example leaves Node free to exit successfully without a decision.
+    const code = hookScriptText.replace(/\/\/[^\r\n\u2028\u2029]*|\/\*.*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gsu, " ");
+    return /(?:^|[;{}])[ \t]*process\.exitCode = await /mu.test(code)
+        ? null
+        : "hook script is empty or incomplete. Do not retry. Ask the user to run `goat-flow hooks list . --format text` in their own terminal, from the project root, to see repair options";
+}
 /**
- * Refuse linked or non-file scripts before the caller starts an evaluator.
+ * Refuse linked, cut-off or non-file scripts before the caller starts an evaluator.
  * Reports the existing repair reason on filesystem races instead of throwing.
  *
  * @param projectRoot - selected checkout used to check each path component
  * @param hookScriptPath - candidate native evaluator
- * @returns a path shape or filesystem refusal, or null when the script can be inspected
+ * @returns the refusal reason, or null when the file passed the path checks and any required exit marker was present
  */
 export function hookScriptShapeFailure(projectRoot, hookScriptPath) {
     let stats;
@@ -83,7 +107,7 @@ export function hookScriptShapeFailure(projectRoot, hookScriptPath) {
     if (isHookPathOutsideProject(resolvedRelativeHookPath)) {
         return "hook script path escaped the project root";
     }
-    return null;
+    return hookScriptContentFailure(resolvedHookScriptPath);
 }
 /**
  * Run the verified hook after the caller has checked its paths and saved policy choices.
@@ -100,10 +124,6 @@ export function hookScriptShapeFailure(projectRoot, hookScriptPath) {
  * @returns The finished hook result. Startup errors are reported in it, and synchronous spawn errors reach the caller.
  */
 export function runNativeHookProcessUntilDeadline(hookScriptPath, projectRoot, hookEnvironment, launchTimeout, hostPlatform, { shouldCaptureResult, acceptedStopInput = null, }) {
-    // Timing evaluators supply text only. Capture it before wrapping it as host context.
-    if (hookScriptPath.endsWith("/milestone-timing.mjs") ||
-        hookScriptPath.endsWith("\\milestone-timing.mjs"))
-        shouldCaptureResult = true;
     const hookProcess = spawn(process.execPath, [hookScriptPath, "--root", projectRoot], {
         cwd: projectRoot,
         detached: hostPlatform !== "win32",
@@ -131,9 +151,6 @@ const LEGACY_HOOK_DEADLINES_MS = new Map([
     ["policy", 25_000],
     ["antigravity", 25_000],
     ["copilot", 25_000],
-    ["timing-codex", 5_000],
-    ["timing-antigravity", 5_000],
-    ["timing-claude", 5_000],
     ["gruff", 75_000],
     ["post-turn", 75_000],
 ]);
@@ -173,13 +190,7 @@ export async function prepareHookLaunchRuntime(hookResponseMode, initialHookEnvi
         }
         return {
             failureReason: null,
-            // The timing hook reads the agent name from GOAT_FLOW_HOOK_PROVIDER and stays silent without it.
-            hookEnvironment: hookResponseMode.startsWith("timing-")
-                ? {
-                    ...initialHookEnvironment,
-                    GOAT_FLOW_HOOK_PROVIDER: hookResponseMode.slice(7),
-                }
-                : initialHookEnvironment,
+            hookEnvironment: initialHookEnvironment,
             launchContract: null,
             providerAdapterRuntime: null,
             launchTimeout,
@@ -239,23 +250,8 @@ function reportProviderPolicyUnavailable(provider, reason) {
     }
     return null;
 }
-/**
- * Decide whether an unavailable hook may stay silent because it only gives timing advice.
- *
- * @param mode - launch mode from the agent's hook registration
- * @param hookIdentifier - hook name; the two policy guards never count as advice, whatever their mode
- * @returns true for a timing mode on any hook other than a policy guard
- */
-function isAdvisoryTimingFailure(mode, hookIdentifier) {
-    return (["timing-codex", "timing-claude", "timing-antigravity"].includes(mode) &&
-        hookIdentifier !== "deny-dangerous" &&
-        hookIdentifier !== "deny-git-mutations");
-}
 /** Report the existing policy refusal, blocking post-turn failure or advisory Gruff skip; returns the host status. */
 function reportNativeHookUnavailable(mode, reason, hookIdentifier) {
-    // A failed timing reminder is advice only, so the tool call proceeds without a report. A policy guard given a timing mode still blocks.
-    if (isAdvisoryTimingFailure(mode, hookIdentifier))
-        return 0;
     const parts = mode.split(":");
     const provider = ["antigravity", "copilot"].includes(mode)
         ? mode
@@ -450,6 +446,16 @@ function reportUnavailableWithoutAdapter(mode, hookIdentifier, phase, failure) {
         return reportAntigravityGruffWithoutAdapter(mode, hookIdentifier, phase, failure);
     return reportNativeHookUnavailable(mode, failure.userFacingReason, hookIdentifier);
 }
+/** Give a timed-out policy the same retry advice whether its evaluator started or missed the startup deadline. */
+function policyTimeoutAdvice(hookIdentifier, failure) {
+    if (failure.unavailableReasonCode !== "execution-timeout" ||
+        !["deny-dangerous", "deny-git-mutations"].includes(hookIdentifier))
+        return failure;
+    return {
+        ...failure,
+        userFacingReason: "The policy check timed out before it finished. The proposed command did not run. Retry the same command",
+    };
+}
 /**
  * Report one launcher failure through existing provider recovery or the legacy fallback.
  * Returns the host status; shared-runtime loading errors propagate to the caller.
@@ -458,10 +464,11 @@ function reportUnavailableWithoutAdapter(mode, hookIdentifier, phase, failure) {
  * @param adapter - resolved provider adapter when one was available
  * @param contract - validated managed launch contract when present
  * @param hookIdentifier - registered hook that could not run
- * @param failure - startup failure and any Stop or Antigravity Gruff phase context needed for delivery
+ * @param launchFailure - startup failure and any Stop or Antigravity Gruff phase context needed for delivery
  * @returns the exit status after the failure is delivered through the selected channel
  */
-export async function reportNativeLauncherUnavailable(mode, adapter, contract, hookIdentifier, failure) {
+export async function reportNativeLauncherUnavailable(mode, adapter, contract, hookIdentifier, launchFailure) {
+    const failure = policyTimeoutAdvice(hookIdentifier, launchFailure);
     const stopContext = failure.stopContext ?? null;
     const antigravityGruffPhase = failure.antigravityGruffPhase ?? null;
     if (mode.startsWith("antigravity:post-turn:"))
@@ -508,6 +515,9 @@ function renderNativeLegacyPolicyExecution(mode, execution, hookIdentifier) {
     if (status !== 0 && !(mode === "policy" && status === 2)) {
         return reportNativeHookUnavailable(mode, `policy exited with status ${status} without a decision`, hookIdentifier);
     }
+    const claudeStatus = registeredClaudePolicyStatus(mode, execution, hookIdentifier);
+    if (claudeStatus !== null)
+        return claudeStatus;
     // An empty reply adds nothing to the caller's output.
     if (execution.stdout.length > 0)
         process.stdout.write(execution.stdout);
@@ -516,27 +526,43 @@ function renderNativeLegacyPolicyExecution(mode, execution, hookIdentifier) {
         process.stderr.write(execution.stderr);
     return status;
 }
-/** Emit only bounded context from a successful timing evaluator, preserving every permission decision. */
-function renderTimingContext(execution, mode) {
-    const text = execution.stdout;
-    if (!execution.timedOut &&
-        !execution.launchError &&
-        execution.status === 0 &&
-        !execution.hasExceededOutputLimit &&
-        !execution.hasInvalidUtf8Output &&
-        text.length > 0 &&
-        text.length <= 4096 &&
-        !/[\x00-\x1f\x7f]/u.test(text)) {
-        process.stdout.write(JSON.stringify(mode === "timing-antigravity"
-            ? { injectSteps: [{ systemMessage: { systemMessage: text } }] }
-            : {
-                hookSpecificOutput: {
-                    hookEventName: "PreToolUse",
-                    additionalContext: text,
-                },
-            }) + "\n");
+/** Use the saved Claude operands because other hosts can inherit CLAUDE_PROJECT_DIR. */
+function registeredClaudePolicyStatus(mode, execution, hookIdentifier) {
+    if (mode !== "policy" ||
+        process.argv[3] !== "CLAUDE_PROJECT_DIR" ||
+        process.argv[4] !== ".claude/settings.json")
+        return null;
+    if (execution.status === 0) {
+        // Claude reads stdout as the hook's reply, so an allow must leave it empty. Node writes start-up notices such as
+        // `Debugger listening` to stderr. They carry no decision, so the caller passes them on.
+        if (execution.stdout === "")
+            return null;
+        return reportNativeHookUnavailable(mode, "policy returned unexpected output for an allow", hookIdentifier);
     }
-    return 0;
+    return writeRegisteredClaudeRefusal(execution) ? 0 : null;
+}
+/** The bootstrap exits immediately. A refusal needs a complete synchronous write to survive that exit. */
+function writeRegisteredClaudeRefusal(execution) {
+    if (execution.stdout !== "" ||
+        execution.stderr.includes("Policy hook unavailable:"))
+        return false;
+    const match = /^BLOCKED: (Policy (?:destructive|repository|secret|unchecked|deny-dangerous|deny-git-mutations): [^\r\n]+)\n$/u.exec(execution.stderr);
+    if (!match || match[0] !== execution.stderr)
+        return false;
+    const bytes = Buffer.from(JSON.stringify({
+        hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: match[1],
+        },
+    }) + "\n");
+    try {
+        return writeSync(1, bytes) === bytes.length;
+    }
+    catch {
+        // The caller retains the original exit-2 refusal if stdout is closed.
+        return false;
+    }
 }
 /** Distinguish an Antigravity Gruff phase context from a managed Stop context. */
 function isAntigravityGruffContext(context) {
@@ -591,8 +617,6 @@ function launcherFailureForProcessError(execution, launchTimeout) {
  * @returns the host-facing status after the result or failure has been delivered
  */
 export async function renderNativeHookExecutionResult(mode, adapter, contract, execution, launchTimeout, hookIdentifier, invocationContext = null) {
-    if (["timing-codex", "timing-claude", "timing-antigravity"].includes(mode))
-        return renderTimingContext(execution, mode);
     const { stopContext, antigravityGruffPhase } = splitInvocationContext(invocationContext);
     const processError = launcherFailureForProcessError(execution, launchTimeout);
     if (processError !== null) {

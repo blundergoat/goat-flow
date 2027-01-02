@@ -5117,6 +5117,12 @@ body {
 .gf-hooks-panel {
   padding: 16px;
 }
+/* An upgrade result has one kept file or project line per row, and their paths can be long. */
+.gf-hooks-result {
+  margin-bottom: 14px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 .gf-hooks-alert {
   padding: 14px 16px;
   border-color: var(--red-border);
@@ -5296,6 +5302,10 @@ body {
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.45;
+}
+.gf-hook-needs {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
 }
 .gf-hook-coverage,
 .gf-hook-meta {

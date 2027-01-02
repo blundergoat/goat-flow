@@ -69,7 +69,6 @@ For a new skill or a material behavioural change to an existing skill, this chec
 - [ ] Frontmatter has `goat-flow-skill-version: CURRENT_VERSION` and trigger-only `description`. Replace `CURRENT_VERSION` with the current quoted release value.
 - [ ] `description` is CSO-optimised (Context Search Optimization): "Use when [trigger]", not a workflow summary
 - [ ] Keywords throughout for search (error messages, symptoms, tool names)
-- [ ] `When to Use` states the core principle in 1–2 sentences
 - [ ] Addresses specific baseline failures identified in RED
 - [ ] One excellent example - not multi-language dilution
 - [ ] Run scenarios WITH the skill. Check the expected result and confirm the control stays unchanged.

@@ -134,16 +134,20 @@ after(() => {
  * Registers the project root for teardown after the test run.
  *
  * @param spec - Exact learning-loop bucket files to write before extraction.
+ * @param now - Clock that decides each file's review age; defaults to the shared fixture clock.
  * @returns The stats report built from the seeded project.
  */
-export function loadReport(spec: Parameters<typeof makeFixtureRepo>[0]) {
+export function loadReport(
+  spec: Parameters<typeof makeFixtureRepo>[0],
+  now: Date = pinnedNow,
+) {
   const fixtureProjectRoot = makeFixtureRepo(spec);
   disposableProjectDirectories.push(fixtureProjectRoot);
   const projectFiles = createFS(fixtureProjectRoot);
   const configState = stubConfig();
   return buildStatsReport({
-    footguns: extractFootgunFacts(projectFiles, configState, pinnedNow),
-    lessons: extractLessonsFacts(projectFiles, configState, pinnedNow),
+    footguns: extractFootgunFacts(projectFiles, configState, now),
+    lessons: extractLessonsFacts(projectFiles, configState, now),
     decisions: buildDecisionsSection(
       projectFiles,
       configState.config.decisions.path,

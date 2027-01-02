@@ -368,7 +368,10 @@ function validateDispositionPlacement(
   }
 }
 
-/** Require an unconfirmed title and useful next check before an unresolved item can appear beside established findings. */
+/**
+ * Require an unconfirmed title and useful next check before an unresolved item can appear beside established findings.
+ * The violation prints only what is missing, with the bars that separate finding fields, so it can be pasted into the finding line.
+ */
 function validateUnresolvedFinding(
   definition: FindingDefinition,
   violations: ReviewValidationViolation[],
@@ -376,18 +379,28 @@ function validateUnresolvedFinding(
   const text = definition.text ?? "";
   const title =
     text.match(FINDING_PREFIX)?.[0].match(/\*\*([^*]+)\*\*/u)?.[1] ?? "";
+  const missing: string[] = [];
   // A patch request or missing evidence capsule would present uncertainty as an established defect.
-  if (
-    !/^Unconfirmed:\s*\S/u.test(title) ||
-    !["needs-decision", "needs-signal"].includes(definition.action) ||
-    !/\|\s*Missing proof:\s*[^|\s][^|]*(?=\s*(?:\||$))/u.test(text) ||
-    !/\|\s*Next check:\s*[^|\s][^|]*(?=\s*(?:\||$))/u.test(text)
-  )
+  if (!/^Unconfirmed:\s*\S/u.test(title))
+    missing.push("the title **Unconfirmed: …**");
+  if (!["needs-decision", "needs-signal"].includes(definition.action))
+    missing.push("the action needs-decision or needs-signal");
+  const fields = ["Missing proof", "Next check"]
+    .filter(
+      (label) =>
+        !new RegExp(
+          `\\|\\s*${label}:\\s*[^|\\s][^|]*(?=\\s*(?:\\||$))`,
+          "u",
+        ).test(text),
+    )
+    .map((label) => `| ${label}: …`);
+  if (fields.length > 0) missing.push(fields.join(" "));
+  if (missing.length > 0)
     addViolation(
       violations,
       "integrity-format",
       definition.line,
-      `${definition.id} unresolved needs an Unconfirmed: title, needs-decision/needs-signal action, Missing proof, and Next check`,
+      `${definition.id} is unresolved and still needs: ${missing.join(", ")}`,
     );
 }
 
@@ -455,14 +468,21 @@ function validateRefuterOutcomes(
       counts[3] <= availableLeads.length,
       "verified refuter leads cannot exceed active confirmed/adjusted IDs outside the submitted outcomes",
     );
+    // A second model that could not check a locally proven finding adds no doubt about it.
+    const stillUnresolved = Object.keys(outcomes).filter(
+      (id) =>
+        outcomes[id] === "unresolved" &&
+        integrity.finalDispositions?.[id] === "unresolved",
+    );
     requireAuthority(
-      tally.unresolved > 0 === integrity.flags.has("cross-model-unresolved"),
-      "cross-model-unresolved must match host-accepted unresolved refuter outcomes",
+      stillUnresolved.length > 0 ===
+        integrity.flags.has("cross-model-unresolved"),
+      "cross-model-unresolved must match findings that the refuter and the final map both leave unresolved",
     );
     requireDegradationReferences(
       integrity,
       "cross-model-unresolved",
-      Object.keys(outcomes).filter((id) => outcomes[id] === "unresolved"),
+      stillUnresolved,
       violations,
     );
     validateRefuterTags(outcomes, definitions);
@@ -520,11 +540,13 @@ function tallyRefuterOutcomes(
       "Refuter outcomes needs R-IDs and confirmed/refuted/unresolved values",
     );
     const disposition = integrity.finalDispositions?.[id];
+    const allowed = {
+      confirmed: ["confirmed", "adjusted"],
+      refuted: ["refuted"],
+      unresolved: ["confirmed", "adjusted", "unresolved"],
+    }[outcome];
     requireAuthority(
-      disposition &&
-        (outcome === "confirmed"
-          ? ["confirmed", "adjusted"].includes(disposition)
-          : disposition === outcome),
+      disposition && allowed.includes(disposition),
       `${id} refuter outcome conflicts with its final disposition`,
     );
     tally[outcome] += 1;
@@ -593,7 +615,11 @@ function validateActiveProvenance(
       .sort(),
   );
   // No bot activity or unavailable ingestion grants no bot-derived tags; ingestion failure must stay distinct from an empty successful response.
-  if (field.value === "no-automated-review-present" || field.value === "n/a") {
+  if (
+    field.value === "no-automated-review-present" ||
+    field.value === "n/a" ||
+    integrity.flags.has("automated-review-uningested")
+  ) {
     validateAbsentPrProvenance(field, integrity, ids, violations);
     return;
   }

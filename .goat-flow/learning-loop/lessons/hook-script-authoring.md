@@ -1,9 +1,33 @@
 ---
 category: hook-script-authoring
-last_reviewed: 2026-12-06
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** The generated hook script and its helpers as code - ShellCheck on generated bodies, regex placement, template delimiters, helper dependencies, and PATH assumptions. Driving a hook with payloads is [hook-probe-testing.md](hook-probe-testing.md); coverage strategy is [hook-testing.md](hook-testing.md). What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md).
+
+## Lesson: Check the whole refusal and the listeners left on the output stream
+
+**Status:** active | **Created:** 2027-01-02 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Before a bootstrap exits, wait for the last write and release its temporary error listener on success.
+**Trigger phase:** ACT | **Caught at:** VERIFY
+
+**Prevention:** Delay the reader, compare all 9,000 bytes and count error listeners before and after the call. See `test/unit/run-hook.test.ts` (search: `slow host has the whole refusal`) and `src/hooks/run-hook.mts` (search: `function replySent`).
+
+**What happened:** I applied a launcher change whose test sent just 29 bytes. With a slow reader the old launcher delivered zero of 9,000 bytes. The first fix waited for the reply but left an error listener attached after a successful write.
+
+---
+
+## Lesson: Resolve only relative edits from the tool's working folder
+
+**Status:** active | **Created:** 2026-12-26 | **Evidence:** OBSERVED
+**Decision changed:** Check absolute edits and Git's changed files separately before rejecting an edit with a missing working folder.
+**Trigger phase:** ACT | **Caught at:** VERIFY
+
+**Prevention:** Apply the folder check only to relative names. Check the analyzer's file list as well as the result. See `src/hooks/gruff/scope.mts` (search: `export function selectedPaths`) and `test/integration/gruff-code-quality-ownership.test.ts` (search: `keeps absolute edits and Git inventory`).
+
+**What happened:** I rejected the whole request when Gruff could not use the edit folder. A pathless edit then reported a clean result without checking any of the 40 files Git had identified.
+
+---
 
 ## Lesson: Shorter generated hooks need complete file replacement
 
@@ -22,12 +46,22 @@ last_reviewed: 2026-12-06
 **Status:** active | **Created:** 2026-12-06 | **Evidence:** ACTUAL_MEASURED
 **Decision changed:** Check the generator's exit before testing either runtime copy.
 **Trigger phase:** ACT | **Caught at:** VERIFY
+**Incident count:** 5 | **Latest occurrence:** 2026-12-31
+**Severity:** INTEGRATION
 
-**Prevention:** Generate the hook runtime and run the hook typecheck before testing its installed copies.
+**Prevention:** Use explicit ASCII character classes in hook patterns. Generate the runtime, then lint and typecheck the source before testing either copy.
 
 A Gruff capability parser used shorthand whitespace and digit classes. The generator rejected both, and the first integration run exercised the previous runtime. Explicit ASCII classes allowed generation to finish. Run the suites only after generation succeeds. See `scripts/generate-hook-runtime.mjs` (search: `checkHookRegexPatterns`) and `src/hooks/gruff/analyzer.mts` (search: `parseCapabilities`).
 
 Generation transpiles the hook. Typecheck also caught two callers passing an argument list to the old failure formatter. Run `npm run typecheck` after generation, then exercise the fatal and unreadable replies. See `src/hooks/gruff/feedback.mts` (search: `failedAnalysis`).
+
+**Recurrence 2026-12-31:** I used a Unicode control-character class in the filename filter for Stop warnings. The generator rejected it, but I had piped its output through `tail`, which hid the failed exit. The next suites tested the old runtime and still showed all nine new failures. Run the generator without a pipe, or check its exit first. See `src/hooks/post-turn/scanner.mts` (search: `function findingTarget`).
+
+**Recurrence 2026-12-26:** I ran `npm run typecheck` after changing Gruff but before generating its runtime. The stale-copy check stopped the hook typecheck before the compiler ran. For an early source check, run `tsc -p tsconfig.hooks.json --noEmit`. Generate both copies before running the full typecheck. See `package.json` (search: `"typecheck:hooks"`).
+
+**Recurrence 2026-12-20:** I used a shorthand digit class in the Gruff version check. The generator stopped before writing either copy. Replacing it with `[0-9]` allowed generation and typechecking to finish. ESLint then flagged the routing branches, so I separated probe failures from eligible scans. See `src/hooks/gruff/feedback.mts` (search: `supportsTypeScriptModules`, `probeFailure` and `scanEligibleFile`).
+
+**Recurrence 2026-12-20:** I tried to run the policy evaluator directly from TypeScript. Its GitHub classifier loads `../gh-graphql-read.cjs` relative to the module, and that helper ships beside the generated runtime. Run policy probes from `workflow/hooks/` or the installed copy after generation. ESLint also caught three functions over the complexity limit before the entrypoint tests ran. See `src/hooks/deny-dangerous/github-command.mts` (search: `createRequire(import.meta.url)`) and `src/hooks/policy-evaluation.mts` (search: `policySelfTest`).
 
 ---
 
@@ -119,13 +153,17 @@ Evidence: `src/hooks/post-turn/controller.mts` (search: `captureHookProcessUntil
 
 ## Lesson: Restricted-PATH hook fixtures break helpers that shell out
 
-**Status:** active | **Created:** 2026-07-03
+**Status:** active | **Created:** 2026-07-03 | **Incident count:** 2 | **Latest occurrence:** 2026-12-20
+**Decision changed:** To simulate a missing executable, point PATH at an empty directory and verify how the child reports the error.
+**Trigger phase:** ACT
 
 **Prevention:** When a hook self-test restricts PATH to hide one binary, first check which branch of the code under test can reach a PATH lookup for that binary. If the branch short-circuits earlier (env/config override present returns before the PATH search), append the real PATH - `PATH="$tmp/empty-bin:$PATH"` - so shell-out helpers keep working; keep the bare restricted PATH only for assertions that genuinely exercise PATH-based discovery. Evidence anchors: `src/hooks/gruff/analyzer.mts` (search: `An explicit but unusable override ends discovery`), `test/fixtures/hooks-bash/workflow/hooks/gruff-code-quality.sh` (search: `config_binary_override`).
 
 **What happened:** The gruff-code-quality self-test isolates binary discovery with `PATH="$tmp/empty-bin"` so a system-installed `gruff-py` cannot leak into assertions. The new repo-owned config override (`hooks.gruff-code-quality.binaries.<lang>`) parses `.goat-flow/config.yaml` with `awk`. Under the restricted PATH, `awk` was not found; the command substitution's `2>/dev/null || true` swallowed the failure, the parser returned empty, and the config-override self-test failed with an empty value while the production code path was actually correct.
 
 **Root cause:** Restricted-PATH fixtures constrain every external command in the function under test, not just the binary the fixture means to hide. A helper that shells out (`awk`, `sed`, `git`) silently degrades when the fixture PATH omits it, and fail-soft error handling converts the missing tool into a wrong answer instead of a visible error.
+
+**Recurrence (2026-12-20):** On Linux, putting a regular file in PATH made Node throw `ENOTDIR` synchronously. That repeated the existing mock and missed the preview bug. With an empty directory, the child emitted `ENOENT` asynchronously. The preview had reported a policy block even though Git never started. The regression test checks the preview exit and both native denials in `test/integration/hooks-check.test.ts` (search: `missing Git fails an alias preview`).
 
 ---
 

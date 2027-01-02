@@ -1,7 +1,7 @@
 /** Replay the exact AGY registration in a disposable Git project, including both halves of deferred Gruff feedback. */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -25,7 +25,44 @@ import {
   readAllHookStates,
 } from "../../src/cli/server/hook-registrar.js";
 import { hookSupportGateAfterLocalProof } from "../../src/cli/server/hook-runtime-proof.js";
-import { selectTimingMilestone } from "../../src/hooks/milestone-timing-state.mjs";
+
+// Writes an empty registration file and spawns the shipped bootstrap with cached arguments.
+it("ignores only the cached Antigravity reminder when its registration is gone", (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "goat-retired-AGY-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const directory = join(root, ".agents");
+  mkdirSync(directory);
+  writeFileSync(join(directory, "hooks.json"), "{}");
+  const hooks = join(import.meta.dirname, "../../workflow/hooks");
+  for (const [script, mode, silent] of [
+    ["milestone-timing", "timing-antigravity", true],
+    ["milestone-timing", "timing-codex", false],
+    ["deny-dangerous", "timing-antigravity", false],
+    ["deny-git-mutations", "timing-antigravity", false],
+  ] as const) {
+    const args = [
+      join(hooks, "antigravity-hook-bootstrap.cjs"),
+      `.goat-flow/hooks/${script}.mjs`,
+      mode,
+      "CLAUDE_PROJECT_DIR",
+      ".agents/hooks.json",
+      ".goat-flow/hooks/run-hook.mjs",
+    ];
+    const result = spawnSync(process.execPath, args, {
+      cwd: directory,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: root },
+      input: "{}",
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    const context = `${script} / ${mode}`;
+    assert.equal(result.status, 0, `${context} — ${result.stderr}`);
+    assert.equal(result.stderr, "", context);
+    // Antigravity reports an unavailable guard as a JSON denial with exit status zero.
+    if (silent) assert.equal(result.stdout, "", context);
+    else assert.equal(JSON.parse(result.stdout).decision, "deny", context);
+  }
+});
 
 it("delivers AGY feedback once per conversation, bounds Stop and verifies each installed handler", (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "goat-AGY-test-")));
@@ -34,7 +71,7 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
   const directory = join(root, ".agents");
   mkdirSync(directory);
   writeFileSync(join(directory, "hooks.json"), "{}");
-  const hooks = ["gruff-code-quality", "milestone-timing", "post-turn-safety"];
+  const hooks = ["gruff-code-quality", "post-turn-safety"];
   for (const id of hooks) applyHookState(id, true, root);
   const config = JSON.parse(
     readFileSync(join(directory, "hooks.json"), "utf8"),
@@ -82,23 +119,6 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
       }),
     );
   }
-  /** A quiet timing hook sends no bytes. Gruff must acknowledge an edit with a JSON object. */
-  const timing = () => invoke("milestone-timing", "PreInvocation").reply;
-  assert.equal(timing(), null);
-  const plans = join(root, ".goat-flow", "plans", "trial");
-  mkdirSync(plans, { recursive: true });
-  const milestone = join(plans, "M01-clock.md");
-  writeFileSync(
-    milestone,
-    "# M01: Clock\n\n**Status:** in-progress\n\n## Objective\n\nUse one clock.\n",
-  );
-  selectTimingMilestone(root, "antigravity", "test-one", milestone);
-  assert.match(
-    timing().injectSteps[0].systemMessage.systemMessage,
-    /M01-clock\.md/u,
-  );
-  assert.equal(timing(), null);
-
   /** Consume pending edits for one conversation and return its model feedback. */
   const gruff = (conversationId: string) =>
     invoke("gruff-code-quality", "PreInvocation", { conversationId }).reply;
@@ -123,19 +143,26 @@ it("delivers AGY feedback once per conversation, bounds Stop and verifies each i
   );
   assert.deepEqual(gruff("test-two"), {});
   const report = gruff("test-one").injectSteps[0].systemMessage.systemMessage;
-  assert.match(report, /edit_file\.ts/u);
-  assert.match(report, /write_file\.ts/u);
-  assert.doesNotMatch(report, /do not persist/u);
+  // Either queued edit can be the example for the shared TypeScript repair.
+  assert.equal(report.match(/(?:edit|write)_file\.ts/gu)?.length, 1, report);
+  assert.equal(
+    report.match(/\[analyzer-config-missing\]/gu)?.length,
+    1,
+    report,
+  );
+  assert.match(report, /2 files unchecked.*Add \.gruff-ts\.yaml/u);
+  assert.match(report, /0\/2 completed; 2 skipped/u);
+  assert.doesNotMatch(report, /do not persist|omitted/u);
   assert.deepEqual(gruff("test-one"), {});
   assert.deepEqual(readdirSync(queue), []);
 
   // A Git fallback would pick up this untracked file even though neither conversation edited it.
   writeFileSync(join(root, "unrelated.ts"), "export const unrelated = true;\n");
 
-  // A corrupt marker must not discard valid edits on either side of it.
-  for (const name of ["first", "second", "third"]) {
+  // Distinct language repairs keep both surviving paths visible whichever marker gets corrupted.
+  for (const name of ["first.py", "second.go", "third.php"]) {
     invoke("gruff-code-quality", "PostToolUse", {
-      toolCall: { name: "edit_file", args: { Path: join(root, name + ".ts") } },
+      toolCall: { name: "edit_file", args: { Path: join(root, name) } },
     });
   }
   const queued = readdirSync(queue);
@@ -221,11 +248,7 @@ function assertAntigravityGruffExpiryOutcomes(
     elevenMinutesAgo,
     elevenMinutesAgo,
   );
-  const ownerExpiredReply = gruff("test-one") as {
-    injectSteps?: Array<{ systemMessage: { systemMessage: string } }>;
-  };
-  const ownerExpiredText =
-    ownerExpiredReply.injectSteps?.[0]?.systemMessage.systemMessage ?? "";
+  const ownerExpiredText = systemMessage(gruff("test-one"));
   assert.match(ownerExpiredText, /gruff-code-quality: INCOMPLETE/u);
   assert.match(ownerExpiredText, /expired-edit-queue/u);
   assert.doesNotMatch(ownerExpiredText, /expired\.ts|unrelated\.ts/u);
@@ -253,11 +276,7 @@ function assertAntigravityGruffExpiryOutcomes(
   );
   const noticeText = readFileSync(join(queue, noticeFiles[0]!), "utf8");
   assert.doesNotMatch(noticeText, /test-one|expired-sibling\.ts/u);
-  const ownerAfterSiblingReply = gruff("test-one") as {
-    injectSteps?: Array<{ systemMessage: { systemMessage: string } }>;
-  };
-  const ownerAfterSiblingText =
-    ownerAfterSiblingReply.injectSteps?.[0]?.systemMessage.systemMessage ?? "";
+  const ownerAfterSiblingText = systemMessage(gruff("test-one"));
   assert.match(ownerAfterSiblingText, /gruff-code-quality: INCOMPLETE/u);
   assert.match(ownerAfterSiblingText, /expired-edit-queue/u);
   assert.doesNotMatch(
@@ -276,16 +295,13 @@ function assertAntigravityGruffExpiryOutcomes(
     elevenMinutesAgo,
     elevenMinutesAgo,
   );
+  // This conversation already heard that TypeScript has no config, so a Rust file shows that the fresh path arrived.
   invoke("gruff-code-quality", "PostToolUse", {
-    toolCall: { name: "edit_file", args: { Path: join(root, "fresh.ts") } },
+    toolCall: { name: "edit_file", args: { Path: join(root, "fresh.rs") } },
   });
-  const combinedReply = gruff("test-one") as {
-    injectSteps?: Array<{ systemMessage: { systemMessage: string } }>;
-  };
-  const combinedText =
-    combinedReply.injectSteps?.[0]?.systemMessage.systemMessage ?? "";
-  assert.match(combinedText, /expired-edit-queue/u);
-  assert.match(combinedText, /fresh\.ts/u);
+  const combinedText = systemMessage(gruff("test-one"));
+  assert.equal(combinedText.match(/expired-edit-queue/gu)?.length, 1);
+  assert.match(combinedText, /fresh\.rs/u);
   assert.doesNotMatch(combinedText, /stale\.ts|unrelated\.ts/u);
   assert.deepEqual(readdirSync(queue), []);
 
@@ -606,31 +622,21 @@ it("recovers interrupted Antigravity Gruff claims without duplicating a live own
     {},
   );
 
-  assertInstalledGruffLauncherFailures({
+  const fixture = {
     queue,
     tracked,
     controlFile,
     readyFile,
     callsLog,
     invokeSync,
-  });
-
-  assertQueueRecoveryEdgeCases({
-    queue,
-    tracked,
-    controlFile,
-    readyFile,
-    callsLog,
-    invokeSync,
-  });
+  };
+  assertManagedCoverage(root, fixture);
+  assertInstalledGruffLauncherFailures(fixture);
+  assertQueueRecoveryEdgeCases(fixture);
 });
 
-/**
- * Compare installed PreInvocation, PostToolUse and unknown-event launcher failure replies, including post-timeout M13 claim recovery.
- *
- * Writes analyzer control state and spawns the installed Antigravity Gruff hook commands against the disposable queue.
- */
-function assertInstalledGruffLauncherFailures(options: {
+/** Shared controls for the registered launcher and interrupted queue cases. */
+type GruffFixture = {
   queue: string;
   tracked: string;
   controlFile: string;
@@ -641,15 +647,82 @@ function assertInstalledGruffLauncherFailures(options: {
     extra: Record<string, unknown>,
     envExtra?: Record<string, string>,
   ) => { reply: Record<string, unknown> | null; stderr: string };
-}): void {
+};
+
+/** Extract the first injected Antigravity system message string from a hook reply. */
+const systemMessage = (reply: Record<string, unknown> | null) =>
+  (
+    reply?.injectSteps as
+      Array<{ systemMessage?: { systemMessage?: string } }> | undefined
+  )?.[0]?.systemMessage?.systemMessage ?? "";
+
+/**
+ * Check a fresh file alongside the 21 expired edits. Spawns the managed child and drains its disposable queue.
+ */
+function assertManagedCoverage(root: string, fixture: GruffFixture) {
+  const { tracked, queue, invokeSync } = fixture;
+  const conversationId = "count-owner";
+  const hash = createHash("sha256").update(conversationId).digest("hex");
+  for (let i = 0; i < 20; i++) {
+    const notice = hash + "-" + randomUUID() + ".expired.json";
+    writeFileSync(join(queue, notice), "{", { mode: 0o600 });
+  }
+  const pending = join(queue, hash + "-" + randomUUID() + ".json");
+  const old = new Date(Date.now() - 11 * 60_000);
+  writeFileSync(pending, "[]", { mode: 0o600 });
+  utimesSync(pending, old, old);
+  assert.deepEqual(
+    invokeSync("PreInvocation", { conversationId: "other" }).reply,
+    {},
+  );
+  const toolCall = { name: "edit_file", args: { Path: tracked } };
+  assert.deepEqual(
+    invokeSync("PostToolUse", { conversationId, toolCall }).reply,
+    {},
+  );
+
+  const script = join(process.cwd(), "workflow/hooks/gruff-code-quality.mjs");
+  const scan = spawnSync(process.execPath, [script], {
+    cwd: root,
+    env: {
+      ...process.env,
+      GOAT_FLOW_HOOK_PROVIDER: "antigravity",
+      GOAT_FLOW_HOOK_PROVIDER_MODE: "pre-invocation",
+      GOAT_FLOW_HOOK_ADAPTER_VERSION: "2",
+      GOAT_FLOW_HOOK_EVENT: "post-tool",
+    },
+    input: JSON.stringify({
+      hookEventName: "PreInvocation",
+      cwd: root,
+      conversationId,
+    }),
+    encoding: "utf8",
+  });
+  assert.equal(scan.status, 0, scan.stderr);
+  const result = JSON.parse(scan.stdout);
+  assert.deepEqual(result.coverage, {
+    status: "partial",
+    attemptedUnits: 22,
+    completedUnits: 1,
+    skippedUnits: 21,
+  });
+  const codes = result.findings.map((item: { code: string }) => item.code);
+  assert.equal(
+    codes.filter((code: string) => code === "expired-edit-queue").length,
+    1,
+  );
+  assert.ok(codes.includes("docs.missing-exported-function-doc"));
+  assert.deepEqual(invokeSync("PreInvocation", { conversationId }).reply, {});
+}
+
+/**
+ * Compare installed PreInvocation, PostToolUse and unknown-event launcher failure replies, including post-timeout M13 claim recovery.
+ *
+ * Writes analyzer control state and spawns the installed Antigravity Gruff hook commands against the disposable queue.
+ */
+function assertInstalledGruffLauncherFailures(options: GruffFixture): void {
   const { queue, tracked, controlFile, readyFile, callsLog, invokeSync } =
     options;
-  /** Extract the first injected Antigravity system message string from a hook reply. */
-  const systemMessage = (reply: Record<string, unknown> | null) =>
-    (
-      reply?.injectSteps as
-        Array<{ systemMessage?: { systemMessage?: string } }> | undefined
-    )?.[0]?.systemMessage?.systemMessage ?? "";
 
   // Real installed launcher timeout during analysis delivers UNAVAILABLE [execution-timeout] and leaves M13 claim recoverable.
   assert.deepEqual(
@@ -753,26 +826,9 @@ function assertInstalledGruffLauncherFailures(options: {
  *
  * Writes synthetic queue files, updates control settings, temporarily locks queue permissions on POSIX, and invokes the hook command.
  */
-function assertQueueRecoveryEdgeCases(options: {
-  queue: string;
-  tracked: string;
-  controlFile: string;
-  readyFile: string;
-  callsLog: string;
-  invokeSync: (
-    event: "PostToolUse" | "PreInvocation",
-    extra: Record<string, unknown>,
-    envExtra?: Record<string, string>,
-  ) => { reply: Record<string, unknown> | null; stderr: string };
-}): void {
+function assertQueueRecoveryEdgeCases(options: GruffFixture): void {
   const { queue, tracked, controlFile, readyFile, callsLog, invokeSync } =
     options;
-  /** Extract the first injected Antigravity system message string from a hook reply. */
-  const systemMessage = (reply: Record<string, unknown> | null) =>
-    (
-      reply?.injectSteps as
-        Array<{ systemMessage?: { systemMessage?: string } }> | undefined
-    )?.[0]?.systemMessage?.systemMessage ?? "";
 
   // 6. Damaged abandoned claim, expired createdAt claim, and abandoned .claiming staging records behave safely.
   const convHash = createHash("sha256").update("conv-live").digest("hex");
@@ -1061,11 +1117,7 @@ function assertInstalledHookProof(root: string, hooks: readonly string[]) {
     );
   for (const id of hooks)
     assert.equal(localGate(id), "scenario-unverified", id);
-  for (const scenarioGroup of [
-    "timing-hook",
-    "gruff-hook",
-    "post-turn-hook",
-  ] as const) {
+  for (const scenarioGroup of ["gruff-hook", "post-turn-hook"] as const) {
     const proof = verifyManagedConfiguredHook({
       projectPath: root,
       agent: "antigravity",

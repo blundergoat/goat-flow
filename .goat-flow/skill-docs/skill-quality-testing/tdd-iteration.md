@@ -17,7 +17,7 @@ Load this file before creating a skill or materially changing its behaviour. Mat
 
 > **No new skill or material behavioural rule without a failing test first.**
 
-This applies to new skills and material behaviour edits. Without a failing baseline, rules reflect assumed rather than observed failure.
+Without a failing baseline, rules reflect assumed rather than observed failure.
 
 Behaviour-neutral typo, link, citation, and formatting corrections do not need a full RED/GREEN pressure loop. Give them a focused contract or comparison that proves the intended behaviour stayed unchanged.
 
@@ -143,13 +143,11 @@ Format (two columns):
 
 | Excuse | Reality |
 |--------|---------|
-| "The changes are small enough to skip X" | Small changes have the highest defect density per line. |
 | "Subagents would be ceremony here." | When the task requires independent reviewers, dispatch them or report the missing review. |
-| "I already know the answer without doing X" | Overconfidence guarantees issues. Do it anyway. |
 | "Keep the draft visible while establishing RED" | It contaminates the baseline. Freeze it outside evaluator context, then rewrite in place after RED. |
 | “I followed Mode 2's more specific "Skip Phase 3".” | Select the mode from the request before applying that mode’s stop rule. |
 
-**Never invent rows.** Each row must come from a rationalisation captured verbatim during RED or REFACTOR. Fabricated rows miss real pressure points and foreclose none.
+**Never invent rows.** Each row must come from a rationalisation captured verbatim during RED or REFACTOR.
 
 ## Four pressure-hardening techniques
 
@@ -233,10 +231,10 @@ The response type names the fix:
 
 ## Dispatch protocol
 
-1. Use one isolated evaluator and self-contained prompt per iteration: a fresh authorised delegated call or a clean session.
-2. **RED**: the subagent has **no access** to the skill under test. Zero skill context. The scenario prompt must say "IMPORTANT: Choose and act on the supplied test case" so the subagent doesn't treat it as a quiz.
-3. **GREEN / REFACTOR**: include the SKILL.md content inline in the prompt (simulates runtime skill loading).
-4. **Capture every rationalisation verbatim** - paraphrasing destroys the signal. "Tests after" and "manually tested it" are different rationalisations even though they rhyme.
+1. Use one isolated evaluator and self-contained prompt per iteration: a fresh authorised delegated call or a clean session. State the run's tool-call allowance in the prompt: up to 20 when it must complete a task in a project, five when it only decides from supplied text. Exceed 20 only when a measured walk-through of the task sets the allowance: its call count plus a quarter.
+2. **RED**: the subagent has **no access** to the skill under test. The scenario prompt must say "IMPORTANT: Choose and act on the supplied test case" so the subagent doesn't treat it as a quiz.
+3. **GREEN / REFACTOR**: include the SKILL.md content inline in the prompt.
+4. **Capture every rationalisation verbatim** - paraphrasing destroys the signal. "Tests after" and "manually tested it" are different rationalisations.
 5. **Identify the run:** record provider/model/class, runner/version, reasoning/config, skill hash, trial count, runtime, and cost; use `unknown`, never infer.
 6. **One subagent, one scenario.** Running multiple scenarios in one subagent call contaminates responses.
 7. **Before retirement, classify capability versus preference.** Run repeated model-scoped ablations: capability success applies only to the named provider/model/config; keep a preference while its convention remains and retain the corpus as a reintroduction guard. Qualification is target-specific, not source-release proof.

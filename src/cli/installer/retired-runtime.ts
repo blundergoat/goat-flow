@@ -1,11 +1,19 @@
 /**
- * Plan cleanup of retired hook files and renamed playbooks.
- * An ordinary install keeps edited copies unless the user names the exact path for removal.
+ * Plan cleanup of retired hook files, renamed playbooks and skill references goat-flow does not ship.
+ * An ordinary install keeps edited hook files and playbooks unless the user names the exact path for removal.
  * Shared runtime files must stay until every provider has stopped using them.
+ *
+ * Skill references are different: install deletes any Markdown there that goat-flow does not ship, even a file the team wrote.
  */
-import { readFileSync, unlinkSync } from "node:fs";
+import {
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+} from "node:fs";
 import { basename, join } from "node:path";
-import { getAgentProfiles } from "../agents/registry.js";
+import { getAgentProfile, getAgentProfiles } from "../agents/registry.js";
 import {
   resolveAuthorityDecision,
   type ManagedSetupAuthority,
@@ -13,14 +21,70 @@ import {
 import type { ManagedSetupPreviewFile } from "../managed-setup-preview.js";
 import type { ManagedInstallStateV2 } from "../managed-setup-state.js";
 import { readManagedTargetEvidence } from "../managed-setup-write-set.js";
+import { getSkillFiles, loadManifest } from "../manifest/manifest.js";
 import type { AgentId } from "../types.js";
+import { unlistedSkillReferences } from "./skill-references.js";
 import {
   isUserOwnedPlaybook,
   keptRetiredFileAdvice,
   RENAMED_PLAYBOOKS,
   RETIRED_PATHS,
   RETIRED_RUNTIME_PATHS,
+  RETIRED_TIMING_PATHS,
 } from "../retired-paths.js";
+
+/** Find the retired state directory or return null. @throws when an ancestor is unsafe or unreadable. */
+function retiredTimingDirectory(project: string): string | null {
+  let state = project;
+  for (const name of [".goat-flow", "state", "milestone-timing"]) {
+    state = join(state, name);
+    const entry = lstatSync(state, { throwIfNoEntry: false });
+    if (!entry) return null;
+    if (!entry.isDirectory())
+      throw new Error(`Unsafe reminder state directory: ${state}`);
+  }
+  return state;
+}
+
+/**
+ * Check an existing reminder directory before changing hook files.
+ *
+ * @param project - selected checkout
+ * @returns Nothing. A missing directory needs no cleanup.
+ * @throws when the directory is unsafe or cannot be listed
+ */
+export function validateRetiredTimingSelections(project: string): void {
+  const state = retiredTimingDirectory(project);
+  if (state !== null) readdirSync(state);
+}
+
+/**
+ * Remove the retired reminder's selection files and sent markers from the filesystem.
+ *
+ * @param project - checkout whose provider registrations have been updated
+ * @param onFailure - optional installer warning when the files have already been applied
+ * @returns Nothing. A missing directory needs no cleanup.
+ * @throws when cleanup fails and the caller has no warning handler
+ */
+export function clearRetiredTimingSelections(
+  project: string,
+  onFailure?: () => void,
+): void {
+  try {
+    const state = retiredTimingDirectory(project);
+    if (state === null) return;
+    for (const entry of readdirSync(state, { withFileTypes: true })) {
+      if (
+        entry.isFile() &&
+        /^[0-9a-f]{64}(?:[.]json|-[0-9a-f]{64}[.]sent)$/u.test(entry.name)
+      )
+        rmSync(join(state, entry.name), { force: true });
+    }
+  } catch (error) {
+    if (!onFailure) throw error;
+    onFailure();
+  }
+}
 
 /** Shown for a recorded retired path whose file is already gone. */
 const ABSENT_REASON =
@@ -172,7 +236,12 @@ export function inspectRuntimeRetirement(
 ): RuntimeRetirementFile[] {
   const retired = retiredRuntimePaths(packagePaths);
   // One registration can still load shared helpers, so review all unverified runtime files even if the command names only the launcher.
-  const isRegistered = retiredRegistrationConfigs(project, retired).length > 0;
+  // The optional reminder can always be unregistered while keeping edited copies.
+  const policyPaths = retired.filter(
+    (path) => !RETIRED_TIMING_PATHS.includes(path),
+  );
+  const isRegistered =
+    retiredRegistrationConfigs(project, policyPaths).length > 0;
   return retired.flatMap((path) => {
     const target = readManagedTargetEvidence(project, path);
     const expectedSha256 = expected.get(path) ?? null;
@@ -187,7 +256,10 @@ export function inspectRuntimeRetirement(
         expectedSha256,
         canRemove,
         needsMigrationReview:
-          isRegistered && target.status !== "missing" && !canRemove,
+          isRegistered &&
+          policyPaths.includes(path) &&
+          target.status !== "missing" &&
+          !canRemove,
       },
     ];
   });
@@ -475,4 +547,55 @@ export function applyRetirementPreview(
     packagePaths,
     authority,
   );
+}
+
+/**
+ * List every skill reference install will delete, so a team can move its own file before it is gone.
+ *
+ * @param project - selected project root
+ * @param files - preview rows; a file an older release recorded already has a row, which changes from kept to removed
+ * @param agent - agent whose goat skills this install refreshes
+ * @param standaloneInstall - true only for an ordinary install; anything else leaves the preview unchanged
+ * @returns nothing; the preview gains one `remove` row per file, or a `protect` row that blocks install when a path cannot be deleted safely
+ */
+export function applySkillReferencePreview(
+  project: string,
+  files: ManagedSetupPreviewFile[],
+  agent: AgentId,
+  standaloneInstall: boolean | undefined,
+): void {
+  // An upgrade keeps these files, so its review must not list them.
+  if (!standaloneInstall) return;
+  const { skillsDir } = getAgentProfile(agent);
+  for (const skill of loadManifest().skills.canonical) {
+    const references = unlistedSkillReferences(
+      project,
+      `${skillsDir}/${skill}`,
+      getSkillFiles(skill),
+    );
+    for (const { path, isBlockedFolder } of references) {
+      const row = retirementPreviewRow(project, files, path, null);
+      // Linux allows a backslash in a file name, but install cannot claim that path on every platform.
+      const hasBackslash = path.includes("\\");
+      if (isBlockedFolder || hasBackslash || row.currentStatus !== "regular") {
+        // A file in place of the references directory is an unsafe parent, never a candidate for deletion.
+        if (isBlockedFolder) {
+          row.currentStatus = "non-regular";
+          row.currentSha256 = null;
+        }
+        row.state = "unmanaged";
+        row.action = "protect";
+        row.authority = "refused-path-safety";
+        row.reason = isBlockedFolder
+          ? "Install needs a readable references directory with no links in its path. Repair the path or its permissions."
+          : hasBackslash
+            ? "Install cannot delete a path that contains a backslash. Rename it first."
+            : "Install cannot safely delete this reference. Check for hard links and repair its permissions.";
+        continue;
+      }
+      row.action = "remove";
+      row.reason =
+        "goat-flow does not ship this file, so install deletes it. To keep it, move it to docs/coding-standards/ first.";
+    }
+  }
 }

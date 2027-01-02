@@ -1,6 +1,6 @@
 ---
 category: coordination
-last_reviewed: 2026-10-15
+last_reviewed: 2027-01-01
 ---
 
 **Scope:** Running work across multiple agents or phases - council findings that need normalising before they create work, the version baselines where reviewers hallucinate, and cross-artifact verification. Milestone state is [milestone-accounting.md](milestone-accounting.md); effort estimates and phase-total arithmetic are [milestone-estimates.md](milestone-estimates.md).
@@ -14,7 +14,7 @@ last_reviewed: 2026-10-15
 **Caught at:** VERIFY
 **Incident count:** 2 | **Latest occurrence:** 2026-08-06
 
-**Prevention:** Prefer explicit injection over mutating shared process state in a test; a helper that takes the value and restores it afterwards cleans up on every path, while `process.env.KEY = "value"` does not. For any module-level mutable value a test touches, reset it in setup and teardown rather than trusting test order. If flakiness depends on rank order, fix the shared global rather than the test. In this repo the exposed surfaces are `process.env` mutations in CLI-option tests, singletons under `src/cli/server/` such as the WebSocket server, session managers, and project registry, and module-level caches in audit and quality declared as `let cached: X | undefined`.
+**Prevention:** Prefer explicit injection over mutating shared process state in a test. When a test must set an environment value, use `withEnv` from `test/helpers/global-fixtures.ts` (search: `export async function withEnv`): it restores the old value even if the test throws, while a bare `process.env.KEY = "value"` does not. For any module-level mutable value a test touches, reset it in setup and teardown rather than trusting test order. If flakiness depends on rank order, fix the shared global rather than the test. In this repo the exposed surfaces are tests that write `process.env` directly and module-level state, such as the manifest cache in `src/cli/manifest/manifest.ts` (search: `let cached: Manifest`) and the shared pollers in `src/cli/server/quality-draft-capture.ts` (search: `const rootCaptures`).
 
 **Applicability here:** `scripts/run-tests.mjs` drives `node --test`, which runs each test file in its own process, so a leaked global cannot cross files; it is shared by every test inside one file, which is where this class bites. Evidence anchors: `package.json` (search: `"test:fast": "node scripts/run-tests.mjs fast"`), `scripts/run-tests.mjs` (search: `listTestFiles`).
 
@@ -22,7 +22,7 @@ last_reviewed: 2026-10-15
 
 **Root cause:** Globals are shared across a test process, and per-test isolation does not extend to module-level state, so any test that writes a global leaks to every later test in the same process.
 
-**Recurrence 2026-08-06:** A Windows dry-run regression test rewrote `process.platform` and `PATH`, then skipped itself on native Windows; Gruff flagged both the global mutation and the conditional skip. A pure adapter from `buildInstallerInvocation` to `managedSetupPreviewForInstallerLaunch` kept the production branch directly testable without touching shared process state.
+**Recurrence 2026-08-06:** A Windows dry-run regression test rewrote `process.platform` and `PATH`, then skipped itself on native Windows; Gruff flagged both the global mutation and the conditional skip. A pure adapter from `buildInstallerInvocation` to `managedSetupPreviewForInstallerLaunch` kept the production branch directly testable without touching shared process state. Both functions have since been removed. `src/cli/hook-spawn-descriptor.ts` (search: `platform: NodeJS.Platform = process.platform`) uses the same approach today: a test passes the platform as an argument.
 
 ---
 

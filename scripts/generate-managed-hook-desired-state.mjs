@@ -25,7 +25,10 @@ import {
   deriveManagedHookDesiredState,
   writeAgentHookState,
 } from "../src/cli/server/agent-hook-writer.ts";
-import { listHookSpecs } from "../src/cli/server/hooks-registry.ts";
+import {
+  listHookSpecs,
+  REMOVED_HOOK_TOMBSTONES,
+} from "../src/cli/server/hooks-registry.ts";
 
 const PROJECT_ROOT = resolve(import.meta.dirname, "..");
 const OUTPUT_PATH = join(
@@ -51,11 +54,11 @@ const HOOK_REGISTRATION_PREREQUISITES = {
   },
 };
 const RETIRED_HOOK_IDS = [
-  "plan-checkbox-guard",
+  ...REMOVED_HOOK_TOMBSTONES.map((spec) => spec.id),
   ...LEGACY_DENY_DANGEROUS_HOOK_IDS,
 ];
 const RETIRED_HOOK_SCRIPT_NAMES = [
-  "plan-checkbox-guard.sh",
+  ...REMOVED_HOOK_TOMBSTONES.flatMap((spec) => spec.scriptFiles),
   ...LEGACY_DENY_DANGEROUS_SCRIPT_NAMES,
 ];
 

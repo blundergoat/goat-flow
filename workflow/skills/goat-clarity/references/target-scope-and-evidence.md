@@ -6,12 +6,31 @@ goat-flow-reference-version: "1.22.0"
 Use this reference after goat-clarity resolves project authority. It grants no write authority;
 `SKILL.md` owns surface eligibility, permanent prohibitions, diagnosis, and Scope v2.
 
-Start with the accepted selector's `Selector Inventory` subsection. If no unit is eligible, use
+Read `Protect originals` before displaying file content. Start with the accepted selector's
+`Selector Inventory` subsection. If no unit is eligible, use
 `No-eligible-unit Receipt` and stop. Otherwise read `Snapshot Records` and `Formatter Capability`.
 
-Read `Placement Decision` for a placement candidate. Use `Selector-driven Non-semantic Lane` only for
-a folder or file selector with a proven comment-only or private-name-only delta. Read
-`Test-case Manifest Checkpoint` whenever the test-value pass runs in the full lane.
+Read `Placement Decision` for a placement candidate, `Test Source` for selected tests and
+`Text in Data Files` when the request covers text in a data file or table.
+
+## Draft from Another Skill
+
+Use this when another goat skill hands over text the user has not seen, such as questions or a final
+reply. The text is not a file, so skip the inventory, snapshot, undo copies, formatter, Gruff and receipt.
+
+For pasted text, skip the numbered steps. Load `writing-human-facing-prose.md`, apply its Scope Gate and
+load the guides it names for that kind of text or rewrite. Respect requested length and tone. Return
+revised text and list any omitted facts. Save only on explicit request through the normal file workflow.
+
+1. Treat the text as human documentation you may edit. Load `writing-human-facing-prose.md`, and
+   `writing-diagnostics.md` when its trigger is met. Apply every prose rule: the text is a report, even
+   when it is sent as a reply.
+2. Fix only concrete problems for the reader: unexplained terms or codes, repeated points, sentences
+   that hide who acts and an unclear next step.
+3. Keep every fact, number, path, quotation, decision and limit. Keep the calling skill's order,
+   headings, option labels and word limits.
+4. Return only the revised text to the calling skill. Write no file and print no summary. If a fact
+   looks wrong, tell the calling skill instead of changing it.
 
 ## Selector Inventory
 
@@ -35,9 +54,9 @@ Choose one PR evidence lane:
   each match the bound PR-head bytes before the first edit. Normal frozen-path diagnosis and eligible
   clarity mutation may then proceed.
 - **Remote report-only:** authenticated provider evidence resolves the repository and immutable base
-  and head snapshots, but the local repository or head does not match. Writable paths are empty. Read
-  project authority and selected units only from the bound provider snapshots, perform diagnosis and
-  test-value reporting, and never edit local or remote state. Record formatter proof `NOT_CHECKED` and
+  and head snapshots, but the local repository or head does not match, or a selected path is dirty. Writable paths are empty. Read
+  project authority and selected units only from the bound provider snapshots, diagnose clarity and
+  never edit local or remote state. Record formatter proof `NOT_CHECKED` and
   runtime verification `NOT_RUN`, then revalidate the PR head before the final receipt.
 
 Unresolved provider identity or inaccessible required content fails closed. A remote report-only run
@@ -50,8 +69,8 @@ Use `PR_FEEDBACK_OUT_OF_SCOPE` when metadata established identity but no claim u
 When required content cannot be established, record `PR_FEEDBACK_NOT_CHECKED` and ask before a
 changed-files-only pass.
 
-A dirty selected inventory path blocks the matched lane because its bytes do not represent the bound
-PR head. Record unrelated dirty paths as context; they do not block unless they supply authority or
+A dirty selected inventory path selects the remote report-only lane because its bytes do not represent
+the bound PR head. Name those files in the reply. Record unrelated dirty paths as context; they do not block unless they supply authority or
 evidence, in which case the authority-state and drift rules apply.
 
 ### Uncommitted files
@@ -74,13 +93,27 @@ committed baseline exists. Preserve ignored, excluded, and unsupported counts. E
 consumers are read-only context unless separately admitted through Scope v2. Stop when no eligible unit
 remains.
 
+### Folders without Git
+
+Use this when neither the invocation folder nor any parent has a `.git` entry. Look for the entry itself,
+because a failed Git command can also mean that Git refused to open a real repository. When `.git` exists
+and Git fails, stop and report the error.
+
+Treat the invocation folder as the repository. It needs no setup or declaration. The path, link,
+containment and drift rules still apply, and `HEAD` is `not applicable`. Ask for a path when the request
+says `uncommitted files`. When the target sits in a Git repository below this folder, ask the user to
+start there instead.
+
+Follow `Protect originals`. Without Git the copies are both the comparison baseline and the only undo.
+
 ## No-eligible-unit Receipt
 
 After necessary selector safety and classification, report the selector and stop reason, literal classification and outcome counts,
 protected-byte evidence, clarity assessment `NOT_CHECKED`, unresolved claims and zero writes.
-Skip unrelated owners, formatter discovery, and test-value work; omitted discovery is `NOT_CHECKED`, not `NOT_FOUND`, and execution is `NOT_RUN` with its reason.
+Skip unrelated owners and formatter discovery. Omitted discovery is `NOT_CHECKED`, not `NOT_FOUND`, and execution is `NOT_RUN` with its reason.
 
-An empty writable set alone does not select this exit: selected human prose may still receive read-only diagnosis, and remote report-only work keeps its lane.
+An empty writable set alone does not select this exit. Diagnose eligible source code, test source and
+human documentation even under read-only intent. Remote report-only work keeps its lane.
 Unchanged protected bytes prove preservation only. Failed access remains inaccessible; missing preservation evidence remains unchecked.
 
 ## Placement Decision
@@ -94,13 +127,12 @@ Every permitted move must preserve behavior and compatibility; the root's perman
 | A general clarity request or placement diagnosis alone | Preserve bytes and propose the exact operation through Scope v2. |
 | Cross-file or uncertain placement, even when both paths are selected | Scope v2; freeze the disclosed paths after second approval. |
 | A public or exported identifier | Root's spelling exception only, with second approval and per-identifier compatibility disclosure. |
-| Named-argument parameters, serialized fields or keys, behavior, signature shape, persisted data, migration, or test meaning | Outside both clarity lanes; route to `goat-plan`. |
+| Public or exported named-argument parameters, serialized fields or keys, behavior, signature shape, persisted data, migration, or test meaning | Outside both clarity lanes, except requested data-file text; route to `goat-plan`. |
 
-## Selector-driven Non-semantic Lane
+## Test Source
 
-An explicit folder or file selector requires baseline, current bytes, and explicit request proving only
-comments or docstrings, or local or private identifier spelling across its entire inventory. Function
-relocation disqualifies the selector. Preserve:
+Only comments, docstrings and private names may change in tests. Freeze the selected spans and
+baseline and current identities. Compare against the user's incoming work. Preserve:
 
 - test case presence, stable identity, title, registration, and parametrized membership;
 - assertions, expectations, snapshots, and failure semantics;
@@ -108,97 +140,89 @@ relocation disqualifies the selector. Preserve:
 - grouping, execution level, skip or focus state, coverage intent, observable output, and user-visible
   meaning.
 
-A change to any preserved item is semantic and forces the full lane.
+Reconcile every changed span and prove untouched bytes remain untouched. If preservation is uncertain,
+leave the affected bytes unchanged and report the gap.
 
-If an existing PR or uncommitted diff contains a semantic test change, or equivalence is uncertain,
-run the full case-level manifest and four-part value gate. Otherwise freeze selected test-source units,
-selected spans, baseline and current identity, write set, and focused verification command. Reconcile
-every changed span and prove untouched bytes remain untouched. This lane waives only per-case value
-and disposition rows.
+## Text in Data Files
 
-## Test-case Manifest Checkpoint
+Only the text the user asked to reword is writable. The user need not name the file: "shorten the FAQ
+answers" covers them in every selected data file. That request outranks the prose playbook's exemption
+for tables and fixed fields, for that text only. A general request to improve a folder's writing does not
+cover data files, including translations. Test fixtures stay protected. Leave and report any value that
+code or another service matches on, such as a status label or a required check's name.
 
-In the full lane, complete this checkpoint before broader clarity diagnosis:
-
-1. Before broader clarity diagnosis, enumerate every in-scope test case from the bound selector. Record
-   its path, stable case anchor, baseline/current presence for a PR or uncommitted selector, and change
-   kind. A relocation mapping requires case-level anchor and assertion equivalence after ignoring only
-   a demonstrated path or namespace rename; file similarity alone is not proof. Uncertain identity
-   remains one added and one removed unresolved case. Freeze the expected case count; do not infer
-   cases from filenames or class counts. Read
-   removed-test evidence from the bound comparison baseline without fetching or materializing it into
-   the worktree.
-2. For provider evidence, filter provider data before it reaches the evidence response. Emit deterministic
-   bounded evidence batches of no more than 20 cases; never return combined raw patches or whole-file
-   bodies when compact anchors and relevant spans suffice.
-3. For each batch, inspect the traced production behaviour, consumer impact, overlap, and observable
-   contract. Folder or file work reconciles
-   `batch_expected = KEEP + CONSOLIDATE + MOVE LEVEL + PRUNE CANDIDATE + UNRESOLVED`; PR or uncommitted
-   work reconciles
-   `batch_expected = assessed_added + assessed_removed + assessed_materially_changed + assessed_relocated`
-   before advancing. Carry incomplete enumerated cases as anchored `UNRESOLVED`, `ADDED UNRESOLVED`, or
-   `REMOVAL UNRESOLVED` rows instead of dropping them.
-4. Maintain a rolling total against the frozen expected case count. Multiple compact ledgers are valid,
-   but every case must reconcile before the test-selection record is complete.
-5. In the remote report-only lane, reserve the final provider lookup for head-drift revalidation before
-   starting case evidence. If that lookup cannot be preserved or the head changes, the receipt is
-   incomplete and must not present a drop, deletion, restore, or replacement recommendation as current.
+Edit each value in place. Never parse a data file and write it back, because that can change spacing,
+escapes and number formats while every value still matches. Afterwards, confirm that the file parses and
+that every other byte is the same as before your first edit, apart from project formatter reflow.
 
 ## Snapshot Records
 
 ### Authority state
 
-For each authority document, record whether it is committed, modified, untracked, or absent. Bind the
-current authority bytes to provenance and a digest; when a committed version exists, bind that
-comparison baseline too. Diff modified authority before using it. Semantic authority drift means the
-rule's meaning differs, not merely its wrapping. It fails closed until the truth order identifies the
-controlling text or the human resolves the conflict; working-tree recency is not authority by itself.
+For each authority document, record whether it is committed, modified, untracked, or absent, along with its provenance and comparison baseline when a committed version exists. Diff modified authority before using it. Semantic authority drift means the rule's meaning differs, not merely its wrapping. It fails closed until the truth order identifies the controlling text or the human resolves the conflict; working-tree recency is not authority by itself.
 
-Record the governing inputs actually used to decide permissions, surface classification, formatter ownership, and exact commands,
-even outside the selected inventory. Bind their canonical identity, existence/type, current bytes or digest, and provenance.
+Record the governing inputs actually used to decide permissions, surface classification, formatter ownership, and exact commands, even outside the selected inventory, noting their canonical identity, existence/type, and provenance.
 
-Retain bounded absence/discovery evidence for applicable instructions or formatter owners that could appear later;
-rediscovery stays within the original scope.
+Retain bounded absence/discovery evidence for applicable instructions or formatter owners that could appear later; rediscovery stays within the original scope.
 
 Give each inventoried unit one record:
 
 | Field | Required value |
 |---|---|
 | Identity | Reversible repository-relative path representation and selector membership |
-| State | Path status, file type, mode, size when available, and content digest |
+| State | Path status, file type, mode, size when available, and observed content identity |
 | Surface | One class from the skill, including the reason when restrictive precedence applies |
 | Write classification | Writable, read-only/protected, excluded, inaccessible, or `NOT_CHECKED`; selected context-only units belong to read-only/protected |
 | Assessment | Applicable clarity assessment completed, partial, or `NOT_CHECKED`, with the inspected scope and evidence |
 | Provenance | Command, API page/count, or repository fact that established the record |
 
 Keep documentation-write permission separate from governing authority: `Documentation writes: granted | withheld`.
-The presented Target Scope Snapshot summarizes identity, authority, governing inputs, writable paths, selected read-only/protected units, exclusions,
-unknowns, context, pre-existing dirty paths, baseline proof, and formatter capability. Its
-reconciliation uses literal integers:
+The Target Scope Snapshot summarizes identity, authority, governing inputs, writable paths, selected read-only/protected units, exclusions, unknowns, context, pre-existing dirty paths, baseline proof, and formatter capability. Its reconciliation uses literal integers:
 `inventory N = writable W + read-only/protected R + excluded X + inaccessible I + NOT_CHECKED U`.
 Protected and context-only units never enter excluded counts. Unselected context is not inventory membership.
-Stop before freezing if the arithmetic fails. Content digest means a collision-resistant digest of
-the exact bytes read. For an edited path, maintain a working digest from the frozen baseline through
-each inspected transition. Protected units keep their baseline digest.
+Stop before freezing if the arithmetic fails. Verify protected units stay byte-identical from freeze through the final diff by comparing raw bytes or digests captured at freeze against final bytes (never `git diff` alone, which misses untracked, ignored, line-ending-converted, or already-dirty protected units).
+
+### Protect originals
+
+Mask internal hosts and credentials before any tool output, starting with inventory. Inspect locally
+without printing raw lines. Treat internal hostnames as sensitive even without a URL scheme.
+Mask the entire sensitive span before extracting words. Run diagnostics on the masked text so
+individual words cannot reveal parts of a hostname. If unsure where a value ends, withhold the line.
+Show only paths and categories for sensitive matches, including in diffs and check output.
+
+Skip the entire file if it contains a credential, even a committed one.
+Never copy it or expose the value in tool output, diffs, evidence
+or replies. Report the path and advise the owner to rotate the credential. In report-only and
+unattended runs give that next step without asking for permission. Defer dependent writes.
+
+An obvious sample is not a credential: a provider's published example key, an all-`x` value, or a value
+marked with a separate word such as `example`, `changeme`, `dummy`, `fake`, `sample` or `your_api_key`.
+Classify each value locally without printing it. A random-looking value is real unless its provider
+publishes it as an example. If unsure, treat it as real. If every match is a sample, handle the file
+normally, keep the sample values unchanged and give no rotation advice.
+
+Check-only and report-only runs make no copies. For each file you intend to change, establish recovery
+before the first direct edit or formatter write.
+
+Use the blob at the same path in HEAD or the stage-0 index only if its raw bytes match the working
+bytes exactly, including line endings. Compare without printing content. Never change Git state.
+
+Otherwise, including unstaged, partially staged, untracked and non-Git drafts, use one private
+temporary folder outside the project if permitted. Create it fresh. Copy each file once under the
+same relative path before changing it. Reject symlinks, escapes and existing destinations. Verify
+byte equality against the original. Never refresh a copy.
+
+Give the user the folder path before editing and again in the reply. If copying is forbidden,
+unsafe or fails, leave the file unchanged. Report its path and reason. Defer dependent changes
+and any formatter run that could write it. Continue independent work.
 
 ### Drift revalidation
 
-An edit batch is a maximal sequence of write operations with no intervening human message,
-selector-or-authority reread, or verification command. The next write after any such boundary starts
-a new batch and requires revalidation.
+An edit batch is a maximal sequence of write operations with no intervening human message, selector-or-authority reread, or verification command. The next write after any such boundary starts a new batch and requires revalidation.
 
-The drift tuple is repository identity, selector identity, and, for each affected unit, its membership,
-path bytes, content digest, file type, surface class, and containment. Immediately before every edit
-batch, revalidate that tuple against the latest agent-accounted record. Revalidate repository HEAD in every selector, not only a PR: a
-concurrent commit moves the committed baseline under a file or folder run, which silently reattributes
-a failing check between inherited and introduced. For a PR, also revalidate the bound PR head. For uncommitted
-work, re-inventory staged, unstaged, untracked, deleted, and unmerged membership using the same
-byte-safe method. For a path list, repeat the bounded inventory of each listed folder, and each listed
-file must still resolve to the same one file.
+Before each edit batch, revalidate repository identity, selector identity, and for each affected unit its membership, path bytes, content state, file type, surface class, and containment against the latest agent-accounted record. Revalidate repository HEAD in every selector, not only a PR: a concurrent commit moves the committed baseline under a file or folder run, which silently reattributes a failing check between inherited and introduced. For a PR, also revalidate the bound PR head. For uncommitted work, re-inventory staged, unstaged, untracked, deleted, and unmerged membership using the same byte-safe method. For a path list, repeat the bounded inventory of each listed folder, and each listed file must still resolve to the same one file.
 
-Recheck these governing inputs and bounded discovery before every batch; unchanged selected bytes or HEAD do not prove they are current.
-A changed dependency pauses writes for reread and reconciliation, invalidates the old snapshot and command decision,
-and requires rebinding before continuation.
+Recheck whether governing inputs or bounded discovery changed before every batch; unchanged selected bytes or HEAD do not prove they are current. A changed dependency pauses writes for reread and reconciliation, invalidates the old snapshot and command decision, and requires rebinding before continuation.
 
 Keep existing approval gates when authority or the writable set changes; unchanged grants need no new approval. Unrelated files are not dependencies.
 
@@ -235,8 +259,31 @@ authority. Attribute formatter failures through `receipt-evidence.md` → Status
 comparison preserves the frozen command plus repository-owned path and configuration context.
 After the bounded clarity edits, rerun the check before typecheck, tests, or Gruff. Run the frozen write
 command only on modified formatter-owned writable paths when project authority permits it, inspect the
-formatter diff, map its changed spans, and rerun the check.
+formatter diff, map its changed spans, and rerun the check. Under a line limit, run the write
+command only where the baseline check passed.
 
 An owned command with a failed availability check has execution status `UNAVAILABLE`, not capability `NOT_FOUND`.
 Keep its resolved ownership and exact command; preserve affected bytes when required pre-mutation proof cannot run.
 Baseline `FAIL` remains recorded even when the final check passes. Deliberate omissions use `NOT_RUN` with a reason and leave unsupported claims `NOT_CHECKED`.
+
+## Full Snapshot
+
+Freeze these fields before diagnosis. `SKILL.md` says when to show them.
+
+```text
+Target Scope Snapshot
+Identity: <repository; selector; HEAD; PR identity>
+Documentation writes: <granted | withheld>
+Authority: <documents; state/provenance; baseline; semantic drift>
+Writable paths: <frozen deduplicated eligible repository-relative paths>
+Read-only/protected: <selected units outside write permission>
+Exclusions: <deleted, generated, binary, unsupported, or otherwise ineligible units>
+Unknowns: <unresolved identity/access/provenance/compatibility>
+Read-only context: <required evidence outside selected units>
+Reconciliation: inventory <N> = writable <W> + read-only/protected <R> + excluded <X> + inaccessible <I> + NOT_CHECKED <U>; use literal integers
+Pre-existing dirty paths: <frozen selected/unrelated paths, or none>
+Formatter capability: <READY | NOT_FOUND | AMBIGUOUS; discovery evidence, or NOT_CHECKED: reason>
+Baseline proof: <binding status/hashes/checks/tool availability>
+Formatter check: <READY: exact scoped owned command/flags; otherwise NOT_RUN: reason>
+Formatter write: <READY: exact scoped owned command/flags; otherwise NOT_RUN: reason>
+```

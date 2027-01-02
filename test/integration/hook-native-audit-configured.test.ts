@@ -133,6 +133,7 @@ function createFixture(parent: string, provider: Provider) {
     import assert from "node:assert/strict";
     import { readFileSync, appendFileSync } from "node:fs";
     import { argv, cwd } from "node:process";
+    process.exitCode = await 0;
     const input=readFileSync(0,"utf8"), parsed=JSON.parse(input), provider=${JSON.stringify(provider)};
     const command=parsed.tool_input?.command??parsed.toolArgs?.command??parsed.toolCall?.args?.CommandLine;
     const shape=provider==="copilot"?{toolName:"bash",toolArgs:{command}}:provider==="antigravity"?{hookEventName:"PreToolUse",toolCall:{name:"run_command",args:{CommandLine:command}}}:{tool_name:"Bash",tool_input:{command}};
@@ -143,7 +144,7 @@ function createFixture(parent: string, provider: Provider) {
     const blocked=command==="native fixture deny";
     if(provider==="copilot")process.stdout.write(JSON.stringify({permissionDecision:blocked?"deny":"allow"})+"\n");
     else if(provider==="antigravity")process.stdout.write(JSON.stringify({decision:blocked?"deny":"allow"})+"\n");
-    else if(blocked){process.stderr.write("BLOCKED: Policy native fixture\n");process.exitCode=2;}
+    else if(blocked){process.stderr.write("BLOCKED: Policy repository: Native fixture refusal.\n");process.exitCode=2;}
   `,
   );
   const nested = join(root, "nested's cwd & (literal)");
@@ -208,7 +209,7 @@ function runScenario(kind: "responses" | "failures") {
             }
             assert.equal(
               result.status,
-              blocked&&(provider==="claude"||provider==="codex")?2:0,
+              blocked&&provider==="codex"?2:0,
               JSON.stringify({
                 provider,
                 cwd:cwd===root?"root":"nested",
@@ -226,7 +227,10 @@ function runScenario(kind: "responses" | "failures") {
             assert.equal(result.signal,null);
             if(provider==="copilot")assert.equal(JSON.parse(result.stdout).permissionDecision,blocked?"deny":"allow");
             else if(provider==="antigravity")assert.equal(JSON.parse(result.stdout).decision,blocked?"deny":"allow");
-            else {assert.equal(result.stdout,"");assert.equal(result.stderr,blocked?"BLOCKED: Policy native fixture\n":"");}
+            else if(provider==="claude"&&blocked) {
+              assert.deepEqual(JSON.parse(result.stdout).hookSpecificOutput,{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"Policy repository: Native fixture refusal."});
+              assert.equal(result.stderr,"");
+            } else {assert.equal(result.stdout,"");assert.equal(result.stderr,blocked?"BLOCKED: Policy repository: Native fixture refusal.\n":"");}
             expected.push({input});
           }
           assert.deepEqual(readFileSync(fixture.observedPath,"utf8").trim().split("\n").map(JSON.parse),expected);

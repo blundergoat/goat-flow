@@ -144,6 +144,42 @@ export function parseFrontmatterFields(
 }
 
 /**
+ * Explain why a review date cannot be trusted. An impossible or future date would keep a file from ever becoming due for review.
+ * One day ahead is accepted, because a local date can already be tomorrow in UTC.
+ *
+ * @param reviewDate - nonempty `last_reviewed` text from bucket frontmatter
+ * @param now - comparison clock for deterministic tests and reports
+ * @returns the problem worded to follow the file path, or null when the date can be used
+ */
+export function describeReviewDateProblem(
+  reviewDate: string,
+  now: Date,
+): string | null {
+  if (!ISO_DATE_REGEX.test(reviewDate)) {
+    return `has invalid last_reviewed format "${reviewDate}" (expected YYYY-MM-DD)`;
+  }
+  const reviewedMs = Date.parse(`${reviewDate}T00:00:00Z`);
+  // JavaScript reads 30 February as 2 March, so a real date must also convert back to the same text.
+  if (
+    Number.isNaN(reviewedMs) ||
+    new Date(reviewedMs).toISOString().slice(0, 10) !== reviewDate
+  ) {
+    return `has invalid last_reviewed "${reviewDate}" (no such calendar date)`;
+  }
+  const tomorrowMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1,
+  );
+  return reviewedMs > tomorrowMs
+    ? `has invalid last_reviewed "${reviewDate}" (in the future)`
+    : null;
+}
+
+/** Days a footgun or lesson file may go without a review; the harness audit fails it from the following day. */
+export const REVIEW_AGE_LIMIT_DAYS = 90;
+
+/**
  * Compute days-since-review and a coarse freshness band for a bucket file.
  * Returns `unknown` for missing or non-YYYY-MM-DD values so callers can flag them.
  *
@@ -172,7 +208,7 @@ export function computeFreshness(
   // Bands the dashboard colours: a month is fresh, a quarter is aging, anything older reads as stale.
   if (days <= 30) return { days, band: "fresh" };
   // A review older than a month but within the quarter gets the dashboard's aging band.
-  if (days <= 90) return { days, band: "aging" };
+  if (days <= REVIEW_AGE_LIMIT_DAYS) return { days, band: "aging" };
   return { days, band: "stale" };
 }
 

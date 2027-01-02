@@ -303,6 +303,18 @@ function hasBinaryCheckEvidence(result) {
     findings.every((finding) => finding.code === "binary-checked");
 }
 
+/**
+ * Check whether the launcher can treat a Stop warning as a finished check.
+ *
+ * @param {object} result - decoded result with execution metadata for the launcher and its child
+ * @returns {boolean} True when there is no summary, execution failure, recovery record or output capture failure.
+ */
+function hasUninterruptedStopResult(result) {
+  const { execution } = result;
+  return result.summary === undefined && execution.failureClass === undefined && execution.recovery === undefined &&
+    execution.output?.failureStage === undefined && execution.childOutput?.failureStage === undefined;
+}
+
 /** Refuse limited delivery when a failure, omitted hazard or another hook contradicts the check.
  *
  * @param result - neutral hook result including any binary completion evidence
@@ -312,12 +324,38 @@ function binaryCheckFailureReason(result) {
   if (result.reasonCode !== "binary-checks-completed")
     return result.binaryFilesChecked === undefined ? null : "unexpected binary check count";
   return result.hookId === "post-turn-safety" && result.event === "turn-stop" &&
-    result.outcome === "incomplete" && result.summary === undefined &&
-    result.execution.failureClass === undefined && result.execution.recovery === undefined &&
-    result.execution.output?.failureStage === undefined && result.execution.childOutput?.failureStage === undefined &&
+    result.outcome === "incomplete" && hasUninterruptedStopResult(result) &&
     hasBinaryCheckEvidence(result)
     ? null
     : "binary checks require a verified incomplete Stop without findings or recovery";
+}
+
+/**
+ * Identify a completed safety scan whose only warning concerns unmerged files.
+ *
+ * @param {object} result - validated Stop result with coverage and findings for the scanned roots
+ * @returns {boolean} True for an uninterrupted scan of at least one root with full coverage and a single `unmerged-files` advisory.
+ */
+function isCompletedMergeAdvisory(result) {
+  const { coverage, findings } = result;
+  return result.hookId === "post-turn-safety" && result.event === "turn-stop" &&
+    result.outcome === "advisory" && result.reasonCode === "findings-reported" &&
+    coverage.status === "complete" && coverage.attemptedUnits > 0 &&
+    coverage.completedUnits === coverage.attemptedUnits && coverage.skippedUnits === 0 &&
+    hasUninterruptedStopResult(result) &&
+    findings.length === 1 && findings[0].code === "unmerged-files";
+}
+
+/**
+ * Keep file contents and unrelated diagnostics out of the merge warning.
+ *
+ * @param {string | undefined} message - candidate notice from a merge finding or the optional second line of a binary finding
+ * @returns {string | undefined} The original line if it matches the fixed warning with a positive file count, otherwise undefined.
+ */
+function verifiedMergeNotice(message) {
+  return typeof message === "string" &&
+    /^Git reports [1-9][0-9]{0,15} unmerged files?\. Leave the conflict markers for the user to resolve\.$/u.test(message)
+    ? message : undefined;
 }
 
 /**
@@ -454,15 +492,16 @@ export function decodeHookResultOutput(childStandardOutput) {
 }
 
 /**
- * Recognise the one advisory shape that says only "no analysable source unit was present".
+ * Identify edits with no analysable source files so the agent can receive a single line.
+ * Even a single attempted check or a multiline finding requires the detailed reply.
  *
- * Invariant: only one non-source advisory with zero declared scope can be compacted; findings and incomplete work retain detailed feedback.
- * Analyzer-confirmed ignores and multiline detail fail this predicate because a compact line would erase their explanation.
- *
- * @param {{hookId: string, outcome: string, reasonCode: string,
- * coverage: {status: string, attemptedUnits: number, completedUnits: number, skippedUnits: number},
- * findings: ReadonlyArray<{code: string, target?: string, message: string}>}} hookResult - decoded envelope; no findings means no advisory to compact
- * @param {string} hookEvent - hook event the host is adapting, such as `post-tool`
+ * @param {object} hookResult - decoded envelope to check before replacing detailed feedback with one line
+ * @param {string} hookResult.hookId - must identify `gruff-code-quality` to qualify for a single line
+ * @param {string} hookResult.outcome - only an advisory can be compacted
+ * @param {string} hookResult.reasonCode - must be `findings-reported` for this shortcut
+ * @param {{status: string, attemptedUnits: number, completedUnits: number, skippedUnits: number}} hookResult.coverage - complete with all counts zero
+ * @param {ReadonlyArray<{code: string, target?: string, message: string}>} hookResult.findings - must contain just the non-source notice
+ * @param {string} hookEvent - registered event, which must be `post-tool` for a compact reply
  * @returns {boolean} true only for the verified non-source advisory that is safe to compact
  */
 function isNonApplicableSourceAdvisory(hookResult, hookEvent) {
@@ -573,6 +612,9 @@ function renderHookResultMessage(hookResult, hookEvent) {
     `${hookResult.hookId}: ${outcomeLabel}`,
     ...resultStatusLines(hookResult, showOutput, showChildOutput),
     ...resultDetails,
+    ...(hookResult.hookId === "post-turn-safety" && hookEvent === "turn-stop" && hookResult.outcome === "block"
+      ? ["Fix findings you introduced. If the change predates your work, belongs to someone else or appears intentional, preserve it and ask the user how to proceed."]
+      : []),
   ].join("\n");
 }
 
@@ -724,18 +766,25 @@ function adaptPostToolResult(
  * @param {string} provider - registered host for this event
  * @returns a supported warning or null to keep normal enforcement
  */
-function adaptBinaryWarning(result, provider) {
-  if (result.outcome !== "incomplete") return null;
+function adaptStopWarning(result, provider) {
   const supportsMessage = provider === "codex" || provider === "claude";
+  let warning;
   if (result.reasonCode === "binary-checks-completed") {
     const count = result.binaryFilesChecked;
-    const warning = `${count} binary file${count === 1 ? "" : "s"} checked for embedded secrets. No findings. Full text coverage unavailable. No action required.`;
+    warning = `${count} binary file${count === 1 ? "" : "s"} checked for embedded secrets. No findings. Full text coverage unavailable. No action required.`;
+    // Existing binary findings have one diagnostic line. A newer scanner can append the workspace merge notice as its second line.
+    const notice = verifiedMergeNotice(result.findings[0].message.split("\n")[1]);
+    if (notice !== undefined) warning += " " + notice;
+  } else if (isCompletedMergeAdvisory(result)) {
+    warning = verifiedMergeNotice(result.findings[0].message);
+  }
+  if (warning !== undefined) {
     if (supportsMessage) return jsonProviderOutput({ systemMessage: warning });
     if (provider === "antigravity")
       return { state: "adapted", exitCode: 0, stdout: '{"decision":"allow"}', stderr: `post-turn-safety: ${warning}\n` };
   }
   // Legacy replays lack the exact count and cannot substantiate a successful current check.
-  if (supportsMessage && result.reasonCode === "coverage-gap-reentry-ended") {
+  if (result.outcome === "incomplete" && supportsMessage && result.reasonCode === "coverage-gap-reentry-ended") {
     const count = result.findings.length;
     if (!count || !result.findings.every((item) => item.code === "coverage-gap")) return null;
     const countText = count >= HOOK_RESULT_FINDING_LIMIT ? `at least ${count}` : String(count);
@@ -752,7 +801,7 @@ function adaptBinaryWarning(result, provider) {
  * @param {Record<string, unknown>} hookResult - validated non-pass result; advisory cannot force continuation
  * @param {string} providerIdentifier - active host; empty text cannot select a stop schema
  * @param {string} userFacingMessage - bounded continuation reason; empty text would hide required work
- * @returns {ReturnType<typeof jsonProviderOutput> | NonNullable<ReturnType<typeof adaptBinaryWarning>> | {state: "unsupported", reason: string}} Stop response or explicit unsupported state
+ * @returns {ReturnType<typeof jsonProviderOutput> | NonNullable<ReturnType<typeof adaptStopWarning>> | {state: "unsupported", reason: string}} Stop response or explicit unsupported state
  */
 function adaptStopResult(hookResult, providerIdentifier, userFacingMessage) {
   const recoveryWarning = codexStopRecoveryWarning(hookResult);
@@ -760,8 +809,8 @@ function adaptStopResult(hookResult, providerIdentifier, userFacingMessage) {
   if (recoveryWarning !== null) {
     return { state: "adapted", exitCode: 0, stdout: recoveryWarning, stderr: "" };
   }
-  const binaryWarning = adaptBinaryWarning(hookResult, providerIdentifier);
-  if (binaryWarning !== null) return binaryWarning;
+  const warning = adaptStopWarning(hookResult, providerIdentifier);
+  if (warning !== null) return warning;
   // Unverified modes retain their established exact-repeat release while keeping the neutral result incomplete.
   // Antigravity bounds continuation in the launcher so an incomplete retry never degrades into silent allow output.
   if (
@@ -817,7 +866,8 @@ export function adaptHookResultForProvider(
   }
 
   // Direct callers can skip decoding. Require the same coverage and execution checks before warning.
-  if (hookResult.reasonCode === "binary-checks-completed" || hookResult.binaryFilesChecked !== undefined) {
+  if (hookResult.reasonCode === "binary-checks-completed" || hookResult.binaryFilesChecked !== undefined ||
+      (hookResult.outcome === "advisory" && expectedHookEvent === "turn-stop")) {
     const reason = resultEnvelopeFailureReason(hookResult);
     if (reason !== null) return invalidHookOutput(reason);
   }

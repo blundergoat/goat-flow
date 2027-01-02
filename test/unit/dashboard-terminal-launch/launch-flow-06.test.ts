@@ -13,6 +13,7 @@ import {
   describe,
   it,
   loadHelpers,
+  makeBrowserTerminalGlobals,
   makeLaunchPromptContext,
   makeContext,
   makeTerminalSession,
@@ -137,6 +138,189 @@ describe("dashboard terminal launch flow", () => {
       true,
     );
   });
+
+  // Retry deletes the running session, so a reconnect may offer it only while the session has never printed anything.
+  for (const [earlierOutput, phase, showsRetry] of [
+    ["working", "ready", false],
+    ["", "loading", true],
+  ] as const) {
+    it(`shows ${phase} after reconnecting a quiet session with ${earlierOutput ? "earlier" : "no"} output`, async () => {
+      const { globals, sockets } = makeBrowserTerminalGlobals();
+      const timers = createFakeTimers();
+      const session = makeTerminalSession({
+        id: "session-reconnect",
+        runner: "codex",
+        connected: false,
+        loadingPhase: "connecting",
+      });
+      const helpers = loadHelpers(
+        async () =>
+          ({
+            json: async () => ({
+              sessions: [
+                {
+                  ...session,
+                  status: "active",
+                  createdAt: new Date().toISOString(),
+                  lastInputAt: 1,
+                },
+              ],
+            }),
+          }) as Response,
+        timers,
+        { ...globals, readServerSessionInfo: (value: unknown) => value },
+      );
+      const ctx = makeContext({
+        activeSessionId: session.id,
+        sessions: [session],
+        _terminalRefs: { [session.id]: { retryPrompt: "original prompt" } },
+        /**
+         * Reopens the session with the dashboard's own code, because the default context only stubs it.
+         *
+         * @param row - session as the server lists it
+         * @returns a promise that resolves once the session is reconnecting
+         */
+        openServerSession(row: unknown) {
+          return helpers.dashboardOpenServerSession(this, row);
+        },
+        /**
+         * Attaches the terminal with the dashboard's own code, which opens the next fake socket.
+         *
+         * @param id - session to attach
+         * @param url - WebSocket path for that session
+         * @returns nothing; the new socket waits for the test to open it
+         */
+        connectTerminal(id: string, url: string) {
+          helpers.dashboardConnectTerminal(this, id, url);
+        },
+      });
+      ctx.connectTerminal(session.id, "/ws/terminal/session-reconnect");
+      sockets[0]?.onopen?.();
+      if (earlierOutput)
+        sockets[0]?.onmessage?.({
+          data: JSON.stringify({ type: "output", data: earlierOutput }),
+        });
+      sockets[0]?.onclose?.();
+
+      assert.equal(await helpers.dashboardReconnectTerminal(ctx), true);
+      sockets[1]?.onopen?.();
+      timers.tick(11_000);
+
+      const row = ctx.sessions.find((entry) => entry.id === session.id);
+      assert.equal(row?.connected, true);
+      assert.equal(row?.loadingPhase, phase);
+      assert.equal(row?.loadingShowRetry === true, showsRetry);
+    });
+  }
+
+  // Leaving the project drops the pane's text, so a runner waiting for input must not look as if it is still starting.
+  for (const [loadingPhase, phase] of [
+    ["ready", "ready"],
+    ["loading", "loading"],
+    ["error", "loading"],
+  ] as const) {
+    it(`shows ${phase} for a quiet session restored after leaving the project while ${loadingPhase}`, async () => {
+      const { globals, sockets } = makeBrowserTerminalGlobals();
+      const timers = createFakeTimers();
+      const session = makeTerminalSession({
+        id: "session-restored",
+        runner: "codex",
+        loadingPhase,
+      });
+      const row = {
+        ...session,
+        status: "active",
+        createdAt: new Date().toISOString(),
+        lastInputAt: 1,
+      };
+      const helpers = loadHelpers(
+        async () => ({ json: async () => ({ sessions: [row] }) }) as Response,
+        timers,
+        { ...globals, readServerSessionInfo: (value: unknown) => value },
+      );
+      const ctx = makeContext({
+        activeSessionId: session.id,
+        sessions: [session],
+        _terminalRefs: { [session.id]: {} },
+        /**
+         * Attaches the terminal with the dashboard's own code, which opens the next fake socket.
+         *
+         * @param id - session to attach
+         * @param url - WebSocket path for that session
+         * @returns nothing; the new socket waits for the test to open it
+         */
+        connectTerminal(id: string, url: string) {
+          helpers.dashboardConnectTerminal(this, id, url);
+        },
+      });
+
+      // Leaving again before the socket opens must not forget that the session had started.
+      for (let visit = 0; visit < 2; visit++) {
+        helpers.dashboardDetachTerminal(ctx);
+        assert.equal(await helpers.dashboardReconnectTerminal(ctx), true);
+      }
+      sockets.at(-1)?.onopen?.();
+      timers.tick(11_000);
+
+      const restored = ctx.sessions.find((entry) => entry.id === session.id);
+      assert.equal(restored?.connected, true);
+      assert.equal(restored?.loadingPhase, phase);
+      assert.equal(restored?.loadingShowRetry === true, false);
+    });
+  }
+
+  // An agent can quote a startup error while it works. Treating that as a failed launch would offer a Retry that ends the session.
+  for (const [situation, input, refs, fails] of [
+    ["before the runner gets any input", "", { retryPrompt: "" }, true],
+    ["after the launch prompt", "prompt", { retryPrompt: "fix it" }, false],
+    ["after the user types", "typed", { retryPrompt: "" }, false],
+    ["in a session opened from the server list", "", {}, false],
+  ] as const) {
+    it(`${fails ? "reports" : "ignores"} a Codex startup error printed ${situation}`, () => {
+      const { globals, sockets, terminals } = makeBrowserTerminalGlobals();
+      const timers = createFakeTimers();
+      const session = makeTerminalSession({
+        id: "session-quote",
+        runner: "codex",
+        loadingPhase: "connecting",
+      });
+      const helpers = loadHelpers(
+        async () => ({ json: async () => ({}) }) as Response,
+        timers,
+        globals,
+      );
+      const ctx = makeContext({
+        activeSessionId: session.id,
+        sessions: [session],
+        _terminalRefs: { [session.id]: { ...refs } },
+      });
+      /** Sends one chunk of runner output through the newest socket. */
+      const print = (data: string): void =>
+        sockets
+          .at(-1)
+          ?.onmessage?.({ data: JSON.stringify({ type: "output", data }) });
+
+      helpers.dashboardConnectTerminal(ctx, session.id, "/ws/terminal/quote");
+      sockets[0]?.onopen?.();
+      print("OpenAI Codex v0.131.0\n");
+      if (input === "prompt") {
+        helpers.dashboardScheduleLaunchPrompt(ctx, session.id, "fix it");
+        timers.tick(6000);
+        assert.equal(ctx._terminalRefs[session.id]?.launchPrompt, undefined);
+      }
+      if (input === "typed") terminals[0]?.emitData("fix it\r");
+      print("Error loading configuration: bad profile\n");
+      print("more output\n");
+
+      assert.equal(session.loadingPhase, fails ? "error" : "ready");
+      assert.equal(session.loadingShowRetry === true, fails);
+
+      // Reconnecting reads the same saved output, so it must reach the same answer.
+      helpers.dashboardConnectTerminal(ctx, session.id, "/ws/terminal/quote");
+      sockets[1]?.onopen?.();
+      assert.equal(session.loadingPhase, fails ? "loading" : "ready");
+    });
+  }
 
   it("keeps reporting capture metadata in recent-session projection", () => {
     const helpers = loadHelpers(

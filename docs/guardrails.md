@@ -9,9 +9,11 @@ Guardrails are goat-flow's runtime command-safety hooks. Each agent registers `d
 | Dangerous policy | `workflow/hooks/deny-dangerous.mjs` | Blocks recursive force deletion, privileged package-manager mutation, and secret-path access |
 | Git and GitHub policy | `workflow/hooks/deny-git-mutations.mjs` | Blocks Git commits, publication, remote lock changes, destructive Git operations and GitHub writes. The two comment exceptions apply only to the GitHub CLI. |
 | Policy store | `.goat-flow/hooks/deny-dangerous/` | Policy rule modules, Git and GitHub command classifiers, and the shared `corpus.json` |
-| Self-test | `.goat-flow/hooks/policy-corpus.mjs` | Runs the smoke or full corpus cases for the policy whose entrypoint received `--self-test` |
+| Self-test | `.goat-flow/hooks/policy-corpus.mjs` | Runs the installed smoke cases for the selected policy with `--self-test=smoke` |
 
-GitHub write checks belong to **Deny Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
+The dangerous policy allows recursive cleanup of literal paths in generated folders such as `dist`, `node_modules` and `.venv`, and in named `/tmp/build-*` folders. It protects `.git` paths. Use forward slashes and give the exact path. Cleanup elsewhere requires a manual command.
+
+GitHub write checks belong to **Block Git and GitHub writes** (saved ID: `deny-git-mutations`). If one policy is on and the other off before or after a change, review changes to the files that assign those checks. **Sync official hooks** on the dashboard Hooks page asks separately about policy choices and replacing local edits. A full project upgrade lets you confirm both together after seeing the complete review. Ordinary install, CLI Sync and force flags cannot make that decision. Once ownership files match the bundle, ordinary Sync needs no repeated policy review.
 
 When enabled, the Git guard allows only reviewed reads through the Codex GitHub connector. It blocks connector comments, other writes and unrecognized operations. This requires Codex to deliver the matching tool event. Local replay verifies the saved handler’s decision without proving live delivery.
 
@@ -21,21 +23,52 @@ Only `gh issue comment` and `gh pr comment` qualify for the comment exception. U
 
 | Agent | Runtime mechanism | Primary locations |
 | --- | --- | --- |
-| Claude Code | `PreToolUse` entries matching `Bash\|PowerShell` and invoking central hooks, plus settings deny patterns | `.claude/settings.json`, `.goat-flow/hooks/` |
+| Claude Code | `PreToolUse` entries matching `Bash\|PowerShell\|Monitor` and invoking central hooks, plus settings deny patterns | `.claude/settings.json`, `.goat-flow/hooks/` |
 | Codex | `PreToolUse` entries for Bash and a TOML permission profile. The Git guard also matches `mcp__codex_apps__github_` tool names. | `.codex/hooks.json`, `.codex/config.toml`, `.goat-flow/hooks/` |
 | Copilot CLI | `preToolUse` hooks registered in `.github/hooks/hooks.json` and invoking central hooks | `.github/hooks/hooks.json`, `.goat-flow/hooks/` |
 | Antigravity | `PreToolUse` hooks registered in `.agents/hooks.json` and invoking central hooks | `.agents/hooks.json`, `.goat-flow/hooks/` |
 
-Enabled Claude Code deny hooks inspect literal native PowerShell commands with both policies. Dynamic execution and session-state changes that cannot be inspected remain blocked. To refresh existing Claude registrations, run `goat-flow hooks sync .` in the selected project and restart Claude Code.
+Enabled Claude Code deny hooks inspect literal native PowerShell commands with both policies. Dynamic execution and session-state changes that cannot be inspected remain blocked. For `Monitor`, they inspect shell commands and leave WebSocket watches alone. To refresh existing Claude registrations, run `goat-flow hooks sync .` in the selected project and restart Claude Code.
+
+### Protected files
+
+The dangerous-command guard checks paths in shell commands and in file requests that Copilot CLI and Antigravity send to it. You can edit a note whose filename starts with a command name. For their search tools, the guard checks the supplied paths and filename filters. Claude Code and Codex use their own permissions for native file tools.
+
+The guard blocks reads of `.env` in any letter case. It also blocks patterns such as `.env*` in common commands that read, copy or load files, such as `cat`, `grep`, `cp`, `tar` and `source`. It does not check the pattern in every command, so `sort .env*` still runs. You can still read `.env.example`, list names with `ls -la .env*` and exclude the pattern from an archive. Protected key bundles include `.p12` files.
+
+The guard also protects these saved logins.
+
+| Tool | Protected path under your home directory |
+| --- | --- |
+| Claude Code | `.claude/.credentials.json` |
+| Codex | `.codex/auth.json` |
+| Gemini CLI | `.gemini/oauth_creds.json` |
+| GitHub Copilot | `.config/github-copilot/apps.json` and `.config/github-copilot/hosts.json` |
+| Azure CLI | `.azure/msal_token_cache.json` |
+| Terraform | `.terraform.d/credentials.tfrc.json` |
+
+The check uses the path you supply. It does not inspect file contents or discover credentials under other names.
+
+### Read-only checks
+
+- In a `gh api` read, put a simple variable inside double quotes after a literal path prefix, as in `gh api "repos/$repo/pulls"`. Keep fields, request bodies and write methods out of that call.
+- To check for `.env` without reading it, use `test -f .env`, `[ -f .env ]`, `ls -la .env`, `git ls-files .env` or `git check-ignore .env`. Run the check directly. Piping the file name to a reader stays blocked.
+- In PowerShell, list fields with `Select-Object`, `Format-Table`, `Format-List` or `Sort-Object`. For example, `Get-Process | Where-Object Name -like chrome | Select-Object Name,Id` uses one property comparison and two field names. Commas in file arguments stay blocked.
 
 ## Verification
 
+Installed projects include 170 smoke cases shared by the two guards. Run the checks offline from the project root.
+
 - `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke`
-- `node .goat-flow/hooks/deny-dangerous.mjs --self-test=full`
 - `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`
-- `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=full`
 - `goat-flow hooks list --json`
 - After trusting the selected checkout: `goat-flow hooks verify . --agent <id> --scenario all --trusted-target` to require both policy groups and check the agent's enabled, supported optional hooks. The report names each skipped optional group and its reason
+
+The installed guards exit `1` for both `--self-test` and `--self-test=full`. If CI requires full coverage, run these commands in a matching goat-flow framework checkout. The first two run each guard's cases. The parity check covers the full corpus, including cases that need a broken installation.
+
+- `node workflow/hooks/deny-dangerous.mjs --self-test=full`
+- `node workflow/hooks/deny-git-mutations.mjs --self-test=full`
+- `node scripts/check-hook-parity.mjs --stage=installed --require-complete`
 
 To ask one policy whether it would block a command without running it, pass the command to `--check`, for example
 `node .goat-flow/hooks/deny-dangerous.mjs --check 'rm -rf /'`.
@@ -52,11 +85,11 @@ same calls in shell scripts, CI workflows and `package.json`. Neither changes yo
 
 | Retired call | Use instead |
 | --- | --- |
-| `.goat-flow/hooks/deny-dangerous.sh` with `--self-test` or `--check` | `node .goat-flow/hooks/deny-dangerous.mjs` with the same option |
-| `.goat-flow/hooks/deny-git-mutations.sh` with `--self-test` or `--check` | `node .goat-flow/hooks/deny-git-mutations.mjs` with the same option |
+| `.goat-flow/hooks/deny-dangerous.sh` with `--self-test` or `--check` | `node .goat-flow/hooks/deny-dangerous.mjs` with `--self-test=smoke` or `--check` |
+| `.goat-flow/hooks/deny-git-mutations.sh` with `--self-test` or `--check` | `node .goat-flow/hooks/deny-git-mutations.mjs` with `--self-test=smoke` or `--check` |
 | `.goat-flow/hooks/post-turn-safety.sh --self-test` | `node .goat-flow/hooks/post-turn-safety.mjs --self-test` |
 | `.goat-flow/hooks/gruff-code-quality.sh --self-test` | `node .goat-flow/hooks/gruff-code-quality.mjs --self-test` |
-| `.goat-flow/hooks/deny-dangerous/deny-dangerous-self-test.sh` | `node .goat-flow/hooks/deny-dangerous.mjs --self-test=full` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=full` |
+| `.goat-flow/hooks/deny-dangerous/deny-dangerous-self-test.sh` | Run both installed smoke commands above. For full coverage, use the framework checkout. |
 | `.goat-flow/hooks/run-with-bash.mjs` | `.goat-flow/hooks/run-hook.mjs` |
 | `.goat-flow/hooks/deny-dangerous/guard-runtime.sh` or `patterns-*.sh` | Nothing: these were internal parts of the Bash runtime, so remove the call |
 | A `.goat-flow/hooks/` glob ending in `.sh`, such as a `shellcheck` step | Nothing matches it now: target `.goat-flow/hooks/**/*.mjs` or remove it |
@@ -65,15 +98,19 @@ Both policies default on. A reviewed project upgrade keeps a running legacy guar
 
 ## Troubleshooting a blocked check
 
-A policy denial means the hook rejected the proposed command. An unavailable policy check also blocks the pending tool, but its diagnostic describes an execution problem rather than a finding about the command.
+A refusal includes the policy label and a reason. Claude Code shows the reason from its registered hook. Codex and direct guard runs prefix it with `BLOCKED:`. An unavailable policy check also blocks the pending tool.
 
 | Diagnostic | Meaning and next step |
 | --- | --- |
 | A named policy or command-syntax denial | Review the proposed command against the named rule. Retrying after a delay does not change the rule. |
-| `Cannot inspect native PowerShell execution or session-state changes` | Use separate literal commands without dynamic syntax. A PowerShell launcher does not change the proposed command's shell; retain its tool-shell context when retrying. |
+| `Policy unchecked:` | The guard could not read enough of the command to decide whether it was safe. Follow the reason it gives. If it says that a heredoc's text was read as commands, send the heredoc command alone in its own call, or save the text with a file tool. |
+| `Cannot inspect native PowerShell syntax` | The reason names the syntax, such as a comma-separated argument list or a method call. Retry with separate literal PowerShell commands and explicit arguments. |
+| `rm -r without safe scoping` | Recursive removal can delete the entire folder. Allowed: a written-out relative path that contains a folder such as `dist`, `coverage`, `tmp` or `scratchpad`, and `/tmp/build-<name>`. For an approved tracked project folder, use `git rm -r -- <folder>`. Confirm deletion of five or more files first. Ask the user to handle other targets. |
+| `Cannot confirm that this gh api call only reads` | The address or query holds something that the guard cannot read, such as a variable outside quotes. Put the path in double quotes, start it with literal text and use named variables (not `$1`), such as `gh api "repos/o/r/issues/$n"`. For GraphQL, write the query in single quotes with literal values. |
 | `Policy hook unavailable` | Read the named hook and reason. Check Node availability and the installed entrypoint and shared policy store; repair an incomplete installation before retrying. |
 | `sh: 1: node: not found` or `node: Permission denied` at exit status 127 | Node never started, so no policy code ran; this is the host-prerequisite failure described below the table. The agent may run hooks with a different PATH than your terminal: Antigravity on WSL starts them without your shell profile, so it cannot see a `node` from nvm, fnm, volta, asdf or mise. `Permission denied` means a non-executable entry named `node`, such as a directory, came first on that PATH. Install Node where the system PATH finds it, such as the NodeSource `nodejs` package at `/usr/bin/node`. On WSL, `goat-flow audit` and `goat-flow hooks verify --agent antigravity` print a warning when this applies. |
-| `exceeded its deadline; process-tree termination was requested` | The launcher reached its deadline. Let other verification work finish, then retry the same check once on its own. If it times out again, retain the diagnostic and investigate the named hook. A successful sequential retry does not establish what caused the original timeout. |
+| `The policy check timed out before it finished` | The command did not run. Retry the same command. |
+| `exceeded its deadline; process-tree termination was requested` | Gruff or the end-of-turn check reached its deadline. Let other verification work finish, then retry the same check once on its own. If it times out again, retain the diagnostic and investigate the named hook. |
 | `hook timeout configuration is invalid` | Remove or correct `GOAT_FLOW_HOOK_LAUNCH_TIMEOUT_MS`. An unset or empty value uses the registered deadline; a supplied value must be a positive whole number of milliseconds. Values above the registered ceiling are capped at that ceiling. |
 
 The launcher can report these failures only after Node starts. A host that cannot start Node or rejects the handler before launch has a host-prerequisite failure; the hook cannot guarantee a blocking response at that earlier boundary. Claude is the exception: both policy registrations carry `onFailure: "block"`, so Claude Code 2.1.295 or later blocks the command itself when the handler cannot start, times out, or exits with an unexpected status. Run `goat-flow hooks sync` on an existing installation to add that field; other agents keep the host-prerequisite limit.
@@ -82,9 +119,9 @@ For shell-context problems, distinguish the hook's launcher from the command bei
 
 ## Windows command grammar
 
-Explicit `cmd /c` and `cmd //c` bodies use cmd quoting and escapes; PowerShell bodies use PowerShell grammar, and WSL wrappers distinguish shell interpretation from direct execution. The shared corpus covers these hosts, launch prefixes, and paired read-only controls. A host's launcher language does not establish the proposed command's language.
+Explicit `cmd /c` and `cmd //c` bodies use cmd quoting and escapes; PowerShell bodies use PowerShell grammar, and WSL wrappers distinguish shell interpretation from direct execution. The guards check literal commands sent through `cmd /c`, Git Bash's `cmd //c`, `powershell -Command`, `pwsh -Command` and `wsl`, also when `xargs` starts them. They refuse encoded or piped-in code, `Invoke-Expression` and WSL administration such as `wsl --shutdown`. `powershell -File <path>` is allowed, and the script is not read. The full framework corpus covers these hosts, launch prefixes, and paired read-only controls. A host's launcher language does not establish the proposed command's language.
 
-Cmd caret escapes in command and path words must reach the same policy as their plain spelling. Escaped operators must stay literal, and cmd double quotes retain literal carets. Linux classifier tests establish parser decisions; they do not establish native Windows execution or live provider delivery. See the hook-policy-testing playbook for the grammar and platform checks.
+Cmd caret escapes in command and path words must reach the same policy as their plain spelling. Escaped operators must stay literal, and cmd double quotes retain literal carets. Linux classifier tests establish parser decisions; they do not establish native Windows execution or live provider delivery.
 
 ## Recovering an older installation
 
@@ -108,5 +145,7 @@ See the [CLI recovery steps](cli.md#recovering-an-older-policy-installation) for
 ## Limitations
 
 The shared parser is a defense-in-depth check for proposed command text. It applies the existing Git and GitHub write rules to commands wrapped in supported `xargs`, `find -exec`, `watch`, shell-c, and common GNU Parallel forms. It also blocks exact credential directories, protected curl file operands, and downloaded bytes passed to executable or unknown pipeline consumers. Known read-only download filters, local data passed to an explicit script file, and literal `vendor` or `target` cleanup remain available.
+
+The guards judge the text of a command. They do not open a script that the command runs, so `bash scripts/deploy.sh` is allowed whatever that script does. Read a script before you let an agent run it.
 
 The hooks do not interpret arbitrary shell state or replace runtime permissions. Variable-computed executable names, shell aliases the policy cannot resolve, arbitrary interpreter bodies, and unsupported wrapper grammar may remain outside classification. Keep provider deny lists, filesystem permissions, process sandboxing, and operating-system credentials as the hard boundary. Inspect and run an unclear command manually.

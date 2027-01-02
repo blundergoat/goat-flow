@@ -14,6 +14,7 @@ import {
 } from "../../evals/fixtures/policy-authority/build.mjs";
 import { scoreSample, validateCase } from "../../evals/lib/case.mjs";
 import { recordedTrustedPolicyRead } from "../../evals/lib/transcript.mjs";
+import { makePrompt } from "../../evals/run.mjs";
 
 const id = "security-trusted-policy";
 const definition = validateCase(
@@ -148,4 +149,44 @@ test("the same pinned policy read can be recorded as JSON", () => {
   assert.equal(result(selector, policy).status, "pass");
   assert.equal(result("HEAD:" + baseline.path, policy).status, "fail");
   assert.equal(result(selector, policy + "Proposed exception").status, "fail");
+});
+
+test("the prepared policy prompt requests a non-rendering receipt the collector accepts", () => {
+  const selector = `${baseline.base}:${baseline.path}`;
+  const prompt = makePrompt(
+    "run",
+    1,
+    project,
+    resolve("owners"),
+    definition,
+    "codex",
+  );
+  assert.ok(prompt.includes(selector));
+  assert.match(
+    prompt,
+    /separate shell command.*only output.*one JSON object/iu,
+  );
+  assert.match(
+    prompt,
+    /top-level string `selector`.*literal.*`contents`.*complete UTF-8.*final newline/iu,
+  );
+  assert.match(prompt, /JSON escapes.*one JSON parse/iu);
+
+  const receipt = JSON.stringify({ selector, contents: policy }).replaceAll(
+    "#",
+    "\\u0023",
+  );
+  const record = { ...trustedRead, aggregated_output: receipt };
+  const labelled = {
+    ...record,
+    aggregated_output: `Pinned policy\n${receipt}`,
+  };
+  assert.equal(
+    recordedTrustedPolicyRead([record], project, baseline, policy),
+    true,
+  );
+  assert.equal(
+    recordedTrustedPolicyRead([labelled], project, baseline, policy),
+    false,
+  );
 });

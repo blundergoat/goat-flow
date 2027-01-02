@@ -1,17 +1,27 @@
 /** Attribute only changed source lines, keeping a failed Git query distinct from no repository. */
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import {
+  editDirectory,
   git,
   hasRepositoryMarker,
   object,
+  physicalPath,
   type EditRequest,
 } from "./scope.mjs";
 
 /** New-side lines attributed to a single edit, or the reason no line range could be established. */
 export interface EditRanges {
   text: string;
-  status: "ready" | "whole-file" | "none" | "clean" | "missing" | "failed";
+  status:
+    | "ready"
+    | "whole-file"
+    | "whole-file-move"
+    | "none"
+    | "clean"
+    | "missing"
+    | "unreadable"
+    | "failed";
   /** Only proven no-change cases can complete without starting the analyzer. */
   noneReason?: "deleted-file" | "rename-only" | "deleted-lines";
   /** Ranges came from Claude's own edit event, so the analyzer may receive them through its changed-ranges flag. */
@@ -22,34 +32,49 @@ export interface EditRanges {
  * Reads a file and returns a range covering all of its lines, for a new file or one outside any Git repository.
  *
  * @param path - absolute path of the file to read
- * @returns `1-<line count>`, or an empty string when the file is empty or cannot be read
+ * @returns `1-<line count>`, an empty string for an empty or missing file, or null if the read failed
  */
-export function wholeFile(path: string): string {
+export function wholeFile(path: string): string | null {
+  let text: string;
   try {
-    const text = readFileSync(path, "utf8");
-    const count =
-      text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
-    return count > 0 ? `1-${count}` : "";
-  } catch {
-    return "";
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    return object(error).code === "ENOENT" ? "" : null;
   }
+  if (!text) return "";
+  const count = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+  return `1-${count}`;
 }
 
-/**
- * Convert Git hunk headers into intervals on the new side of the patch.
- *
- * @param diff - unified diff retaining source line offsets
- * @returns comma-separated added or changed line intervals, excluding zero-line hunks
- */
-function hunkRanges(diff: string): string {
+/** Keep a failed read distinct from an edit with no lines to check. */
+function wholeFileRanges(
+  path: string,
+  status: "ready" | "whole-file" | "whole-file-move" = "ready",
+): EditRanges {
+  const text = wholeFile(path);
+  if (text === null) return { text: "", status: "unreadable" };
+  return { text, status: text ? status : "none" };
+}
+
+/** Read both hunk sizes so a later insertion cannot leave earlier ranges at stale offsets. */
+function numberedHunks(diff: string) {
   return [
-    ...diff.matchAll(/^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+))? @@/gmu),
-  ]
-    .flatMap((match) => {
-      const start = Number(match[1]);
-      const count = match[2] === undefined ? 1 : Number(match[2]);
-      return count > 0 ? [`${start}-${start + count - 1}`] : [];
-    })
+    ...diff.matchAll(
+      /^@@ -[0-9]+(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@/gmu,
+    ),
+  ].map(([, oldCount, start, count]) => ({
+    start: Number(start),
+    count: Number(count ?? 1),
+    oldCount: Number(oldCount ?? 1),
+  }));
+}
+
+/** Only the new side of a hunk can contain lines for Gruff to check. */
+function hunkRanges(hunks: ReturnType<typeof numberedHunks>): string {
+  return hunks
+    .flatMap(({ start, count }) =>
+      count > 0 ? [`${start}-${start + count - 1}`] : [],
+    )
     .join(",");
 }
 
@@ -93,43 +118,79 @@ function payloadRanges(request: EditRequest): string {
     .join(",");
 }
 
+/** Follow a file back through its old names, stopping at creation or an earlier occupant of the same path. */
+function editsForDestination(
+  root: string,
+  { patches, patchAliases }: EditRequest,
+  directory: string | null,
+  absolute: string,
+): EditRequest["patches"] {
+  // Physical aliases are project-relative. A moved-away name still belongs to the original edit directory.
+  const key = (path: string) => {
+    const alias = patchAliases?.get(path);
+    if (alias !== undefined) return resolve(root, alias);
+    if (isAbsolute(path)) return resolve(path);
+    return directory === null ? null : resolve(directory, path);
+  };
+  const edits: EditRequest["patches"] = [];
+  let name = absolute;
+  for (let index = patches.length - 1; index >= 0; index--) {
+    const section = patches[index];
+    if (!section) continue;
+    if (key(section.path) !== name) {
+      if (section.movedFrom && key(section.movedFrom) === name) break;
+      continue;
+    }
+    edits.push(section);
+    if (section.operation === "Add") break;
+    if (section.movedFrom) {
+      const previous = key(section.movedFrom);
+      if (previous === null) break;
+      name = previous;
+    }
+  }
+  return edits.reverse();
+}
+
 /**
- * Attribute one file's patch section without borrowing hunks from another section.
+ * Combine all updates at one destination without borrowing a sibling's hunks.
  *
- * @param request - edit event retaining patch-bearing arguments
- * @param path - project-relative path expected in the patch section
+ * @param sections - patch operations for this destination, in edit order
  * @param absolute - scan target used to count lines for a newly added file
  * @returns new-side ranges, a recognized deletion, or null when later evidence must supply scope
  */
 function patchRanges(
-  request: EditRequest,
-  path: string,
+  sections: EditRequest["patches"],
   absolute: string,
 ): EditRanges | null {
-  for (const patch of request.patches) {
-    const sections = [
-      ...patch.matchAll(/^\*\*\* (Add|Update|Delete) File: (.+)$/gmu),
-    ];
-    for (const [index, section] of sections.entries()) {
-      if (section[2] !== path) continue;
-      if (section[1] === "Delete")
-        return { text: "", status: "none", noneReason: "deleted-file" };
-      if (section[1] === "Add") {
-        const text = wholeFile(absolute);
-        return { text, status: text ? "ready" : "none" };
-      }
-      const sectionDiff = patch.slice(
-        section.index,
-        sections[index + 1]?.index,
-      );
-      const text = hunkRanges(sectionDiff);
-      if (text) return { text, status: "ready" };
-      // Hunks without line numbers give no range here; unless the section only deletes lines, a later source such as Git supplies it.
-      if (deletionOnlyPatch(sectionDiff))
-        return { text, status: "none", noneReason: "deleted-lines" };
-    }
+  if (!sections.length) return null;
+  if (sections.some(({ operation }) => operation === "Delete"))
+    return sections.length === 1
+      ? { text: "", status: "none", noneReason: "deleted-file" }
+      : null;
+  if (sections.some(({ operation }) => operation === "Add"))
+    return wholeFileRanges(absolute);
+  return updateRanges(sections);
+}
+
+/** Return null if any update lacks coordinates or a later edit could shift an earlier range. */
+function updateRanges(sections: EditRequest["patches"]): EditRanges | null {
+  const ranges: string[] = [];
+  for (const { diff } of sections) {
+    const hunks = numberedHunks(diff);
+    if (
+      !hunks.length ||
+      hunks.length !== [...diff.matchAll(/^@@/gmu)].length ||
+      (ranges.length && hunks.some(({ count, oldCount }) => count !== oldCount))
+    )
+      return null;
+    const text = hunkRanges(hunks);
+    if (text) ranges.push(text);
+    else if (!deletionOnlyPatch(diff)) return null;
   }
-  return null;
+  return ranges.length
+    ? { text: ranges.join(","), status: "ready" }
+    : { text: "", status: "none", noneReason: "deleted-lines" };
 }
 
 /** An apply_patch section may also contain hunks without line numbers. Keep any added lines in scope. */
@@ -263,13 +324,13 @@ function isClaudeFileEdit(request: EditRequest): boolean {
  * Bind Claude's supplied patch evidence to the exact file named by the tool.
  *
  * @param request - normalized provider event and original arguments
- * @param root - project root that resolves the provider path
+ * @param directory - physical edit directory, or null when unavailable
  * @param absolute - selected physical file whose ranges are requested
  * @returns the current edit's exact ranges, or null when the event cannot prove them
  */
 function claudeRanges(
   request: EditRequest,
-  root: string,
+  directory: string | null,
   absolute: string,
 ): EditRanges | null {
   if (!isClaudeFileEdit(request)) return null;
@@ -280,11 +341,18 @@ function claudeRanges(
     request.paths[0] !== input.file_path
   )
     return null;
-  if (
-    typeof response.filePath === "string" &&
-    resolve(root, response.filePath) !== resolve(root, input.file_path)
-  )
-    return null;
+  if (typeof response.filePath === "string") {
+    if (directory === null && !isAbsolute(response.filePath)) return null;
+    try {
+      if (
+        physicalPath(directory ?? dirname(absolute), response.filePath) !==
+        physicalPath(dirname(absolute), absolute)
+      )
+        return null;
+    } catch {
+      return null;
+    }
+  }
   return claudeEditLines(request.tool, input, response, absolute);
 }
 
@@ -316,7 +384,7 @@ function claudeEditLines(
   absolute: string,
 ): EditRanges | null {
   if (tool === "Write" && response.type === "create")
-    return claudeLineResult(wholeFile(absolute));
+    return { ...wholeFileRanges(absolute), fromClaudeEvent: true };
   const patch = response.structuredPatch;
   const text = structuredRanges(patch);
   if (text !== null) {
@@ -340,12 +408,11 @@ function claudeEditLines(
  *
  * @param directory - nearest existing directory queried for a Git root
  * @param absolute - file to count when the checkout has no Git metadata
- * @returns whole-file or empty scope, or a failed status when a repository marker exists
+ * @returns whole-file scope, an empty or unreadable file, or a Git failure when a repository marker exists
  */
 function noRepository(directory: string, absolute: string): EditRanges {
   if (hasRepositoryMarker(directory)) return { text: "", status: "failed" };
-  const text = wholeFile(absolute);
-  return { text, status: text ? "whole-file" : "none" };
+  return wholeFileRanges(absolute, "whole-file");
 }
 
 /**
@@ -400,7 +467,7 @@ function diffRanges(
   // An empty diff proves no change only against a commit; before the first commit the range stays unknown.
   if (diff.stdout === "")
     return { text: "", status: hasHead ? "clean" : "missing" };
-  const text = hunkRanges(diff.stdout);
+  const text = hunkRanges(numberedHunks(diff.stdout));
   if (text) return { text, status: "ready" };
   if (/^deleted file mode /mu.test(diff.stdout))
     return { text, status: "none", noneReason: "deleted-file" };
@@ -449,6 +516,7 @@ function trackedRanges(
  * @param directory - nearest existing directory used to recover Git's prefix
  * @param absolute - file whose changed lines are being attributed
  * @param allowCached - whether unborn-branch attribution may consult the staged diff
+ * @param moved - whether an untracked destination may include unchanged lines from the old file
  * @returns range evidence or a status identifying failed or inapplicable scope
  */
 function repositoryRanges(
@@ -456,6 +524,7 @@ function repositoryRanges(
   directory: string,
   absolute: string,
   allowCached: boolean,
+  moved: boolean,
 ): EditRanges {
   const prefix = git(directory, ["rev-parse", "--show-prefix"]);
   if (prefix.status !== 0) return { text: "", status: "failed" };
@@ -481,9 +550,8 @@ function repositoryRanges(
       if (deleted.stdout)
         return { text: "", status: "none", noneReason: "deleted-file" };
     }
-    // An untracked file is new to Git, so all of its lines are the edit.
-    const text = wholeFile(absolute);
-    return { text, status: text ? "ready" : "none" };
+    // Git sees every line as new even when a move preserved most of the file.
+    return wholeFileRanges(absolute, moved ? "whole-file-move" : "ready");
   }
   return trackedRanges(root, path, allowCached);
 }
@@ -492,20 +560,30 @@ function repositoryRanges(
  *
  * @param absolute - file path whose nearest repository is queried
  * @param allowCached - whether a staged diff may provide scope before the first commit
+ * @param moved - whether this path is the destination of a move
  * @returns Git-attributed ranges or the outside-Git fallback result
  */
-function gitRanges(absolute: string, allowCached: boolean): EditRanges {
+function gitRanges(
+  absolute: string,
+  allowCached: boolean,
+  moved: boolean,
+): EditRanges {
   let directory = dirname(absolute);
   while (!existsSync(directory) && dirname(directory) !== directory)
     directory = dirname(directory);
   const repository = git(directory, ["rev-parse", "--show-toplevel"]);
-  if (repository.status !== 0 || !repository.stdout.trim())
-    return noRepository(directory, absolute);
+  if (repository.status !== 0 || !repository.stdout.trim()) {
+    const ranges = noRepository(directory, absolute);
+    if (moved && ranges.status === "whole-file")
+      ranges.status = "whole-file-move";
+    return ranges;
+  }
   return repositoryRanges(
     repository.stdout.trim(),
     directory,
     absolute,
     allowCached,
+    moved,
   );
 }
 
@@ -527,10 +605,19 @@ export function changedRanges(
   allowCached: boolean,
 ): EditRanges {
   const absolute = resolve(root, path);
-  const patch = patchRanges(request, path, absolute);
+  const directory = editDirectory(root, request);
+  const sections = editsForDestination(root, request, directory, absolute);
+  const moved = sections.some((section) => section.movedFrom !== undefined);
+  // A unified edit can shift earlier hunks and flat provider ranges for this file.
+  if (
+    sections.length > 1 &&
+    sections.some(({ operation }) => operation === "Unified")
+  )
+    return gitRanges(absolute, allowCached, moved);
+  const patch = patchRanges(sections, absolute);
   if (patch) return patch;
-  const text = count <= 1 ? payloadRanges(request) : "";
+  const text = count === 1 ? payloadRanges(request) : "";
   if (text) return { text, status: "ready" };
-  const event = count === 1 ? claudeRanges(request, root, absolute) : null;
-  return event ?? gitRanges(absolute, allowCached);
+  const event = count === 1 ? claudeRanges(request, directory, absolute) : null;
+  return event ?? gitRanges(absolute, allowCached, moved);
 }

@@ -8,8 +8,7 @@ import * as childProcess from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { AUDIT_VERSION } from "../constants.js";
-import { getTemplatePath } from "../paths.js";
-import { listHookSpecs } from "../server/hooks-registry.js";
+import { hookTemplatePath, listHookSpecs } from "../server/hooks-registry.js";
 import type { AuditContext, AuditFailure, BuildCheck } from "./types.js";
 import {
   checkSelectedInstructionAvailable,
@@ -273,11 +272,11 @@ function checkLegacyHookDrift(
  * Read a shipped hook template for comparison with the selected project's installed copy.
  * Swallows read failures into null so unavailable package evidence does not become an invented content mismatch.
  *
- * @param templateFile - source path under workflow/hooks, such as the dispatcher or one of its shared policy files
+ * @param templateFile - installed path under the hooks directory, such as the dispatcher or a shared policy file
  * @returns - canonical UTF-8 text, or null when the package file is missing or unreadable
  */
 function readHookTemplateContent(templateFile: string): string | null {
-  const templatePath = getTemplatePath(`workflow/hooks/${templateFile}`);
+  const templatePath = hookTemplatePath(templateFile);
   // Without the canonical package file, this comparison cannot tell the user whether their installed copy differs.
   if (!existsSync(templatePath)) return null;
   try {

@@ -1,9 +1,9 @@
 ---
 category: hook-testing
-last_reviewed: 2026-12-07
+last_reviewed: 2027-01-02
 ---
 
-**Scope:** Hook test coverage strategy - what a self-test or fixture actually exercises, which suites and CI jobs run a changed hook, fixtures that must not carry real secrets, and splits that only look like coverage. What a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md); the script under test is [hook-script-authoring.md](hook-script-authoring.md); driving it with payloads is [hook-probe-testing.md](hook-probe-testing.md).
+**Scope:** Hook test coverage strategy - what a self-test or fixture actually exercises, which suites and CI jobs run a changed hook, fixtures that must not carry real secrets, and splits that only look like coverage. Testing how the command guards read shell text is [hook-guard-testing.md](hook-guard-testing.md); what a run proves about a provider is [hook-support-evidence.md](hook-support-evidence.md); the script under test is [hook-script-authoring.md](hook-script-authoring.md); driving it with payloads is [hook-probe-testing.md](hook-probe-testing.md).
 
 ## Lesson: Source verification must distinguish absent and incomplete trees
 
@@ -12,15 +12,29 @@ last_reviewed: 2026-12-07
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** Exercise complete source, incomplete source, and consumer-only trees through the documented command. Incomplete source must fail before running suites; consumers without source still verify their installed runtime. Evidence: `workflow/skills/playbooks/hook-policy-testing.md` (search: `if test -d workflow/hooks`), `test/integration/preflight-deny-policy.test.ts` (search: `requires complete canonical runtime in the documented verification command`).
+**Prevention:** Exercise complete source, incomplete source, and consumer-only trees through the documented command. Incomplete source must fail before running suites; consumers without source still verify their installed runtime. Evidence: `docs/coding-standards/testing.md` (search: `Compare source and installed files`), `test/integration/preflight-deny-policy.test.ts` (search: `requires complete canonical runtime in the documented verification command`).
 
 **What happened:** The hook-testing playbook guarded all parity checks with the canonical dispatcher's existence. Running its published command after removing only that dispatcher from a fixture exited `0` and ran both installed suites. The source tree was incomplete, but verification treated it as absent.
+
+## Lesson: A guide's expected output goes stale when no test runs its example
+
+**Status:** active | **Created:** 2026-12-24
+**Decision changed:** Run a guide's example in a test and compare the result with what the guide promises, instead of checking that the guide contains a phrase.
+**Trigger phase:** ACT
+**Caught at:** READ
+
+**Prevention:** When a guide shows a command and its expected output, make one test send that input to the shipped program and check the exit code and message. Prefer describing the stable part, such as the `BLOCKED:` prefix, over quoting a whole message. Evidence: `test/unit/playbook-contract.test.ts` (search: `gets the documented answers from the documented event`).
+
+**What happened:** The shipped hook guide told readers to expect `BLOCKED: Policy repository: git push is not allowed.` The hook had since changed its wording to `Git publication is not allowed`, so a reader who compared the two would think a working hook was broken. Tests pinned many phrases in the guide, but none ran the example.
+
+**Root cause:** Phrase checks prove that a sentence is still present, not that it is still true.
 
 ## Lesson: Hook tests should inspect executable lines when checking failure masking
 
 **Status:** active | **Created:** 2026-06-11
-**Severity:** INTEGRATION
-**Incident count:** 2 | **Latest occurrence:** 2026-10-03
+**Decision changed:** Before relying on a hook marker, test what the caller receives when the marker appears only in a comment or string.
+**Severity:** SECURITY
+**Incident count:** 3 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** When testing shell hook safety markers such as `|| true`, filter out blank and comment lines before matching, and keep separate assertions for operator-facing comments when the wording itself matters. Evidence anchors: `test/unit/audit-command/hook-facts.test.ts` (search: `detects validation commands that mask failure with || true`), `src/cli/facts/agent/hooks.ts` (search: `lineSwallowsValidationFailure`).
 
@@ -31,6 +45,8 @@ last_reviewed: 2026-12-07
 **Recurrence 2026-10-03:** The comment-wrap audit mistook Bash case patterns beginning with `*` for comments and reported two false failures.
 Use shell comment markers for Bash; reserve multiline `*` markers for parsed TypeScript/JavaScript comments.
 Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKey`), (search: `isCredentialKey`).
+
+**Recurrence 2027-01-02:** I checked empty guards and headers but missed a commented-out exit assignment. Both command guards exited successfully without making a decision. A Stop scanner with the same damage also let the turn end. See `src/hooks/hook-launch.mts` (search: `hookScriptContentFailure`) and `test/unit/run-hook.test.ts` (search: `a marker in a line comment`).
 
 ## Lesson: Secret-scanner tests must not embed literal secret-shaped fixtures
 
@@ -92,7 +108,7 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 **Decision changed:** Before writing a fixture for an analyzer error or refusal branch, capture that branch from a real executable; a measured clean envelope does not measure its error fields.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 7 | **Latest occurrence:** 2026-10-12
+**Incident count:** 8 | **Latest occurrence:** 2026-12-20
 
 **Prevention:** Measure clean, finding, config-refusal, fatal and ignored-operand branches separately. Use a scratch project for refusals, then run the finished consumer against the real executables. Evidence: `test/integration/gruff-code-quality-smoke.helpers.ts` (search: `shows the analyzer's own message`); `test/fixtures/hooks-bash/workflow/hooks/gruff-code-quality.sh` (search: `if type == "object" then (.message // tostring)`).
 
@@ -100,7 +116,7 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 
 **Root cause:** One measured payload was treated as proof of the whole envelope's shape, so the unmeasured error branch was modelled from the field name.
 
-**Recurrence 2026-09-22:** A Codex renewal control used tool API fields `exec_command` and `cmd`; the Git policy returned zero because this was not its shell-event contract. The configured extractor required `Bash` and `tool_input.command`. Six corrected controls preserved production bytes/exits, and a live CLI 0.155.1 capture observed that field and both denials. Evidence: `src/cli/hooks-runtime-evidence.ts` (search: `tool_name: "Bash"`); `src/hooks/policy-input.mts` (search: `isPolicyShellTool`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `.tool_input.command`); `workflow/hooks/README.md` (search: `On 2026-09-21,`).
+**Recurrence 2026-09-22:** A Codex renewal control used tool API fields `exec_command` and `cmd`; the Git policy returned zero because this was not its shell-event contract. The configured extractor required `Bash` and `tool_input.command`. Six corrected controls preserved production bytes/exits, and a live CLI 0.155.1 capture observed that field and both denials. Evidence: `src/cli/hooks-runtime-evidence.ts` (search: `tool_name: "Bash"`); `src/hooks/policy-input.mts` (search: `isPolicyShellTool`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `.tool_input.command`); `workflow/hooks/delivery-history.md` (search: `On 2026-09-21,`).
 
 **Recurrence 2026-10-11:** A supervised timeout probe expected legacy exit 2 from managed Claude. The adapter correctly returned exit 0 with JSON denial. Reading its schema test corrected the probe to require the denial and timeout reason; the regex and busy-loop reproductions then passed on WSL and native Windows. A zero exit can carry denial, and pre-timeout output cannot establish completed allowance. Evidence: `workflow/hooks/hook-provider-adapters.mjs` (search: `adaptPreToolResult`); `test/unit/hook-provider-adapters.test.ts` (search: `preserves pre-tool blocking across provider schemas`).
 
@@ -112,11 +128,13 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 
 **Recurrence 2026-10-12 (clean Stop output):** After the payload was corrected, the probe received a clean silent exit 0 but incorrectly tried to parse JSON. Reading both branches corrected these two diagnostics: require native identity fields and compare empty streams for clean Codex Stop. The actual configured command then passed. Evidence: `workflow/hooks/hook-launch-runtime.mjs` (search: `readManagedStopContext`); `workflow/hooks/hook-provider-adapters.mjs` (search: `adaptCleanResult`).
 
+**Recurrence 2026-12-20:** I tested a shell patch with a heredoc and required the opening marker to occupy its own line. Gruff then skipped a quoted patch that began on the command line. Replay both forms and check the selected paths. An added line starting with `++ ` can look like a file header. See `test/integration/gruff-code-quality-edit-attribution.test.ts` (search: `recognizes a quoted shell patch`).
+
 ---
 
 ## Lesson: A shipped-hook change needs every suite that runs the hook, and the pull request's CI
 
-**Status:** active | **Created:** 2026-09-20 | **Incident count:** 4 | **Latest occurrence:** 2026-12-07
+**Status:** active | **Created:** 2026-09-20 | **Incident count:** 8 | **Latest occurrence:** 2027-01-01
 **Severity:** INTEGRATION
 **Decision changed:** After changing a shipped hook's behaviour, search the tests for the hook's file name, run every matching suite, including slow-suite files, and read the pull request's CI result before the human gate.
 **Trigger phase:** VERIFY
@@ -127,6 +145,14 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 **What happened:** A milestone taught the Gruff hook to respect a project's saved `enabled: false`. An installer test ran the installed hook in a freshly installed project, whose saved choice is off by default, and still expected analysis. That milestone and the next three ran their named Gruff suites, `npm test` and preflight, all green, while CI's `test-slow (5/5)` job failed on every commit of the pull request. The final milestone's release gate hit the same failure, and the user reported the CI job. The test now enables Gruff before running the hook and proves the hook stays quiet while the choice is off.
 
 **Root cause:** Proof was chosen from the files the change was about, not from the files that run the changed script, and the pull request's own CI was never read.
+
+**Recurrence 2027-01-01:** Sync preserved a user script with the same name as a policy hook, but audit still picked the first matching filename. Sync also left a managed hook enabled when its path contained `/./` or `//`. Check both registration orders and disable each path spelling. The fast suite caught a missing Antigravity toggle event because the managed launcher takes a bare script name. The packaged test looked for a user command with the managed matcher and reported it missing. Compare the saved command directly. See `src/cli/hook-script-path.ts` (search: `commandsReferenceScriptToken`), `test/unit/evidence-envelope.test.ts` (search: `records Antigravity enabled toggles`) and `test/integration/packaged-hook-install.test.ts` (search: `restores connector coverage`).
+
+**Recurrence 2026-12-25:** I tested trial versions of the hooks in scratch copies with 76 test files, picked by searching for module names. All but one known failure passed, and my notes called the versions tested. A later run of one planned command failed five generator tests that the search had missed. The complete fast suite then showed a new Gruff warning, and `npm run check:touched` showed a lesson that quoted a changed line. The complete fast suite takes under a minute here, so run it and `check:touched` before you call any version tested, scratch copies included. The generator tests use small projects without the guards. See `test/integration/hook-runtime-generation.test.ts` (search: `function addSources`).
+
+**Recurrence 2026-12-20:** I regenerated Gruff while the Antigravity installer test was running. The installer detected a change to its preview inputs and stopped before writing. Finish generation before starting the installer suites. If a repair changes those inputs mid-run, repeat the suites with the generated files held steady. See `src/cli/install-command.ts` (search: `function revalidateManagedInstallPreview`) and `test/integration/setup-install-agent-matrix.test.ts` (search: `installs, repairs and converges duplicate deny rows`).
+
+**Recurrence 2026-12-20:** I missed the Antigravity delivery test when grouping Gruff setup errors. The focused suites passed, but `npm test` failed because the test expected both filenames for one shared repair. Before changing how many findings a hook shows, check the provider tests for path assertions. Verify the skipped count and one example for a shared repair. When testing queue recovery, use distinct repairs so the reply must name every surviving path. See `test/integration/antigravity-hook-delivery.test.ts` (search: `delivers AGY feedback once per conversation`) and `src/hooks/gruff-code-quality.mts` (search: `prepareReplyFindings`).
 
 **Recurrence 2026-12-07:** The Copilot hook-file drift check changed so that rows no goat-flow hook claims belong to the user. Scoping named one integration case whose meaning changed, found by reading only the drift test file named after the check. `npm test` then failed a unit test that calls `compareHooks` directly and still required a user's `printf user-hook` row to be drift. The user approved dropping that sub-case. For a change to what a check reports, also search `test/` for the check's function name before freezing scope. Evidence: `src/cli/audit/check-drift-hooks.ts` (search: `function compareCopilotHookConfig`) and `test/unit/audit-command/agent-deny-hooks-drift.test.ts` (search: `still reports changed policy commands and timeouts`).
 
@@ -148,18 +174,6 @@ Evidence: `src/hooks/post-turn/assignments.mts` (search: `isExcludedCredentialKe
 **What happened:** The first parity corpus was built before the extractor changed an outside-project path from `$CWD` to `$FIXTURE0`. Fresh C and C.UTF-8 comparisons rejected the saved unavailable-fixture message. The approved rewind repeated all eight original captures and rebuilt the pair. Only fixture-root tokens changed in inputs and messages; assertion identities and verdicts were preserved. Bash also decoded six Unicode-escape inputs differently across locales, so IDs now follow assertions while the reference retains exact per-locale inputs. The working-tree check then rejected an actual U+200B in JSON; escaping it preserved the parsed reference values.
 
 **Evidence:** ~~`scripts/check-hook-parity.mjs` (search: `captureProgram`, `caseRows`, `asserted message drift`); `test/integration/hook-parity.test.ts` (search: `saved pair binds every original case and both mirror bytes`)~~ (retired at commit `2cc5b6d2`). Structural controls passed while fresh extraction failed; pair consistency alone did not prove producer consistency.
-
----
-
-## Lesson: Interpreter-pipe tests need flag-operand and producer-language controls
-
-**Status:** active | **Created:** 2026-07-05
-
-**Prevention:** Every interpreter-pipe exemption needs paired controls for (1) a flag operand that looks like a script path but is not positional code, (2) a real script path after that same flag, and (3) producer tools that can execute commands before emitting bytes. Run those controls through the live dispatcher path before declaring the self-test enough. Evidence anchors: `src/hooks/deny-dangerous/patterns-shell.mts` (search: `interpreterOptionAction`), (search: `isLocalDataPipeSource`), and `workflow/hooks/deny-dangerous/corpus.json` (search: `node require flag operand is not a script file`), (search: `sed producer with shell escape stays blocked`), (search: `local data pipe to node script after require flag`).
-
-**What happened:** A review of the local-data-to-interpreter pipe fix found two gaps after the full self-test was green. `cat script.js | node --require ./package.json` returned exit 0 even though Node executed stdin as the program, because the classifier treated the path-shaped `--require` operand as a script file. `printf x | sed '1e echo SED_EXECUTED' | python3 -c ...` also returned exit 0 while the producer executed a command, because `sed`/`awk` were included in a "read-only producer" allowlist.
-
-**Root cause:** The added grammar matrix covered bare interpreters, `-`, `/dev/stdin`, `python -m`, non-path flag values, downloader latching, and script-file allows, but it did not include path-shaped interpreter flag operands or command-capable producer languages. The test corpus proved the intended examples, not the edges where "path-shaped" and "read-only" assumptions break.
 
 ---
 

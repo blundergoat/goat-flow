@@ -1,6 +1,6 @@
 ---
 category: milestone-timing
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-29
 ---
 
 **Scope:** Milestone timing receipts - prospective measurement, category changes, activation and finalization. Plan state and release accounting are in [milestone-accounting.md](milestone-accounting.md); estimates are in [milestone-estimates.md](milestone-estimates.md).
@@ -29,7 +29,7 @@ last_reviewed: 2026-12-03
 **Decision changed:** Start a timestamped timing receipt before milestone work; never reconstruct Actual from planned task estimates.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 15 | **Latest occurrence:** 2026-10-16
+**Incident count:** 18 | **Latest occurrence:** 2026-12-31
 
 **Prevention:**
 1. Start the receipt before the first in-scope action and tag the segment with its main work. Pause for human input, interruptions, unrelated work, inactive transitions and passive waits expected to exceed about five minutes. Leave the timer running through short machine waits and foreground checks. Restart before collecting or scoring results. Change categories with `plans time stop` followed by `plans time start --category`.
@@ -64,6 +64,12 @@ Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI p
 ---
 
 **Recurrence 2026-10-16:** During the canonical-contract cleanup, owner reads, a touched-file check and a contract replay ran after a sample segment stopped and before timing resumed. The receipt therefore omits real work. Preserve its raw seconds, label Actual incomplete, and exclude it from measured calibration. Resume the appropriate category before follow-up reads or checks, even when a scope decision is approaching. `src/cli/plans-effort.ts` (search: `renderActualLine`) renders receipt totals; it cannot recover unrecorded intervals.
+
+**Recurrence 2026-12-20:** The owner accepted a milestone and asked for a fixture change in the same message. The agent read the milestone rules and the tool's parser and telemetry source, then amended the plan, all before restarting the clock. Session timestamps bounded the missed span at about 4.5 minutes, so Actual became retrospective with that time added. When a requested change reopens a milestone, restart timing before the first read for it.
+
+**Recurrence 2026-12-28:** I changed the status to `testing-gate` and tried to start proof while the product timer was still running. `startReceipt` in `src/cli/plans-time.ts` rejected the second start. I checked the open segment with `plans time status`, stopped it and started proof at the same recorded second. Changing the milestone status leaves the timer running.
+
+**Recurrence 2026-12-31:** Starting proof while product was still open returned exit 2. Stopping product first preserved its 62 recorded seconds, and proof started at the same recorded second. `src/cli/plans-time.ts` (search: "Timing Receipt already has an open segment.") rejects the second start before writing a segment.
 
 ## Lesson: A running receipt makes a wrong category split look measured
 
@@ -144,3 +150,24 @@ Evidence anchors: `workflow/skills/goat-plan/SKILL.md` (search: `Successful AI p
 **Recurrence 2026-09-16:** After finalization inserted a measured Actual, I appended an incomplete Actual for untimed work. Strict validation rejected the duplicate. Keep the finalized subtotal, replace the generated field, and recheck the terminal state. Evidence: src/cli/plans-time.ts (search: writeActualField) and src/cli/plans-effort.ts (search: multiple Actual values supplied).
 
 ---
+
+## Lesson: Test milestone edits with the text owners actually save
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** OBSERVED
+**Severity:** CORRECTNESS
+**Decision changed:** Before calling a milestone rewrite or report line finished, replay it with Windows line endings, emoji, pasted terminal output, and an owner's note, table, checklist item and copied example beside the generated text.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+**Incident count:** 4 | **Latest occurrence:** 2026-12-29
+
+**Prevention:** Run the new code on a scratch milestone for each kind of text and compare the saved bytes. In a line pattern, use `[^\n]*` where a carriage return may precede the newline, because JavaScript's dot stops at it. Before printing a milestone field on a report line, replace the characters in `src/cli/terminal-safe-text.ts` (search: `UNSAFE_SINGLE_LINE_CHARACTER`). Redaction removes secrets and leaves terminal codes in place. Let the code that reads a section and the code that rewrites it share one rule for which lines are generated. When a section moves, check what now falls inside it. When a rule decides which lines to skip, mix good rows, rows with several damaged cells and notes in random order and confirm that every accepted receipt counts every row.
+
+**What happened:** A change made timing updates replace only the receipt's own lines, and all 56 receipt tests passed. A scratch replay with Windows line endings then left the old budget line beside the new one. Later, all 268 plan-report tests passed while a blocked milestone's reason still sent a pasted colour code and a text-direction mark to the terminal. Both were fixed before handoff.
+
+**Evidence:** `src/cli/plans-time-receipt.ts` (search: `function classifyReceiptLines`) and `src/cli/plans-check-summary.ts` (search: `function renderExplanation`) hold the fixes. `test/unit/plans-time-placement.test.ts` (search: `Windows line endings`) and `test/unit/plans-check.test.ts` (search: `prints a safe reason for the block`) keep both cases.
+
+**Recurrence 2026-12-28:** Moving a new receipt to the end of the file put everything the owner added later inside its section. A small table there blocked the clock, and an open checklist item let a finished milestone pass the strict check. The reader and the rewriter also used separate patterns, so a commented copy of the table header made the next save hide the real table. My own tests covered only plain notes; three separate reviews of the pull request found the rest. The first repair then recognised a stray row only by the CLI's own id, so a row the owner had named lost its time with no warning. `test/unit/plans-time-placement.test.ts` (search: `keeps ${name} and a visible timing table`) and the test after it cover these cases.
+
+**Recurrence 2026-12-29:** The shared rule still skipped real time. It took any line with a pipe for the start of an owner's table, so a sentence such as `Waiting on Ann | Bob` hid the timing row below it. A row with a mistyped category after a blank line vanished the same way: a replay with six recorded minutes saved one as measured. Review bots found both on the pull request after every test had passed. In 40,000 random receipts the old rule accepted 3,628 with time missing and the repaired rule accepted none. `src/cli/plans-time-receipt.ts` (search: `function readTableOwner`) holds the repair, and `test/unit/plans-time-placement.test.ts` (search: `a mistyped category below a blank line`) covers it.
+
+**Recurrence 2026-12-29:** A review of that repair found two more gaps. A stray row still lost its time without a warning when its start time and its category or ID were both wrong. In 40,000 random receipts with up to three damaged cells, the first repair accepted 2,249 with time missing and the second accepted none. Saving also replaced the whole line of a receipt field or an `Actual:`, so a comment beside it was deleted, or lost its opening mark and showed the owner's hidden note. `src/cli/plans-time-receipt.ts` (search: `pairs a date with its epoch`) and `src/cli/plans-time.ts` (search: `const HTML_COMMENT`) hold the repairs. `test/unit/plans-time-placement.test.ts` (search: `keeps a comment beside`) covers the comments.

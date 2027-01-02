@@ -1,9 +1,9 @@
 ---
 category: review-feedback
-last_reviewed: 2026-12-13
+last_reviewed: 2027-01-01
 ---
 
-**Scope:** Weighing human and multi-agent critique - why synthesis is the expensive half, not applying findings before verifying them, and what repeated review rounds still miss. Automated reviewer output is [review-bot-evidence.md](review-bot-evidence.md).
+**Scope:** Weighing human and multi-agent critique - why synthesis is the expensive half, not applying findings before verifying them, what repeated review rounds still miss, and what a review must read before it recommends a cut. Automated reviewer output is [review-bot-evidence.md](review-bot-evidence.md).
 
 ## Lesson: Multi-agent critique finds findings single reviewers miss - but synthesis is the expensive part
 
@@ -68,13 +68,13 @@ last_reviewed: 2026-12-13
 ## Lesson: Blindly applying critique recommendations without verifying claims
 
 **Status:** active | **Created:** 2026-04-14
-**Incident count:** 2 | **Latest occurrence:** 2026-12-06
+**Incident count:** 4 | **Latest occurrence:** 2027-01-02
 
 **Prevention:**
 1. Before changing any numeric claim in a canonical doc, run the verification command yourself - never trust a critique's count.
 2. The preflight should validate sub-breakdowns, not just totals.
 3. Treat external critique findings as hypotheses, not facts. Verify each one independently before applying.
-4. A verified problem does not verify its proposed fix. Before a note's remedy enters a plan, trace the condition it relies on and every test it names to source.
+4. A verified problem does not verify its proposed fix. Before a note's remedy enters a plan, trace the condition it relies on and every test it names to source. If the remedy makes a check stricter, try it on valid input too.
 
 **What happened:** A critique agent claimed `.goat-flow/architecture.md` (search: `20 build checks`) had the wrong build-check breakdown: "says 7+9, actual code shows 12+4." The agent accepted the claim at face value and changed the doc. A subsequent refactor restructured the checks into `SETUP_CHECKS` and `AGENT_CHECKS`, and the breakdown has moved since: it was 14 setup plus 4 agent when this lesson was written and 16 plus 4 when last measured on 2026-09-05, as checks such as `goat-flow-gitignore` and `hook-version` were added. Never quote that pair from memory or from this entry; recompute it with the command below. Preflight's architecture-count check now validates the total and the sub-breakdown, because an incorrect breakdown with a correct total previously passed every automated gate.
 
@@ -83,6 +83,10 @@ last_reviewed: 2026-12-13
 **Evidence:** `node --input-type=module -e "const a=await import('./dist/cli/audit/check-goat-flow.js'); const b=await import('./dist/cli/audit/check-agent-setup.js'); console.log('setup:', a.SETUP_CHECKS.length, 'agent:', b.AGENT_CHECKS.length)"` outputs the current setup and agent counts; their sum is the build-check total.
 
 **Recurrence 2026-12-06 (remedy copied after the problem was verified):** While planning hook reply changes from outside feedback notes, the agent checked each reported problem against source and then copied two proposed remedies into the plan unchecked. One rule showed the reply's byte-count line whenever stderr was shortened. `workflow/hooks/hook-launch-runtime.mjs` (search: `isStderrTruncated: isManagedResult`) sets that flag past 4,096 bytes, and the Gruff hook's own stderr report passes that on long replies, so the rule would have kept the line where it cost most. The other named `test/unit/hook-stop-delivery.test.ts` (search: `Output: exact 7 stdout`) as the assertion to update; that test pins `codexStopRecoveryWarning`, a different renderer. A review of the plan against source caught both before any code changed.
+
+**Recurrence 2027-01-01 (stricter rule advised before trying valid input):** In a review of PR #87, the agent advised that `evals/run.mjs` (search: `function addsActiveTest`) should require the `applyDiscount` call inside the test callback. A probe before the edit showed that the rule would reject two valid tests. One calls a helper defined outside the callback, and the other checks a value computed above it. The code stayed unchanged and the advice was withdrawn.
+
+**Recurrence 2027-01-02 (shorter wording advised without reading what it allowed):** A review of PR #92 found that an approval exception in `workflow/skills/goat-debug/SKILL.md` covered network use but not credentials. To stay under the word limit, the agent suggested "Apart from that named run", which would also have dropped the approvals for production and local state. Rereading the whole sentence before the edit led to a narrower fix (search: "network/credential use"). The same review called two planning presets inconsistent without reading the prompt in `src/dashboard/preset-prompts.json` (search: "Not a task list yet"), which shows that they are meant to stay in chat.
 
 ---
 ## Lesson: Structural audit passing hides cold-path content drift (8-critique finding)
@@ -147,3 +151,19 @@ last_reviewed: 2026-12-13
 **What happened:** While reviewing the project upgrade command, I suspected that moving install records out of the legacy folder changes what the review lists, so the recheck after the move would reject a review the user had just confirmed. The upgrade suites passed and I recorded the suspicion as refuted. Two other reviewers reported the same defect. A throwaway project with current files and its records in the legacy folder reproduced it: the confirmed upgrade failed with `Review the upgrade again. Files changed during admission.` The tests that applied an upgrade with legacy records all started from an earlier release, and the one test with current files stopped at a blocked preview. The review now reads a moved record where it currently is (`src/cli/upgrade-preview.ts`, search: `function generatedSource`), and a test builds the state and applies it (`test/integration/upgrade-review.test.ts`, search: `lists only the move when current records sit in the legacy folder`).
 
 **Root cause:** I treated "the owning suite passes" as evidence about a state the suite never creates.
+
+## Lesson: A recommendation to cut planned work is a claim about what depends on it
+
+**Status:** active | **Created:** 2026-12-27 | **Evidence:** OBSERVED
+**Decision changed:** Before recommending that planned work be cut, or that a milestone take on new work, read its stated reason and scope, search every release's plans for what reuses its output, and check the maintainer's recorded decisions about it.
+**Trigger phase:** READ
+**Caught at:** VERIFY
+**Incident count:** 2 | **Latest occurrence:** 2026-12-28
+
+**Prevention:** A cut claims that nothing needs the work. Before recommending one in a plan review, make three reads: the item's own stated reason, a search of every release's plans for its file names and outputs, and the maintainer's recorded decisions about it. Recommend the cut only when all three allow it. Otherwise recommend a small probe or leave the item alone. Finish these reads before the first summary, because the reader may act on it. Before naming a milestone as the home for new work, read its scope too, because its `Out:` line may exclude that work.
+
+**What happened:** A review of nine release plans was first given as a short summary, and a detailed report followed. Rereading each item for the report withdrew two cuts and one merge, turned two more cuts into probes, and downgraded three must-fix items to choices. One item the summary said shipped nothing was a two-run probe of a problem the maintainer had reported. One cut item builds a test project that the next release's plan reuses. A third had its storage decided by the maintainer five days earlier. The report lists these changes in a section of their own. No plan had been edited from the summary.
+
+**Root cause:** I judged each item from its title and objective, searched only the current release's plans, and gave the summary before the per-item reads.
+
+**Recurrence 2026-12-28:** I told the maintainer that an existing milestone could carry a change to one review step, because it edits the same skill. Its scope lists that step as out. I had matched the milestone by the file it edits and read its scope only when writing the detailed notes.

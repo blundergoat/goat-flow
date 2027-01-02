@@ -72,6 +72,26 @@ const booleanOptions: ReadonlyArray<readonly [string, boolean]> = [
 ];
 
 const apiCommands: ReadonlyArray<readonly [string, boolean]> = [
+  ["gh api --help", false],
+  ['gh api "repos/$r/pulls"', false],
+  ['gh api -X GET repos/"${owner}"/"$project"/pulls --paginate', false],
+  ['gh api "/repos/$r/pulls" --method=HEAD', false],
+  ["gh api repos/$r/pulls", true],
+  ['gh api "$r/pulls"', true],
+  ['gh api "repos/$r/pulls" $options', true],
+  ['gh api "repos/$r" --method PATCH', true],
+  ['gh api "repos/$r" -X GET -f state=open', true],
+  ['gh api "repos/$r" --input data.json', true],
+  ['gh api "repos/$r" -iXPOST', true],
+  ['gh api "repos/$r" --jq "$filter"', true],
+  ['gh api "repos/${r:-fallback}"', true],
+  ["gh api -h", false],
+  ["gh api", true],
+  ["gh --repo owner/project api --help", true],
+  ["gh api --help --verbose", true],
+  ["gh api repos/owner/repo --help", false],
+  ["gh api --help repos/owner/repo -X POST", true],
+  ["gh api graphql -h", true],
   [
     'gh api graphql -f \'query={ repository(owner: "blundergoat", name: "goat-flow") { discussions(first: 1) { nodes { title } } } }\'',
     false,
@@ -154,6 +174,40 @@ describe("native GitHub write rules", () => {
       write: true,
       uninspectable: false,
     });
+  });
+  it("keeps the draft-it advice for writes and tells an unreadable read how to pass", () => {
+    const context = { verb: "gh", hasRedirect: false, hasPipe: false };
+    for (const [command, reason] of [
+      ["gh api repos/o/r/issues/$n", /^Cannot confirm that this gh api call/],
+      [
+        "gh api repos/o/r/issues?per_page=5",
+        /^Cannot confirm that this gh api/,
+      ],
+      [
+        'gh api graphql -f query="$QUERY"',
+        /^Cannot confirm that this gh api call/,
+      ],
+      ["gh api -X DELETE repos/o/r/issues/$n", /^GitHub write via gh/],
+      ["gh api -X POST repos/user/graphql/issues", /^GitHub write via gh/],
+      [
+        "gh api repos/o/r/issues -X POST --input graphql",
+        /^GitHub write via gh/,
+      ],
+      [
+        "gh api --input graphql -X POST repos/o/r/issues/$n",
+        /^GitHub write via gh/,
+      ],
+      [
+        "gh api repos/user/graphql/issues/$n -f state=closed",
+        /^GitHub write via gh/,
+      ],
+      ["gh api repos/o/r/issues/$n -f state=closed", /^GitHub write via gh/],
+      [
+        'gh api graphql -f query="mutation { closeIssue(input: $input) }"',
+        /^GitHub write via gh/,
+      ],
+    ] as const)
+      assert.match(checkRepositorySegment(command, context) ?? "", reason);
   });
   it("checks the downstream pipeline and preserves read-only pipelines", () => {
     const context = { verb: "printf", hasRedirect: false, hasPipe: true };

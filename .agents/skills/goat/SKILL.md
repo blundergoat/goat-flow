@@ -12,7 +12,7 @@ Read `.goat-flow/skill-docs/skill-preamble.md` for shared conventions.
 ## Boundary Commands
 
 - **NEVER:** Investigate implementation or make changes before routing.
-- **ALWAYS:** Honor explicit invocations; answer simple facts directly; split other intents and route each.
+- **ALWAYS:** Follow the Route Map for inferred requests.
 - **DEFER TO:** Routed skills, direct execution for simple changes, or direct answers.
 
 | Excuse | Reality |
@@ -21,26 +21,21 @@ Read `.goat-flow/skill-docs/skill-preamble.md` for shared conventions.
 
 ## How It Works
 
-0. **EXPLICIT PASS-THROUGH** - send a named goat-* skill the remaining brief immediately. Skip UNDERSTAND and GATHER. Its Step 0 owns intake.
-1. **UNDERSTAND (inferred only)** - classify intent. Clarify order if needed.
-   - **Simple-fact fast path:** for one factual question, answer directly after UNDERSTAND; skip GATHER and the Route Snapshot.
-2. **GATHER (inferred skill or direct-execution routing only)** - before routing, check:
-   - Ask-first boundaries: compare request-named files with active instruction boundaries; no matching request file -> `target-files=unknown`
-   - Routed skills own learning-loop retrieval; do not pre-read their learning-loop indexes in the dispatcher
-   - Direct execution only: run the shared preamble's INDEX-first retrieval before emitting the Route Snapshot
-   - If the boundary scan or direct-execution retrieval fails, note `gather-degraded` and route anyway
-   - Only direct-execution snapshots include the retrieval result
-3. **ROUTE (inferred skill or direct-execution only)** - dispatch using the map. Emit a Route Snapshot:
+0. **EXPLICIT PASS-THROUGH** - give the named skill its brief. Skip UNDERSTAND and GATHER. Keep permitted follow-ups together, including applying a critique. Route others separately. QA never writes tests.
+1. **UNDERSTAND** - classify each request. Clarify order if needed.
+   - For one fact requiring no investigation, read only the necessary source or reference. Answer directly. Skip GATHER and the Route Snapshot.
+   - Bare paths and the quality flow go straight to the map without a snapshot.
+2. **GATHER** - check files named in the request against Ask First boundaries.
+   - Routed skills own lesson lookups. Only for direct work, run the preamble’s INDEX-first lookup before routing and report its result.
+   - If either check fails, say which failed and route anyway. Never imply approval.
+3. **ROUTE** - for a lone named skill, skip the snapshot and confirm briefly. Number separate requests in order, including named skills. For inferred skills and direct work, show this snapshot.
 
 ```
-Intent: <classified user intent>
-Route: </goat-* skill or direct path>
-Depth: <user request | destination Step 0 | not applicable>
-Rationale: <verified routing rule and boundary state>
-Relevant prior learnings: <direct route: matches | none | retrieval miss; routed skill: omit>
+Intent: <what the user wants>
+Route: <skill or direct action>
 ```
 
-Only user-requested depth is forwarded; otherwise destination Step 0 selects. Markers are not depth arguments. Direct: not applicable; quality: no Route Snapshot.
+Show and forward depth only when requested. Otherwise let the skill choose silently. Mention approval only when required. Omit rationale, placeholders and phase codes.
 
 ## Route Map
 
@@ -51,12 +46,12 @@ For verification of a fix implemented from an approved D3 plan, resume `/goat-de
 | Bug, failure, unexpected behaviour | `/goat-debug` |
 | Browser-visible issue | `/goat-debug` gathers browser evidence first (Diagnose mode) |
 | Understand, explain, explore unfamiliar code | `/goat-debug` (Investigate mode) |
-| GOAT Flow setup/process/harness/skills quality assessment | `goat-flow quality` CLI/dashboard prompt flow (no goat skill wrapper) |
+| GOAT Flow setup/process/harness/skills quality assessment | `goat-flow quality` CLI/dashboard prompt flow (no goat skill wrapper). `process` and `skills` modes need a goat-flow checkout |
 | Code quality review, area audit, diff check | `/goat-review` |
 | Multi-perspective critique; planning interview | `/goat-critique` |
 | Security, compliance, dependency audit | `/goat-security` |
-| Comment, documentation, naming, or private-placement remediation | `/goat-clarity` |
-| Testing gaps, coverage, verification planning, existing-test runs, verify a fix | `/goat-qa` |
+| Comment, documentation, data-file wording, naming, or private-placement remediation | `/goat-clarity` |
+| Testing gaps, coverage, verification planning, existing-test runs, manual testing, verify a fix | `/goat-qa` |
 | Bare task path (no action verb) | Bare or ambiguous task paths are read-only context. Do not update `.active`, milestone status, or code from a path alone |
 | Plan/design or non-trivial build/change | `/goat-plan`; build/change carries `return-to-implement`, plan/design stops after planning |
 | Hotfix or simple implementation (1-2 files, obvious change) | No skill; use execution loop directly |
@@ -64,9 +59,9 @@ For verification of a fix implemented from an approved D3 plan, resume `/goat-de
 
 ## Constraints
 
-- MUST respect explicit skill invocations - no reclassification
-- MUST NOT investigate implementation or make changes before routing; the Simple-fact fast path may read only the minimum source or reference needed to answer
-- MUST understand intent conversationally, not via keyword lookup - 0-2 clarification questions max; route with stated assumption if still ambiguous
-- MUST emit a Route Snapshot for every inferred skill or direct-execution dispatch - simple-fact answers are exempt
+- Respect explicit skill invocations without reclassification.
+- MUST NOT investigate implementation or make changes before routing
+- Understand intent conversationally. Avoid keyword lookup. Ask at most two questions, then route with stated assumption if still ambiguous.
+- Emit a Route Snapshot before handing off to an inferred skill or starting direct work.
 - MUST split multi-intent requests into numbered intents and route each
-- MUST pass the complete brief and preserve context; `return-to-implement` preserves build authorization, but Ask First boundaries still gate
+- Pass the complete brief and preserve context. `return-to-implement` preserves build authorization, but Ask First boundaries still gate.

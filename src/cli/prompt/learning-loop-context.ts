@@ -6,7 +6,7 @@
  * - Each kind has its own byte and entry cap, so one noisy bucket cannot crowd out the rest.
  * - Entries are dropped from the end until the rendered block fits the surface budget.
  *
- * Selection stays read-only; `goat-flow stats --check` owns freshness and stale-reference validation.
+ * Selection stays read-only; `goat-flow stats --check` rejects stale references and warns about old reviews, and the harness audit enforces review age.
  */
 import type {
   LearningLoopEntryFact,
@@ -704,7 +704,7 @@ export function renderLearningLoopContext(
       : ` task_matches="${selection.taskMatchedCount ?? 0}" task_zero_hit="${selection.isTaskZeroHit}"`;
   return [
     `<goat-learning-loop budget="${selection.budgetMax} bytes" used="${selection.budgetUsed} bytes" selected="${selection.selectedCount}" omitted="${selection.omittedCount}"${taskAccounting}>`,
-    "Curated learning-loop context only. Full freshness/stale-ref enforcement remains owned by `goat-flow stats --check`.",
+    "Curated learning-loop context only. `goat-flow stats --check` rejects stale refs and warns about old reviews; the harness audit enforces review age.",
     ...selection.entries.map(renderEntry),
     "</goat-learning-loop>",
   ].join("\n");

@@ -1,6 +1,6 @@
 ---
 category: hook-scanning
-last_reviewed: 2026-12-15
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** What a hook-driven scanner can and cannot see: changed-file enumeration, diff and rename detection, gitignore and gitattribute interactions, and language or block parsing. Hook registration, launcher runtime, and policy-module behaviour live in `hooks.md`; execution cost lives in `hook-performance.md`; installation and per-agent config live in `hook-installation.md`.
@@ -85,11 +85,15 @@ last_reviewed: 2026-12-15
 
 **Prevention:** To keep a generated file out of review noise without blinding scanners, use `text linguist-generated=true`, which collapses the GitHub diff while leaving numstat counts intact; reserve `-diff` for unreadable content. After changing a lockfile attribute, confirm real counts with `git diff --numstat -- <path>`. A scanner that reads `git log -p` from a copy of a repository must write the copy's own `info/attributes`, because committed attributes still apply there.
 
+To check the hidden lines, ask Git for them with `--text`, and only for content without a NUL byte. Compare with an empty tree when the committed copy is binary, or Git prints that whole file too. Treat a failed lookup of the committed copy as a failed scan, never as a file that is not there.
+
 **Symptoms:** A post-turn or pre-commit scanner reports a plain-text path as unscannable and refuses to claim coverage, and marking it `text` alone does not clear the report. A history scan reports no leads for files a committed `-diff` or `binary` line covers.
 
 **Why it happens:** `binary` is shorthand for `-text -diff`, and `-diff`, not `-text`, makes numstat report `-\t-\t<path>`, so a numstat-driven scanner cannot tell a binary from text whose diff is merely suppressed.
 
 **Evidence:** `src/hooks/post-turn/scanner.mts` (search: `recordBinaryPaths`) builds its inventory from `git diff --numstat`; `.gitattributes` (search: `package-lock.json`) previously carried `binary`, so numstat emitted `-\t-\tpackage-lock.json` while `file` reported JSON text with zero NUL bytes. Switching to `text -diff` did not fix it; only removing `-diff` restored `2\t2\tpackage-lock.json`. Current Node owner: `src/hooks/post-turn/scanner.mts` (search: `recordBinaryPaths`).
+
+On 2026-12-22, Stop released a staged merge conflict and a literal password in a `-diff` file whose working copy was binary. `src/hooks/post-turn/scanner.mts` (search: `scanHiddenText`) now checks those lines. Since 2027-01-02 it checks working text the same way. Before that, clean text blocked every Stop after a `-diff` lock file update or after an edit removed a NUL byte. Review of the first version found that a failed Git lookup read as "no committed copy" and still ended with "No action required". See `test/integration/post-turn-safety-binary-gap.test.ts` (search: `blocks clean hidden text when Git cannot`).
 
 A bare copy does not escape it: Git 2.43 reads a bare repository's attributes from HEAD. With `* -diff` or `* binary` committed, real Gitleaks 8.30.1 scanning goat-flow's history copy exited 0 with no leads. Writing `* diff` to the copy's `info/attributes`, which outranks committed files, restored every change, binary files included. Owner: `src/cli/security/git-history.ts` (search: `COPY_ATTRIBUTES`).
 
@@ -102,7 +106,7 @@ A bare copy does not escape it: Git 2.43 reads a bare repository's attributes fr
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** Read the symbol under each docblock you touch; a clean analyzer is not attribution evidence, and ADR-059 treats a Gruff documentation finding as a candidate, not a mandate. Two comment blocks with nothing between them mean one is orphaned; find the symbol it was written for instead of deleting it. Treat `@param` and `@return` accuracy on non-exported functions as unchecked, confirm a repeated tag line still describes each site, and when `docs.stale-param-tag` fires, count the tags against the signature before editing because the reported symbol may already be correct.
+**Prevention:** Read the declaration and body below every comment you touch. Under ADR-059, write the comment when a Gruff `docs.*` rule flags code you add, change or were asked to document. A clean Gruff scan cannot tell you whether the comment is true or belongs to that symbol. If two blocks sit together, find which symbol each describes. Check each repeated tag against its own function, including private helpers. When `docs.stale-param-tag` fires, compare the tags with the signature before editing because the reported symbol may already be correct.
 
 **Symptoms:** A docblock that drifted onto a neighbouring function, or a copy-pasted `@param` line still describing its donor, satisfies every enabled rule and reads as clean.
 
@@ -124,9 +128,32 @@ A bare copy does not escape it: Git 2.43 reads a bare repository's attributes fr
 
 **Evidence:** Replays with GLB headers in direct, Claude legacy, managed Claude and Codex modes and a two-root controller originally blocked every callback. The first repair let unchanged retries end. A later Codex replay with 15 staged images and fonts reproduced the next fresh turn blocking again. See `test/integration/post-turn-safety-hook.test.ts` (search: `warns once per registered Claude and Codex Stop` and `blocks a real finding beside a binary`). `src/hooks/post-turn/scanner.mts` (search: `checkBinaryFiles`) checks each copy before `finishScan` can end with a warning.
 
+An unfinished Git merge also kept the turn open. With one unmerged file, the Claude launcher exited 2, Codex answered `block` and Antigravity answered `continue`. Check the index for the specific path before classifying its conflict markers. Once the user stages that path, any markers still in its added lines must block again. The registered launcher replay lives in `test/integration/post-turn-safety-hook.test.ts` (search: "registered Stop with an unfinished merge"). The staging transition lives in `test/integration/post-turn-safety-hook-scanning.test.ts` (search: "underline and blocks the markers once staged").
+
+Git left an unmerged image out of the diff while its working copy matched `HEAD`. Editing the image then made Stop reject all three index stages. Check each distinct version and compare the stages with the initial conflict list before allowing the turn to end. A missing index entry during the first lookup once produced “No action required”. See `test/integration/post-turn-safety-binary-gap.test.ts` (search: "unmerged binary files").
+
+Stop also blocked on a submodule conflict because it tried to read a commit as a file. Keep mode `160000` entries in the index comparison and skip them when reading file contents. See `src/hooks/post-turn/scanner.mts` (search: "distinctBlobs") and `test/integration/post-turn-safety-binary-gap.test.ts` (search: "warns once for a submodule conflict").
+
 **Verification:** Recheck working files after the staged reads. A change during that interval previously produced a “No action required” warning. See `test/integration/post-turn-safety-binary-gap.test.ts` (search: `blocks a working file changed`). When testing the diagnostic cap, use separate gaps. Grouped binary files count as one row per repository. See `test/integration/post-turn-safety-controller.test.ts` (search: `keeps a deciding later-child finding`).
 
+On 2027-01-02 a test changed a staged binary while its working file was unreadable. Stop reported only the read failure and missed the change to the index. Skip the working file's identity check only. Always compare the staged versions again before allowing a repeated Stop to end. See `test/integration/post-turn-safety-binary-gap.test.ts` (search: "rechecks a staged binary") and `src/hooks/post-turn/scanner.mts` (search: "scanBinaryCopies").
+
 After regenerating the Stop hook, `test/integration/hook-provider-captures.test.ts` (search: `reports the December Claude Stop deliveries`) identified four more changed runtime files. Check the exact list against the generated files. Keep those captures labelled as earlier builds until a new capture verifies delivery.
+
+## Footgun: A Git command stopped on Windows can leave its index.lock behind
+
+**Status:** active | **Created:** 2026-12-25 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Let a Git command that a hook no longer needs run to its end, and stop it only when it hangs.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** `git diff` does not only read. If a file looks edited but has the same content, Git updates its index at the end, and takes a lock for that. When you drop a question, let Git finish, and stop it only after a few seconds. The time limit in `src/hooks/post-turn/recovery.mts` (search: `export function runScanGit`) ends Git in the same way, so keep that limit far above a normal run.
+
+**Symptoms:** The next `git add` or `git commit` fails, because `index.lock` exists and Git thinks that another Git is still running.
+
+**Why it happens:** On Linux, Git removes its lock when it is asked to stop. Windows cannot ask. It ends the program at once, and the lock stays.
+
+**What was measured:** On 2026-12-25, in a checkout of 1,478 files with Git 2.56.1 on native Windows, stopping `ucrt64\bin\git.exe diff` part-way left the lock in 182 of 647 tries. Stopping `cmd\git.exe` left none in 327, because that program only starts the real one, which ran on. Linux left none in 371. The end-of-turn hook itself left none in 90 runs, so this is a danger and not a failure that a user reported.
 
 ## Resolved Entries
 

@@ -1,11 +1,23 @@
 /**
  * Exercise the setup and agent checks behind `goat-flow audit`.
- * The tests call checks in process with a stubbed project so each failure points to one setup condition.
+ * Most cases isolate one setup condition. Hook repair cases run Sync against disposable projects.
  * Cases cover `.goat-flow` gitignore rules, agent deny guardrails, skill-docs routing, version skew, and hook dispatcher and policy-file currency.
  */
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { linkSync, readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { checkDrift } from "../../src/cli/audit/check-drift.js";
+import { loadConfig } from "../../src/cli/config/reader.js";
+import { createFS } from "../../src/cli/facts/fs.js";
+import {
+  createManagedInstallStateRow,
+  readManagedInstallStateFacade,
+  writeManagedInstallStateV2,
+} from "../../src/cli/managed-setup-state.js";
+import { syncHookStates } from "../../src/cli/server/hook-registrar.js";
+import { withTempRepo, writeFile } from "./post-turn-safety-hook.helpers.js";
+import { makeTempProject } from "./setup-install.helpers.js";
 import { join, resolve } from "node:path";
 import { assertExists } from "../helpers/assert-exists.ts";
 import { createRequire, syncBuiltinESMExports } from "node:module";
@@ -55,6 +67,7 @@ const requiredSkillDocsFiles = [
   ".goat-flow/skill-docs/playbooks/naming-and-placement.md",
   ".goat-flow/skill-docs/playbooks/observability.md",
   ".goat-flow/skill-docs/playbooks/page-capture.md",
+  ".goat-flow/skill-docs/playbooks/cypress.md",
   ".goat-flow/skill-docs/playbooks/release-notes.md",
   ".goat-flow/skill-docs/playbooks/semgrep.md",
   ".goat-flow/skill-docs/playbooks/gitleaks.md",
@@ -64,13 +77,12 @@ const requiredSkillDocsFiles = [
   ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md",
   ".goat-flow/skill-docs/playbooks/security-incident-handoff.md",
   ".goat-flow/skill-docs/playbooks/actionlint.md",
-  ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
   ".goat-flow/skill-docs/playbooks/test-selection.md",
+  ".goat-flow/skill-docs/playbooks/ui-ux-design.md",
   ".goat-flow/skill-docs/playbooks/agent-instruction-files.md",
   ".goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md",
   ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
-  ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",
-  ".goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md",
+  ".goat-flow/skill-docs/playbooks/writing-diagnostics.md",
   ".goat-flow/skill-docs/playbooks/writing-human-facing-prose.md",
   ".goat-flow/skill-docs/skill-quality-testing/README.md",
   ".goat-flow/skill-docs/skill-quality-testing/tdd-iteration.md",
@@ -78,14 +90,18 @@ const requiredSkillDocsFiles = [
   ".goat-flow/skill-docs/skill-quality-testing/deployment.md",
 ];
 
-/** Produce a minimal compliant instruction file for skill-docs audit fixtures. */
-function compliantSkillDocsInstruction(): string {
+const webUiRoute =
+  "Before planning, designing, building, changing, reviewing or testing a web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md`. Include labels, controls, layouts and flows. Skip capture-only requests.";
+
+/** Produce a minimal instruction file with a replaceable web UI rule. */
+function compliantSkillDocsInstruction(uiRule = webUiRoute): string {
   return `# CLAUDE.md
 
 ## Execution Loop: READ -> SCOPE -> ACT -> VERIFY
 
 ### READ
 Before declaring any tool or capability unavailable, read the matching playbook in .goat-flow/skill-docs/playbooks/ and run that doc's "Availability Check" section verbatim.
+${uiRule}
 
 ### SCOPE
 
@@ -423,13 +439,115 @@ describe("audit build: skill-docs discoverability", () => {
     assert.match(result.message, /Router Table pointer/);
   });
 
-  it("passes when present instruction files contain the READ rule and Router Table pointer", () => {
+  it("gives a focused repair when a single agent lacks the web UI rule", () => {
+    const result = skillDocsCheck.run(
+      makeSkillDocsCtx({
+        dirPresent: true,
+        instructionFiles: { "AGENTS.md": compliantSkillDocsInstruction("") },
+      }),
+    );
+    assertExists(result);
+    assert.match(result.message, /AGENTS\.md \(web UI READ rule\)/);
+    assert.ok(result.howToFix?.includes(webUiRoute));
+    assert.doesNotMatch(
+      result.howToFix,
+      /Before declaring any tool|Router Table/,
+    );
+  });
+
+  it("explains why a web UI rule with one extra comma fails", () => {
+    const reworded = webUiRoute.replace("reviewing or", "reviewing, or");
+    const result = skillDocsCheck.run(
+      makeSkillDocsCtx({
+        dirPresent: true,
+        instructionContent: compliantSkillDocsInstruction(reworded),
+      }),
+    );
+    assertExists(result);
+    assert.match(result.message, /web UI READ rule/);
+    assert.match(result.howToFix ?? "", /exact wording and punctuation/);
+  });
+
+  it("requires a general playbook route that the web UI path cannot satisfy", () => {
+    /** Audit READ with a different destination in its tool-availability rule. */
+    const auditWithRoute = (route: string) =>
+      skillDocsCheck.run(
+        makeSkillDocsCtx({
+          dirPresent: true,
+          instructionContent: compliantSkillDocsInstruction().replace(
+            "read the matching playbook in .goat-flow/skill-docs/playbooks/ and ",
+            route,
+          ),
+        }),
+      );
+    const missingRoute = auditWithRoute("");
+    assertExists(missingRoute);
+    assert.match(missingRoute.message, /CLAUDE\.md \(READ rule\)/);
+    assert.equal(
+      auditWithRoute("read .goat-flow/skill-docs/playbooks/README.md and "),
+      null,
+    );
+  });
+
+  it("names every affected file when all agents lack the web UI rule", () => {
+    const missing = compliantSkillDocsInstruction("");
+    const result = skillDocsCheck.run(
+      makeSkillDocsCtx({
+        dirPresent: true,
+        instructionFiles: {
+          "AGENTS.md": missing,
+          "CLAUDE.md": missing,
+          ".github/copilot-instructions.md": missing,
+        },
+      }),
+    );
+    assertExists(result);
+    assert.match(result.message, /AGENTS\.md \(web UI READ rule\)/);
+    assert.match(result.message, /CLAUDE\.md \(web UI READ rule\)/);
+    assert.match(
+      result.message,
+      /copilot-instructions\.md \(web UI READ rule\)/,
+    );
+    assert.equal(result.howToFix?.split(webUiRoute).length, 2);
+  });
+
+  it("requires an affirmative web UI rule in READ, even with a valid peer", () => {
+    const inverted = webUiRoute.replace(", read ", ", never read ");
+    const result = skillDocsCheck.run(
+      makeSkillDocsCtx({
+        dirPresent: true,
+        instructionFiles: {
+          "AGENTS.md": compliantSkillDocsInstruction(),
+          "CLAUDE.md": compliantSkillDocsInstruction(inverted) + webUiRoute,
+        },
+      }),
+    );
+    assertExists(result);
+    assert.match(result.message, /CLAUDE\.md.*web UI/);
+    assert.doesNotMatch(result.message, /AGENTS\.md/);
+  });
+
+  it("passes when present instruction files contain both READ rules and the Router Table pointer", () => {
     const ctx = makeSkillDocsCtx({
       dirPresent: true,
       instructionContent: compliantSkillDocsInstruction(),
     });
 
     assert.equal(skillDocsCheck.skip, undefined);
+    assert.equal(skillDocsCheck.run(ctx), null);
+  });
+
+  it("accepts a wrapped web UI rule with a plain path in a compact READ step", () => {
+    const wrapped = webUiRoute
+      .replaceAll("`", "")
+      .replace(", read ", ",\n  read ");
+    const ctx = makeSkillDocsCtx({
+      dirPresent: true,
+      instructionContent: compliantSkillDocsInstruction(wrapped).replace(
+        "### READ",
+        "**READ**",
+      ),
+    });
     assert.equal(skillDocsCheck.run(ctx), null);
   });
 
@@ -477,6 +595,79 @@ describe("audit build: skill-docs discoverability", () => {
     assertExists(result);
     assert.doesNotMatch(result.message, /CLAUDE\.md/);
     assert.match(result.message, /AGENTS\.md/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Skill references goat-flow does not ship
+// ---------------------------------------------------------------------------
+describe("audit build: unlisted skill references", () => {
+  // This fixture writes team files and a hard link into an incomplete install. The deletion warning must come before advice to reinstall.
+  it("warns about unlisted skill references under build and directs users to preview blocked paths", () => {
+    const check = AGENT_CHECKS.find(
+      (candidate) => candidate.id === "agent-skills",
+    );
+    assertExists(check);
+    const projectPath = makeTempProject();
+    const references = ".claude/skills/goat-review/references";
+    writeFile(projectPath, `${references}/build/our-rules.md`, "# Keep\n");
+    writeFile(
+      projectPath,
+      `${references}/folder.md/notes.txt`,
+      "Not Markdown\n",
+    );
+    writeFile(projectPath, "team.md", "# Shared\n");
+    linkSync(
+      join(projectPath, "team.md"),
+      join(projectPath, references, "linked.md"),
+    );
+
+    const result = check.run(
+      makeCtx({
+        agentFilter: "claude",
+        projectPath,
+        fs: createFS(projectPath),
+      }),
+    );
+
+    assertExists(result);
+    assert.match(
+      result.message,
+      /claude:goat-review:references\/build\/our-rules\.md/u,
+    );
+    assert.match(result.message, /references\/linked\.md/u);
+    assert.doesNotMatch(result.message, /folder\.md|install deletes them/u);
+    // Following the fix as written must not lose the file, so the move comes before the install command.
+    assert.match(
+      result.howToFix ?? "",
+      /docs\/coding-standards\/.*install \. --agent <id> --dry-run.*block/su,
+    );
+  });
+
+  // This fixture writes a file where a references folder belongs. Naming the folder alone left users guessing why it was refused.
+  it("says what to look for when a references folder cannot be inspected", () => {
+    const check = AGENT_CHECKS.find(
+      (candidate) => candidate.id === "agent-skills",
+    );
+    assertExists(check);
+    const projectPath = makeTempProject();
+    const references = ".claude/skills/goat/references";
+    writeFile(projectPath, references, "Not a folder\n");
+
+    const result = check.run(
+      makeCtx({
+        agentFilter: "claude",
+        projectPath,
+        fs: createFS(projectPath),
+      }),
+    );
+
+    assertExists(result);
+    assert.ok(result.message.includes(references), result.message);
+    assert.match(
+      result.message,
+      /link.*file in place of a folder.*permissions/u,
+    );
   });
 });
 
@@ -530,9 +721,15 @@ const REQUIRED_HOOKS = new Map([
   [".goat-flow/hooks/post-turn-safety.mjs", CURRENT_HOOK_STAMP],
 ]);
 
-/** Build an audit context whose optional gruff hook content varies. */
-function hookVersionCtx(gruffHook: string | null) {
+/** Use an enabled Gruff hook for stamp checks. An older project may have no saved choice or installed copy. */
+function hookVersionCtx(
+  gruffHook: string | null,
+  hookId = "gruff-code-quality",
+) {
   return makeCtx({
+    config: stubConfig({
+      hooks: hookId ? { [hookId]: { enabled: true } } : {},
+    }),
     fs: stubFS({
       readFile: (path) =>
         path === ".goat-flow/hooks/gruff-code-quality.mjs"
@@ -553,13 +750,133 @@ function requiredHookVersionCtx(path: string, content: string | null) {
 }
 
 describe("audit build: hook version currency", () => {
+  for (const hookId of ["gruff-code-quality", "post-turn-safety"]) {
+    it(`recommends Sync for ${hookId} only when it restores or updates the script`, () => {
+      withTempRepo((root) => {
+        const path = `.goat-flow/hooks/${hookId}.mjs`;
+        const installed = join(root, path);
+        const oldScript = "// goat-flow-hook-version: 1.20.0\n";
+        writeFile(root, ".claude/settings.json", "{}\n");
+        // Writes the fixture's config without running Sync so audit can inspect the previous release.
+        const saveChoice = (enabled: boolean) =>
+          writeFile(
+            root,
+            ".goat-flow/config.yaml",
+            `hooks:\n  ${hookId}:\n    enabled: ${enabled}\n`,
+          );
+        saveChoice(false);
+        syncHookStates(root);
+
+        // Keep Sync's provider markers and replace only the verified script and its matching install record.
+        const baseline = readManagedInstallStateFacade(root).state;
+        assert.ok(baseline);
+        const row = baseline.files.find((file) => file.path === path);
+        assert.ok(row);
+        writeFile(root, path, oldScript);
+        Object.assign(
+          row,
+          createManagedInstallStateRow({
+            path,
+            expectedSha256: createHash("sha256")
+              .update(oldScript)
+              .digest("hex"),
+            provenance: { kind: "verified-install", goatFlowVersion: "1.20.0" },
+          }),
+        );
+        writeManagedInstallStateV2(root, baseline);
+
+        // Both checks must recommend Sync for the expected repair and clear the finding afterwards.
+        function checkRepair(expected: "content" | "missing" | null) {
+          const fs = createFS(root);
+          const warning = hookVersionCheck.run(
+            makeCtx({ fs, config: loadConfig(root) }),
+          );
+          const drift = checkDrift({
+            fs,
+            projectPath: root,
+            agentFilter: "claude",
+          }).findings.find((finding) => finding.path === path);
+          if (expected === null) {
+            assert.equal(warning, null);
+            assert.equal(drift, undefined);
+            return;
+          }
+          assert.equal(warning?.evidence, path);
+          assert.match(warning?.howToFix ?? "", /hooks sync/u);
+          assert.equal(drift?.kind, expected);
+          assert.match(drift?.message ?? "", /hooks sync/u);
+        }
+
+        syncHookStates(root);
+        assert.equal(readFileSync(installed, "utf8"), oldScript);
+        checkRepair(null);
+        saveChoice(true);
+        checkRepair("content");
+        syncHookStates(root);
+        checkRepair(null);
+
+        saveChoice(false);
+        rmSync(installed);
+        checkRepair("missing");
+        syncHookStates(root);
+        checkRepair(null);
+      });
+    });
+  }
+
   it("passes when the installed dispatcher carries the current stamp", () => {
     const ctx = hookVersionCtx(`// goat-flow-hook-version: ${AUDIT_VERSION}\n`);
     assert.equal(hookVersionCheck.run(ctx), null);
   });
 
   it("passes when the optional dispatcher is not installed", () => {
-    assert.equal(hookVersionCheck.run(hookVersionCtx(null)), null);
+    assert.equal(hookVersionCheck.run(hookVersionCtx(null, "")), null);
+  });
+
+  it("ignores an older Gruff script by default and checks it when enabled under its legacy name", () => {
+    const old = "// goat-flow-hook-version: 0.0.1\n";
+    assert.equal(hookVersionCheck.run(hookVersionCtx(old, "")), null);
+    assert.match(
+      hookVersionCheck.run(hookVersionCtx(old, "gruff-on-change"))?.message ??
+        "",
+      /gruff-code-quality\.mjs/u,
+    );
+  });
+
+  for (const alias of [
+    "guard-destructive-shell",
+    "guard-secret-paths",
+    "guard-repository-writes",
+  ]) {
+    it(`honours ${alias} when checking a disabled guard's version`, () => {
+      withTempRepo((root) => {
+        const file = ".goat-flow/hooks/deny-dangerous.mjs";
+        writeFile(root, file, "// goat-flow-hook-version: 0.0.1\n");
+        for (const [path, stamp] of REQUIRED_HOOKS)
+          if (path !== file) writeFile(root, path, stamp);
+        writeFile(
+          root,
+          ".goat-flow/config.yaml",
+          `hooks:\n  ${alias}: { enabled: false }\n  deny-git-mutations: { enabled: false }\n`,
+        );
+        const result = hookVersionCheck.run(
+          makeCtx({ fs: createFS(root), config: loadConfig(root) }),
+        );
+        assert.equal(result, null);
+      });
+    });
+  }
+
+  it("checks shared policy code while either guard needs it", () => {
+    const file = ".goat-flow/hooks/policy-evaluation.mjs";
+    const ctx = requiredHookVersionCtx(
+      file,
+      "// goat-flow-hook-version: 0.0.1\n",
+    );
+    ctx.config.config.hooks["deny-dangerous"] = { enabled: false };
+    assert.equal(hookVersionCheck.run(ctx)?.evidence, file);
+    ctx.config.config.hooks["deny-git-mutations"] = { enabled: false };
+    assert.equal(hookVersionCheck.run(ctx), null);
   });
 
   it("fails when the installed dispatcher stamp is behind the release", () => {

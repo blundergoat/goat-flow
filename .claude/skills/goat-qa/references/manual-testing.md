@@ -54,7 +54,7 @@ Read this reference before driving a browser for QA or writing manual test steps
 
 - Give every step the page (URL) and account it runs on, group steps by page, and put each follow-up under the step it follows.
 - Keep reviewer questions out of the list testers type or submit, and strip setup notes from text they paste.
-- "Manual" says how evidence is collected, not who collects it. With approved browser access, run the check yourself; only checks the user owns go to a person.
+- "Manual" says how evidence is collected, not who collects it. With a usable browser, run the check yourself; only checks the user owns go to a person.
 
 ## Sensitive Data
 

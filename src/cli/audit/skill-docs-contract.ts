@@ -9,9 +9,22 @@ import type { AuditContext, AuditFailure } from "./types.js";
 
 const READ_RULE_PATTERNS = [
   /Before declaring any tool(?: or capability)? unavailable/i,
-  /\.goat-flow\/skill-docs\/playbooks\//,
+  // The web UI rule also names a playbook, so only the folder or its index counts as the general route.
+  /\.goat-flow\/skill-docs\/playbooks\/(?:README\.md|(?![\w-]))/,
   /Availability Check/i,
 ];
+
+/** Keep the required trigger and its destination together in setup and audit repairs. */
+export const WEB_UI_READ_RULE =
+  "Before planning, designing, building, changing, reviewing or testing a web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md`.";
+
+export const SKILL_REFERENCE_REPAIRS = {
+  "READ rule":
+    'In READ, add "Before declaring any tool or capability unavailable, read the matching playbook in `.goat-flow/skill-docs/playbooks/` and run its Availability Check verbatim. Tools at `~/.local/bin/` count."',
+  "web UI READ rule": `In READ, use "${WEB_UI_READ_RULE} Include labels, controls, layouts and flows. Skip capture-only requests." The audit checks the first sentence for exact wording and punctuation.`,
+  "Router Table pointer":
+    "Add a Router Table row for tool playbooks. | Skill playbooks (tools) | `.goat-flow/skill-docs/playbooks/` (README.md index) |",
+};
 
 const ROUTER_POINTER_PATTERNS = [
   /\.goat-flow\/skill-docs\/playbooks\//,
@@ -33,6 +46,7 @@ export const STANDALONE_PLAYBOOK_FILES = [
   ".goat-flow/skill-docs/playbooks/naming-and-placement.md",
   ".goat-flow/skill-docs/playbooks/observability.md",
   ".goat-flow/skill-docs/playbooks/page-capture.md",
+  ".goat-flow/skill-docs/playbooks/cypress.md",
   ".goat-flow/skill-docs/playbooks/release-notes.md",
   ".goat-flow/skill-docs/playbooks/semgrep.md",
   ".goat-flow/skill-docs/playbooks/gitleaks.md",
@@ -42,13 +56,12 @@ export const STANDALONE_PLAYBOOK_FILES = [
   ".goat-flow/skill-docs/playbooks/vulnerability-report-triage.md",
   ".goat-flow/skill-docs/playbooks/security-incident-handoff.md",
   ".goat-flow/skill-docs/playbooks/actionlint.md",
-  ".goat-flow/skill-docs/playbooks/skill-playbook-authoring-sync.md",
   ".goat-flow/skill-docs/playbooks/test-selection.md",
+  ".goat-flow/skill-docs/playbooks/ui-ux-design.md",
   ".goat-flow/skill-docs/playbooks/agent-instruction-files.md",
   ".goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md",
   ".goat-flow/skill-docs/playbooks/writing-fidelity-audit.md",
-  ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",
-  ".goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md",
+  ".goat-flow/skill-docs/playbooks/writing-diagnostics.md",
   ".goat-flow/skill-docs/playbooks/writing-human-facing-prose.md",
 ] as const;
 
@@ -153,25 +166,18 @@ function extractBoldExecutionStep(
   return boldStepPattern.exec(instructionContent)?.groups?.body?.trim() ?? null;
 }
 
-/**
- * Check that READ routes a user's tool request through the local playbook first.
- * Use when setup audit verifies cold-start capability discovery.
- */
-function hasSkillReferenceReadRule(instructionContent: string): boolean {
+/** Only instructions in the execution loop's READ step count as discovery rules. */
+function skillReferenceReadSection(instructionContent: string): string {
   const executionLoop = extractMarkdownSection(
     instructionContent,
     /^Execution Loop\b/i,
   );
-  // Without an execution loop, incidental playbook prose cannot satisfy READ.
-  if (executionLoop === null) return false;
-  // Heading-based READ is preferred; bold READ keeps compact instruction files usable.
-  const readSection =
+  if (executionLoop === null) return "";
+  return (
     extractMarkdownSection(executionLoop, /^READ\b/i) ??
-    extractBoldExecutionStep(executionLoop, "READ");
-  // A missing READ section leaves users without a deterministic discovery step.
-  if (readSection === null) return false;
-  // Every phrase is required so a user request reaches availability evidence before fallback.
-  return READ_RULE_PATTERNS.every((pattern) => pattern.test(readSection));
+    extractBoldExecutionStep(executionLoop, "READ") ??
+    ""
+  );
 }
 
 /**
@@ -232,16 +238,22 @@ export function instructionRouterReferencesPath(
 /**
  * List the playbook discovery instructions the operator needs to add.
  *
- * @param instructionContent - complete instruction text. Empty input lacks both requirements.
- * @returns missing requirement labels, or an empty list when both READ and the Router Table point to the playbooks
+ * @param instructionContent - complete text of one agent's instruction file
+ * @returns missing requirement labels with corresponding setup repairs
  */
 export function missingSkillReferenceInstructionRequirements(
   instructionContent: string,
-): string[] {
-  const missingRequirements: string[] = [];
-  // Users need the READ rule before incidental references can count as routing.
-  if (!hasSkillReferenceReadRule(instructionContent)) {
+): (keyof typeof SKILL_REFERENCE_REPAIRS)[] {
+  const missingRequirements: (keyof typeof SKILL_REFERENCE_REPAIRS)[] = [];
+  const read = skillReferenceReadSection(instructionContent)
+    .replaceAll("`", "")
+    .replace(/\s+/gu, " ");
+  if (!READ_RULE_PATTERNS.every((pattern) => pattern.test(read))) {
     missingRequirements.push("READ rule");
+  }
+  // Peer parity cannot catch a rule omitted from every instruction file.
+  if (!read.includes(WEB_UI_READ_RULE.replaceAll("`", ""))) {
+    missingRequirements.push("web UI READ rule");
   }
   // Users also need a stable Router Table path for cold-start discovery.
   if (!hasSkillReferenceRouterPointer(instructionContent)) {

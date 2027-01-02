@@ -1,13 +1,13 @@
 /**
- * How the hook decides what to scan: dirty and staged states, ignored files, binary and
- * oversized content, renames - and the batched scanner's obligation to preserve per-line
- * semantics the shipped contract depends on.
- * Every case runs the real hook against a real git repository, so a pass means the shipped
- * scanner behaves as asserted, not a reimplementation of it.
+ * Run the Stop hook in disposable Git repositories and check which changes can end a turn.
+ * Cover staged and working copies, renames, ignored paths and files that exceed the scan limits.
+ * Batch tests check that an unreadable file cannot hide a finding in another file.
  */
 import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -31,11 +31,14 @@ import {
   TEST_SLACK_TOKEN,
   TEST_API_TOKEN,
   withTempRepo,
+  writeUnmergedFile,
   buildStopPayload,
   writeFile,
   runGit,
   commitAll,
   runHook,
+  runWithGitClock,
+  makeBinaryBatches,
   withCommandShim,
   withScannerFileFault,
   assertHookIncomplete,
@@ -45,12 +48,123 @@ import {
   TEST_INI_PASSWORD,
   TEST_PRIVATE_KEY_HEADER,
   TEST_DOCUMENTED_SLACK_PLACEHOLDER,
-  TEST_NPM_TOKEN,
-  TEST_RSA_PRIVATE_KEY_BODY,
-  TEST_RSA_PRIVATE_KEY_FOOTER,
-  appendCommittedLine,
-  stageAppendedLine,
 } from "./post-turn-safety-hook.helpers.js";
+// Register the historical rows from this CI entry point.
+import "./post-turn-safety-historical-scanner.cases.js";
+
+describe("post-turn safety finding locations", () => {
+  it("waits for the end of a hostname or Google key across binary windows", () => {
+    // The second 1 MiB read ends inside the hostname or just before the extra character in a longer identifier.
+    const splitAtWindow = (prefix: string, suffix: string) =>
+      `\0${".".repeat(2 * 1_048_576 - prefix.length - 1)}${prefix}${suffix}\0`;
+    withTempRepo((root) => {
+      const prefix = ["postgres://reader:", "r9Th2", "@db.inv"].join("");
+      writeFile(root, "sample.bin", splitAtWindow(prefix, "alid"));
+      writeFile(
+        root,
+        "long.bin",
+        splitAtWindow("AIza" + "aB7_-".repeat(7), "A"),
+      );
+      assert.equal(runHook(root).status, 0);
+      writeFile(root, "sample.bin", splitAtWindow(prefix, "est"));
+      const result = runHook(root);
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /blocked database password in sample\.bin/u);
+    });
+  });
+
+  it("blocks secrets inside an unmerged file and conflict markers outside it", () => {
+    withTempRepo((root) => {
+      const markers = [
+        "<<<<<<< ours",
+        "left",
+        "=======",
+        "right",
+        ">>>>>>> theirs",
+      ].join("\n");
+      writeUnmergedFile(
+        root,
+        "README.md",
+        `# fixture\n${markers}\n${TEST_API_TOKEN}\n`,
+      );
+      writeFile(root, "notes.txt", `title\n\n${markers}\n`);
+      const result = runHook(root);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /blocked API token in README\.md \(line 7\)/u,
+      );
+      assert.match(
+        result.stderr,
+        /blocked merge conflict marker in notes\.txt \(line 3\)/u,
+      );
+      assert.doesNotMatch(
+        result.stderr,
+        /merge conflict marker in README\.md/u,
+      );
+      assert.ok(
+        result.stderr.includes(
+          "Fix findings you introduced. If the change predates your work, belongs to someone else or appears intentional, preserve it and ask the user how to proceed.",
+        ),
+      );
+      assert.ok(!(result.stderr + result.stdout).includes(TEST_API_TOKEN));
+      writeFile(root, "README.md", "# fixture\n");
+      unlinkSync(join(root, "notes.txt"));
+      const cleanText = runHook(root);
+      assert.equal(cleanText.status, 0, cleanText.stderr);
+      assert.match(cleanText.stderr, /1 unmerged file/u);
+    });
+  });
+
+  // Side effects: inserts a line before the later hunk, then stages a token and restores its working copy in the disposable repository.
+  it("reports the first destination line in each tracked, untracked and staged-only text copy", () => {
+    withTempRepo((root) => {
+      const lines = Array.from(
+        { length: 35 },
+        (_, index) => `base ${index + 1}`,
+      );
+      writeFile(root, "tracked.txt", lines.join("\n") + "\n");
+      writeFile(root, "staged.txt", "base\n");
+      commitAll(root, "add location fixtures");
+      lines.splice(2, 1, "early edit", "extra line");
+      lines.splice(26, 2, "plain added line", TEST_API_TOKEN, TEST_API_TOKEN);
+      writeFile(root, "tracked.txt", lines.join("\n") + "\n");
+      writeFile(
+        root,
+        "new.txt",
+        `one\r\ntwo\r\n${TEST_API_TOKEN}\r\n${TEST_API_TOKEN}`,
+      );
+      writeFile(root, "staged.txt", `base\nadded\n\n${TEST_API_TOKEN}\n`);
+      runGit(root, ["add", "staged.txt"]);
+      runGit(root, [
+        "restore",
+        "--worktree",
+        "--source=HEAD",
+        "--",
+        "staged.txt",
+      ]);
+      const result = runHook(root);
+      assert.equal(result.status, 2, result.stderr);
+      for (const [path, expected] of [
+        ["tracked.txt", 28],
+        ["new.txt", 3],
+        ["staged.txt", 4],
+      ] as const) {
+        assert.ok(
+          result.stderr.includes(
+            `blocked API token in ${path} (line ${expected})`,
+          ),
+          result.stderr,
+        );
+      }
+      assert.equal(
+        (result.stderr.match(/blocked API token/gu) ?? []).length,
+        3,
+      );
+      assert.ok(!(result.stderr + result.stdout).includes(TEST_API_TOKEN));
+    });
+  });
+});
 
 let nonUtf8NameSkipReason: string | false | undefined;
 
@@ -83,6 +197,52 @@ function nonUtf8NameTestOptions(): { skip: string | false } {
     rmSync(probeRoot, { recursive: true, force: true });
   }
   return { skip: nonUtf8NameSkipReason };
+}
+
+/**
+ * Merge two branches that renamed the same underlined title, leaving the conflict in the working copy.
+ *
+ * Commits on two branches and starts a merge that stops on the conflict.
+ *
+ * @param root - committed fixture repository
+ * @param underline - heading underline both branches keep; `=======` is also Git's conflict separator
+ */
+function mergeConflictingTitles(root: string, underline: string): void {
+  /**
+   * Writes the guide with a new title above the shared underline.
+   *
+   * @param title - heading text that this branch gives the guide
+   * @returns nothing; the working copy holds the new title, uncommitted
+   */
+  const writeTitle = (title: string) =>
+    writeFile(root, "guide.md", `${title}\n${underline}\n\nBody\n`);
+  writeTitle("Title");
+  commitAll(root, "add guide");
+  runGit(root, ["checkout", "-q", "-b", "other"]);
+  writeTitle("Their title");
+  commitAll(root, "rename title on other");
+  runGit(root, ["checkout", "-q", "-"]);
+  writeTitle("Our title");
+  commitAll(root, "rename title here");
+  // A conflicting merge exits 1, which the shared Git helper treats as a broken fixture.
+  const settings = [
+    "user.name=goat-flow-test",
+    "user.email=t@example.invalid",
+    // Git for Windows can write the conflicted file with CRLF, which the check below would reject.
+    "core.autocrlf=false",
+    // A contributor's `diff3` or `zdiff3` setting adds a `|||||||` block, which the check below would also reject.
+    "merge.conflictStyle=merge",
+  ];
+  const merge = spawnSync(
+    "git",
+    [...settings.flatMap((value) => ["-c", value]), "merge", "other"],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.equal(merge.status, 1, `${merge.stdout}${merge.stderr}`);
+  assert.match(
+    readFileSync(join(root, "guide.md"), "utf8"),
+    /^<<<<<<< HEAD\nOur title\n=======\nTheir title\n>>>>>>> other\n/u,
+  );
 }
 
 describe("post-turn-safety hook: git states and batched scanning", () => {
@@ -521,6 +681,39 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
       });
     }
 
+    it(
+      "recognizes a config file whose name has both a space and a quote",
+      {
+        skip:
+          process.platform === "win32" && "Windows names cannot hold a quote",
+      },
+      () => {
+        withTempRepo((root) => {
+          // Git quotes this name in the diff and also ends the line with a tab.
+          const path = 'my "prod" db.env';
+          writeFile(root, path, "safe=1\n");
+          commitAll(root, "add quoted name");
+          writeFile(root, path, `DB_PASSWORD=${TEST_CLIENT_SECRET}\n`);
+          assertScannerResult(
+            root,
+            2,
+            /credential assignment \(DB_PASSWORD\) in my "prod" db\.env \(line 1\)\n/u,
+          );
+        });
+      },
+    );
+
+    it("does not join conflict markers from two files", () => {
+      withTempRepo((root) => {
+        writeFile(root, "a.txt", "safe\n");
+        writeFile(root, "b.txt", "safe\n");
+        commitAll(root, "add two files");
+        writeFile(root, "a.txt", "safe\n<<<<<<< HEAD\n");
+        writeFile(root, "b.txt", "safe\n>>>>>>> branch\n");
+        assertScannerResult(root, 0);
+      });
+    });
+
     it("pins mnemonic Git diff prefixes", () => {
       withTempRepo((root) => {
         writeFile(root, "mnemonic.env", "safe=1\n");
@@ -557,6 +750,33 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
         );
 
         assertScannerResult(root, 2, /merge conflict marker/u);
+      });
+    });
+
+    for (const underline of ["=======", "-------"]) {
+      it(`warns about an unmerged title above a ${underline} underline and blocks the markers once staged`, () => {
+        withTempRepo((root) => {
+          mergeConflictingTitles(root, underline);
+          // Git reports a `=======` separator as the unchanged underline, so it never appears among the added lines.
+          assertScannerResult(root, 0, /1 unmerged file/u);
+          runGit(root, ["add", "guide.md"]);
+          assertScannerResult(root, 2, /merge conflict marker in guide\.md/u);
+        });
+      });
+    }
+
+    it("allows a new heading underline and blocks a marker pair without a separator", () => {
+      withTempRepo((root) => {
+        writeFile(root, "guide.md", "Intro\n");
+        commitAll(root, "add guide");
+        writeFile(root, "guide.md", "Intro\n\nTitle\n=======\n");
+        assertScannerResult(root, 0);
+        // The scanner cannot see a separator that Git leaves out, so an opening and a closing marker are enough.
+        writeFile(root, "guide.md", "Intro\n<<<<<<< HEAD\n>>>>>>> branch\n");
+        assertScannerResult(root, 2, /merge conflict marker in guide\.md/u);
+        // Closing text above an opening marker is not a conflict.
+        writeFile(root, "guide.md", "Intro\n>>>>>>> branch\n<<<<<<< HEAD\n");
+        assertScannerResult(root, 0);
       });
     });
 
@@ -829,6 +1049,82 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
       },
     );
 
+    // Git can read these names as "everything except README.md" and as invalid options, and then leaves real changes out.
+    it(
+      "checks every staged file when names look like Git path patterns",
+      {
+        skip:
+          process.platform === "win32" && "Windows file names cannot hold `:`",
+      },
+      () => {
+        withTempRepo((root) => {
+          for (const name of [":!README.md", ":memory:", ":(bad)x"])
+            writeFile(root, name, "safe\n");
+          runGit(root, ["--literal-pathspecs", "add", "--all"]);
+          writeFile(root, "README.md", `${TEST_AWS_ACCESS_KEY}\n`);
+          writeFile(root, ":memory:", `safe\n${TEST_SLACK_TOKEN}\n`);
+
+          // The user's own Git setting must not make the scan fail either.
+          for (const env of [{}, { GIT_GLOB_PATHSPECS: "1" }]) {
+            assertScannerResult(
+              root,
+              2,
+              /AWS access key in README\.md \(line 1\)/u,
+              env,
+            );
+            assertScannerResult(
+              root,
+              2,
+              /Slack token in :memory: \(line 2\)/u,
+              env,
+            );
+          }
+        });
+      },
+    );
+
+    // Writes one commit, then edits that include a file nobody can open, as when root owns it.
+    it(
+      "checks the other files beside an unreadable one and lets the unchanged repeat end",
+      {
+        skip:
+          (process.platform === "win32" || process.getuid?.() === 0) &&
+          "needs a file that the current user cannot open",
+      },
+      () => {
+        withTempRepo((root) => {
+          for (const name of ["a.txt", "b.txt", "locked.txt"])
+            writeFile(root, name, "old\n");
+          writeFile(root, "scene.glb", "\0old");
+          commitAll(root, "add baseline");
+          for (const name of ["a.txt", "locked.txt"])
+            writeFile(root, name, "new\n");
+          writeFile(root, "b.txt", `${TEST_AWS_ACCESS_KEY}\n`);
+          // A changed binary normally ends with a warning. Beside an unreadable file it must not block every Stop.
+          writeFile(root, "scene.glb", "\0new");
+          chmodSync(join(root, "locked.txt"), 0);
+
+          // Keep the session fixed. Only a replay can end the turn with an incomplete scan once the secret is gone.
+          const stop = (isReplay: boolean) =>
+            runHook(root, {}, buildStopPayload("unreadable", isReplay));
+          for (const isReplay of [false, true]) {
+            const { status, stderr } = stop(isReplay);
+            assert.equal(status, 2, String(stderr));
+            assert.match(String(stderr), /AWS access key in b\.txt/u);
+            assert.match(String(stderr), /could not read locked\.txt/u);
+          }
+
+          writeFile(root, "b.txt", "new\n");
+          const first = stop(false);
+          assert.equal(first.status, 2, String(first.stderr));
+          assert.match(String(first.stderr), /could not read locked\.txt/u);
+          const repeat = stop(true);
+          assert.equal(repeat.status, 0, String(repeat.stderr));
+          assert.match(String(repeat.stderr), /no clean scan was recorded/u);
+        });
+      },
+    );
+
     // Writes three untracked files with findings so a leading-zero limit must still cap direct output at two.
     it("caps direct-mode findings when MAX_FINDINGS has a leading zero", () => {
       withTempRepo((root) => {
@@ -846,23 +1142,56 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
   });
 
   describe("scan budget", () => {
-    it("reports unscanned files instead of truncating silently", () => {
+    it("stops opening tracked files when the first probe exhausts the budget", () => {
       withTempRepo((root) => {
-        writeFile(root, "settings.env", "API_KEY=your_api_key_here\n");
+        const files = ["first.txt", "second.txt"];
+        for (const file of files) writeFile(root, file, "old\n");
+        commitAll(root, "add baseline");
+        for (const file of files) writeFile(root, file, "new\n");
 
-        // A zero-second budget forces the bail path on the first check. The
-        // hook must say the scan was incomplete and fail, because a silent
-        // partial scan would look identical to a clean pass.
-        const result = runHook(root, {
-          GOAT_FLOW_POST_TURN_SAFETY_MAX_SECONDS: "0",
-          [FORCE_BASH3_ENV_KEY]: "0",
-        });
-
-        assert.equal(result.status, 2);
+        const { result, probes } = runWithGitClock(root, "expire-during-probe");
+        assert.equal(result.status, 2, String(result.stderr));
         assert.match(
-          result.stderr,
-          /post-turn-safety: scan incomplete, \d+ file\(s\) unscanned/u,
+          String(result.stderr),
+          /scan incomplete.*budget 60s exceeded/u,
         );
+        assert.deepEqual(probes, ["first.txt"]);
+      });
+    });
+
+    it("gives every Git call the remaining time across both staged index passes", () => {
+      withTempRepo((root) => {
+        makeBinaryBatches(root);
+        const { result, trace } = runWithGitClock(root);
+        assert.equal(result.status, 0, String(result.stderr));
+        assert.match(String(result.stderr), /65 binary files checked/u);
+        assert.deepEqual(
+          trace.filter((call) => call.paths).map((call) => call.paths),
+          [64, 1, 64, 1],
+        );
+        for (const name of ["rev-parse", "untracked", "numstat", "cat-file"]) {
+          assert.ok(
+            trace.some((call) => call.name === name),
+            name,
+          );
+        }
+        for (const call of trace) {
+          assert.equal(call.timeout, 60000 - call.now, call.name);
+        }
+      });
+    });
+
+    it("starts no scanner Git command at zero budget and reports unknown coverage", () => {
+      withTempRepo((root) => {
+        writeFile(root, "pending.txt", "pending");
+        const { result, trace } = runWithGitClock(root, "", 0);
+        assert.equal(result.status, 2);
+        assert.deepEqual(trace, []);
+        assert.match(
+          String(result.stderr),
+          /scan incomplete.*budget 0s exceeded/u,
+        );
+        assert.doesNotMatch(String(result.stderr), /file\(s\) unscanned/u);
       });
     });
 
@@ -886,276 +1215,4 @@ describe("post-turn-safety hook: git states and batched scanning", () => {
       readFileSync(HOOK_PATH, "utf8"),
     );
   });
-});
-
-/**
- * One recorded scanner scenario: the change a user made, optional scanner limits, and whether the Stop must block or allow it.
- *
- * Keep each `id` and `label` stable: together they form the test title that ties the row to the old scenario it replays.
- */
-interface HistoricalScannerRow {
-  id: string;
-  label: string;
-  // Writes the user's change into the fresh fixture repository before the hook runs.
-  write: (root: string) => void;
-  // A finding pattern that names the changed file; absent means the turn must be allowed.
-  blocks?: RegExp;
-  // Scanner limit settings for this run, such as `GOAT_FLOW_POST_TURN_SAFETY_MAX_SECONDS`; absent uses the defaults.
-  env?: Record<string, string>;
-  // Why this platform skips the row, such as Windows refusing a double quote in a file name; false or absent runs it.
-  skip?: string | false;
-}
-
-// Each row replays one scenario first proven by a Bash reproduction script that no longer ships; ids keep that script's numbering.
-//
-// - A row without `blocks` records a shape the scanner allows today; most sit beside a `control:` row showing the same detector still fires.
-// - `assertHookBlocks` and `assertHookAllows` run both scanner result variants and require them to agree.
-// - Token-shaped values are assembled at runtime, so this file holds no literal the hook under test would flag.
-describe("historical scanner regressions", () => {
-  const awsKey = TEST_AWS_ACCESS_KEY;
-  const awsLine = 'const probeKey = "' + awsKey + '";';
-  const password = ["Xk9mQ2vR", "7tLp4Wz8"].join("");
-  const dollarPassword = ["Xk9m", "Q2vR7tLp4Wz8"].join("$");
-  const legacyNpmToken = ["6f1c2b7e-4d3a", "4b8f-9c21-7e5d0a9b3f46"].join("-");
-  const stripeKey = ["sk", "live", "4eC39HqLyjWDarjtT1zdp7dc"].join("_");
-  const propertiesPath = "probe/app.properties";
-  const yamlPath = "probe/config.yml";
-  const envFilePath = "probe/app.env";
-  const quoteNamedPath = 'probe/quote"name.txt';
-  // Windows cannot create the quote-named file, so rows 7a and 7b skip there and run everywhere else.
-  const quoteNameSkip =
-    process.platform === "win32"
-      ? "Windows file names cannot contain a double quote"
-      : false;
-  const awsKeyInSource = /AWS access key in src\/cli\.ts/u;
-  const privateKeyInSource = /private key block in src\/cli\.ts/u;
-  const awsKeyInQuoteName = /AWS access key in probe\/quote"name\.txt/u;
-  // Builds a commented private-key header at runtime, so no complete header literal sits in this file.
-  const privateKeyHeader = (kind: string) =>
-    "// " + ["-----BEGIN", kind + "-----"].join(" ");
-  // Builds the credential-assignment finding the scanner reports for one key in one file.
-  const assignmentFinding = (key: string, path: string) =>
-    new RegExp(
-      "credential assignment \\(" +
-        key +
-        "\\) in " +
-        path.replaceAll(".", "\\."),
-      "u",
-    );
-  // Builds one npm registry login line for a `.npmrc` file.
-  const npmrcLoginLine = (token: string) =>
-    "//registry.npmjs.org/:_authToken=" + token + "\n";
-
-  // Writes the line as an unstaged edit to the fixture's committed source file.
-  const edit = (line: string) => (root: string) =>
-    appendCommittedLine(root, "src/cli.ts", line);
-  // Writes and stages the line in that source file; isIndexOnly then restores the worktree copy.
-  const stage = (line: string, isIndexOnly: boolean) => (root: string) =>
-    stageAppendedLine(root, "src/cli.ts", line, isIndexOnly);
-  // Writes a new untracked file with the given content.
-  const create = (path: string, content: string) => (root: string) =>
-    writeFile(root, path, content);
-  // Builds one table row; an absent pattern means the turn must be allowed.
-  const row = (
-    id: string,
-    label: string,
-    write: (root: string) => void,
-    blocks?: RegExp,
-  ): HistoricalScannerRow => ({
-    id,
-    label,
-    write,
-    blocks,
-  });
-  // Builds one limit row: a real token finding plus a malformed limit setting that must not hide it.
-  const limit = (
-    id: string,
-    setting: string,
-    limitValue: string,
-  ): HistoricalScannerRow => ({
-    ...row(
-      id,
-      `GOAT_FLOW_POST_TURN_SAFETY_${setting}=${limitValue}`,
-      edit(awsLine),
-      awsKeyInSource,
-    ),
-    env: { ["GOAT_FLOW_POST_TURN_SAFETY_" + setting]: limitValue },
-  });
-  const pemBody = [
-    TEST_RSA_PRIVATE_KEY_BODY,
-    TEST_RSA_PRIVATE_KEY_BODY,
-    TEST_RSA_PRIVATE_KEY_FOOTER,
-  ];
-
-  const rows: readonly HistoricalScannerRow[] = [
-    // 1-3: an added line starting `++` shows in the diff as `+++`, the same prefix as a file header, and must still be scanned.
-    row("1b", "added line '++<token>'", edit("++" + awsKey), awsKeyInSource),
-    row("1c", "added line '++ <token>'", edit("++ " + awsKey), awsKeyInSource),
-    row(
-      "2a",
-      "staged '++<token>', worktree equals index",
-      stage("++" + awsKey, false),
-      awsKeyInSource,
-    ),
-    row(
-      "2b",
-      "staged '++ <token>', worktree equals index",
-      stage("++ " + awsKey, false),
-      awsKeyInSource,
-    ),
-    row(
-      "2c",
-      "staged '++<token>', line only in the index",
-      stage("++" + awsKey, true),
-      awsKeyInSource,
-    ),
-    row(
-      "2d",
-      "staged '++ <token>', line only in the index",
-      stage("++ " + awsKey, true),
-      awsKeyInSource,
-    ),
-    row(
-      "3",
-      "untracked file with both '++' lines",
-      create("probe/plusplus.txt", `++${awsKey}\n++ ${awsKey}\n`),
-      /AWS access key in probe\/plusplus\.txt/u,
-    ),
-    // 4: each private-key header form must block, even with no key body after it.
-    row(
-      "4",
-      "PKCS#8 unencrypted header",
-      edit(privateKeyHeader("PRIVATE KEY")),
-      privateKeyInSource,
-    ),
-    row(
-      "4",
-      "PKCS#8 ENCRYPTED header",
-      edit(privateKeyHeader("ENCRYPTED PRIVATE KEY")),
-      privateKeyInSource,
-    ),
-    row(
-      "4",
-      "PGP PRIVATE KEY BLOCK header",
-      edit(privateKeyHeader("PGP PRIVATE KEY BLOCK")),
-      privateKeyInSource,
-    ),
-    // 5: credentials in config and source files; if the scanner starts catching an allow row, update that row on purpose.
-    row(
-      "5a",
-      "control: password=<value> in .properties",
-      create(propertiesPath, `password=${password}\n`),
-      assignmentFinding("password", propertiesPath),
-    ),
-    row(
-      "5b",
-      "whitespace-delimited 'password <value>' in .properties",
-      create(propertiesPath, `password ${password}\n`),
-    ),
-    row(
-      "5c",
-      "colon-delimited 'password: <value>' in .properties",
-      create(propertiesPath, `password: ${password}\n`),
-      assignmentFinding("password", propertiesPath),
-    ),
-    row(
-      "5d",
-      "control: inline YAML 'password: <value>'",
-      create(yamlPath, `db:\n  password: ${password}\n`),
-      assignmentFinding("password", yamlPath),
-    ),
-    row(
-      "5e",
-      "YAML block scalar 'password: |' + value line",
-      create(yamlPath, `db:\n  password: |\n    ${password}\n`),
-    ),
-    row(
-      "5g",
-      "PEM body + footer hunk without its header",
-      edit(pemBody.map((line) => "// " + line).join("\n")),
-    ),
-    row(
-      "5j",
-      "single-quoted value containing '$' in .env",
-      create(envFilePath, `DB_PASSWORD='${dollarPassword}'\n`),
-      assignmentFinding("DB_PASSWORD", envFilePath),
-    ),
-    row(
-      "5k",
-      "control: spring_datasource_password=<value>",
-      create(propertiesPath, `spring_datasource_password=${password}\n`),
-      assignmentFinding("spring_datasource_password", propertiesPath),
-    ),
-    row(
-      "5l",
-      "dotted key spring.datasource.password=<value>",
-      create(propertiesPath, `spring.datasource.password=${password}\n`),
-    ),
-    row(
-      "5m",
-      ".npmrc _authToken=npm_<36 chars>",
-      create(".npmrc", npmrcLoginLine(TEST_NPM_TOKEN)),
-      /npm token in \.npmrc/u,
-    ),
-    row(
-      "5n",
-      ".npmrc _authToken=<legacy UUID-shaped token>",
-      create(".npmrc", npmrcLoginLine(legacyNpmToken)),
-    ),
-    row(
-      "5o",
-      "Stripe sk_live_ value in source",
-      edit('const stripeKey = "' + stripeKey + '";'),
-    ),
-    row(
-      "5p",
-      "Stripe sk_live_ value under STRIPE_SECRET_KEY in .env",
-      create(envFilePath, `STRIPE_SECRET_KEY=${stripeKey}\n`),
-      assignmentFinding("STRIPE_SECRET_KEY", envFilePath),
-    ),
-    // 6: a malformed limit setting, such as a leading-zero seconds value, must not hide a real token.
-    limit("6a", "MAX_FINDINGS", "invalid"),
-    limit("6b", "MAX_SECONDS", "08"),
-    limit("6c", "MAX_SECONDS", "010"),
-    // 7: a token in a file whose name contains a double quote must still be found and named.
-    {
-      ...row(
-        "7a",
-        "staged quote-named file, token added in the worktree",
-        (root) => {
-          writeFile(root, quoteNamedPath, "benign first line\n");
-          runGit(root, ["add", "--", quoteNamedPath]);
-          writeFile(root, quoteNamedPath, `benign first line\n${awsLine}\n`);
-        },
-        awsKeyInQuoteName,
-      ),
-      skip: quoteNameSkip,
-    },
-    {
-      ...row(
-        "7b",
-        "the same file untracked (whole-file path)",
-        create(quoteNamedPath, `benign first line\n${awsLine}\n`),
-        awsKeyInQuoteName,
-      ),
-      skip: quoteNameSkip,
-    },
-  ];
-
-  // Writes each row's change into a fresh repository and spawns the hook; a block must name the changed file.
-  for (const historicalRow of rows) {
-    it(
-      `historical scanner ${historicalRow.id}: ${historicalRow.label}`,
-      { skip: historicalRow.skip ?? false },
-      () => {
-        withTempRepo((root) => {
-          historicalRow.write(root);
-          // A row with a finding pattern expects a blocked Stop that names the file; a row without one expects the turn to pass.
-          if (historicalRow.blocks)
-            assertHookBlocks(root, historicalRow.blocks, historicalRow.env);
-          else assertHookAllows(root, historicalRow.env);
-        });
-      },
-    );
-  }
 });

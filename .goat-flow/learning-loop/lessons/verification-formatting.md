@@ -1,6 +1,6 @@
 ---
 category: verification-formatting
-last_reviewed: 2026-11-30
+last_reviewed: 2027-01-01
 ---
 
 **Scope:** Formatter, lint, and Knip debt that only surfaces at repo-wide scope - style flags, and copied or untracked files that inherit debt. The static gates a touched TypeScript file must pass before a verification claim are [verification-touched-gates.md](verification-touched-gates.md); adding or tuning a preflight gate is [verification-preflight.md](verification-preflight.md).
@@ -11,7 +11,7 @@ last_reviewed: 2026-11-30
 **Severity:** INTEGRATION
 **Decision changed:** Use the review validator's exact receipt names, scope labels and canonical JSON before persisting a report.
 **Trigger phase:** ACT | **Caught at:** VERIFY
-**Incident count:** 4 | **Latest occurrence:** 2026-11-15
+**Incident count:** 5 | **Latest occurrence:** 2027-01-01
 
 **Prevention:** Run draft validation before writing review receipts. An explicit path selection uses `uncommitted=n/a`; its receipt names require the literal `goat-review-bundle.` and `goat-review-refutations.` prefixes. Infer neither rule from the files' working-tree status or a similar-looking example name. Reuse the producer's canonical JSON or `canonicalReviewJson` for integrity fields; ordinary JSON serialization does not preserve the required ordering, spacing and Markdown escapes. Choose pipe-free anchors for refutation records because pipes delimit their fields.
 
@@ -24,6 +24,8 @@ last_reviewed: 2026-11-30
 **Recurrence 2026-11-14:** The full uncommitted review used an anchor containing a logical-OR operator. Ledger validation treated its pipes as field separators and rejected the record before persistence. Use another literal anchor from the same guard. Evidence: `src/cli/review-validate-common.ts` (search: `REFUTATION_LEDGER_RECORD`).
 
 **Recurrence 2026-11-15:** A fast-shard review chose generic bundle and ledger filenames. Draft validation rejected three receipt-format checks before persistence. Using the required prefixes made draft and final validation pass; the CI patch stayed unchanged. Evidence: `src/cli/review-validate-common.ts` (search: `REFUTATION_LEDGER_PATH`, `REVIEW_BUNDLE_PATH`).
+
+**Recurrence 2027-01-01:** A draft used the JSON source kind as the scope label and counted clusters for an explicit path list. Use `reviewScopeLabels` in `src/cli/review-validate-authority.ts` and count changed lines as required by `src/cli/review-validate-integrity.ts` (search: `diff or path review Size must use changed lines`). The installed and source CLIs both reported 1.22.0, but only the source CLI recognised the explained gate skip in `src/cli/review-validate.ts` (search: `EXPLAINED_GATE_SKIP`). Recapturing the same file bytes and validating with the source CLI passed both checks.
 
 ---
 

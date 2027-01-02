@@ -7,36 +7,40 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   statSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { pathToFileURL } from "node:url";
+import { resolveExecutable } from "../helpers/restricted-consumer-env.js";
 import {
+  BINARY_GLB_HEADER,
   TEST_API_TOKEN,
+  TEST_CLIENT_SECRET,
   TEST_GITHUB_TOKEN,
   TEST_PRIVATE_KEY_HEADER,
   TEST_RSA_PRIVATE_KEY_HEADER,
-  buildStopPayload,
   commitAll,
+  expectedPrivateStagingRoot,
   runGit,
-  runHook,
+  runBinaryStop as runStop,
+  runWithGitClock,
+  makeBinaryBatches,
+  withCommandShim,
   withScannerFileFault,
   withTempRepo,
   writeFile,
 } from "./post-turn-safety-hook.helpers.js";
+// Register the POSIX lifecycle cases from this CI entry point.
+import "./post-turn-safety-posix-staging.cases.js";
 
-// A minimal GLB header: its NUL bytes make Git and the scanner treat the file as binary.
-const BINARY_GLB_HEADER = Buffer.from([103, 108, 84, 70, 2, 0, 0, 0]);
 // Text shaped like OpenSSH key data: base64 with upper-case letters, lower-case letters and digits that begins the way an encoded OpenSSH key does.
 const TEST_PRIVATE_KEY_DATA =
   "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAAB".repeat(2);
@@ -52,6 +56,11 @@ const TEST_PGP_PRIVATE_KEY_HEADER = [
 ].join(" ");
 // A key the way JSON credential files store it: header, data and footer on one line, joined by escaped newlines.
 const ONE_LINE_KEY_JSON = `{"private_key": "${TEST_PRIVATE_KEY_HEADER}\\n${TEST_PRIVATE_KEY_DATA}\\n${TEST_PRIVATE_KEY_HEADER.replace("BEGIN", "END")}\\n"}\n`;
+// A whole unresolved merge conflict, the text a commit would publish if the user staged the file too early.
+const CONFLICT_TEXT =
+  "<<<<<<< HEAD\nMODE=left\n=======\nMODE=right\n>>>>>>> branch\n";
+// A literal password only the config-line check recognizes. The binary check looks for token shapes and misses it.
+const PASSWORD_LINE = `DB_PASSWORD=${TEST_CLIENT_SECRET}\n`;
 // The first bytes of a Linux program. The scanner treats a file that starts with a program signature as a compiled program.
 const PROGRAM_START = "\x7fELF\x02\x01\x01\0";
 
@@ -69,22 +78,6 @@ function windowsProgramStart(): Buffer {
 }
 
 /**
- * Run one Stop for the shared fixture session, as if the agent ended its turn.
- *
- * @param root - fixture repository the agent worked in
- * @param isReplay - true means the provider is retrying after the previous Stop blocked
- * @param env - extra hook environment; empty runs the default scanner
- * @returns hook process result; status 2 means the turn stays blocked
- */
-function runStop(
-  root: string,
-  isReplay: boolean,
-  env: Record<string, string> = {},
-) {
-  return runHook(root, env, buildStopPayload("binary-secret", isReplay));
-}
-
-/**
  * Check for both saved and temporary Stop state. A blocked binary check must leave neither behind.
  *
  * @param root - fixture repository whose scratchpad holds the records
@@ -99,85 +92,250 @@ function replayRecords(root: string) {
     : [];
 }
 
-const GENERATED_RECOVERY_MODULE_URL = pathToFileURL(
-  join(process.cwd(), "workflow/hooks/post-turn/recovery.mjs"),
-).href;
-
-/** Resolve the host-specific private staging root inside an isolated temporary directory. */
-function expectedPrivateStagingRoot(scratchRoot: string): string {
-  const uid = process.getuid?.();
-  // Platforms without a numeric user ID share the unsuffixed staging folder name.
-  const folderName =
-    uid === undefined
-      ? "goat-flow-post-turn-staged-v1"
-      : `goat-flow-post-turn-staged-v1-${String(uid)}`;
-  return join(scratchRoot, folderName);
-}
+/** Why Git prints no text diff for a staged text file: a `-diff` attribute, or a binary copy in the last commit. */
+type HiddenBaseline = "attribute" | "binary-head";
 
 /**
- * Age a staged-copy directory and its owner metadata timestamps back by two hours.
+ * Commit a baseline that makes Git hide the diff of `settings.env`, then stage text over it and leave a binary working copy.
  *
- * Writes the backdated `owner.json` marker and updates file and directory timestamps on disk.
- */
-function ageOwnedStagedCopy(copyDir: string, agedTimestamp: Date): void {
-  const ownerPath = join(copyDir, "owner.json");
-  const marker = JSON.parse(readFileSync(ownerPath, "utf8")) as {
-    schema: string;
-    pid: number;
-    createdAt: number;
-    ownerUid: number | null;
-  };
-  marker.createdAt = agedTimestamp.getTime();
-  writeFileSync(ownerPath, `${JSON.stringify(marker)}\n`, { mode: 0o600 });
-  utimesSync(ownerPath, agedTimestamp, agedTimestamp);
-  const blobPath = join(copyDir, "blob");
-  // An interruption can leave just the owner record. Age the staged bytes only if the worker wrote them.
-  if (existsSync(blobPath)) {
-    utimesSync(blobPath, agedTimestamp, agedTimestamp);
-  }
-  utimesSync(copyDir, agedTimestamp, agedTimestamp);
-}
-
-/**
- * Create an owned staged-copy control fixture inside the private staging root.
+ * Writes files, commits and stages inside the fixture repository.
  *
- * Creates the control directory, writes `owner.json`, `blob`, and any extra sibling file on disk, and sets their timestamps.
+ * @param root - fixture repository the agent worked in
+ * @param baseline - which of the two reasons Git has for hiding the staged text
+ * @param staged - text a commit would publish
+ * @param committed - earlier text for the `attribute` baseline; a binary baseline has no earlier lines and ignores it
  */
-function seedOwnedControlCopy(
-  stagingRoot: string,
-  name: string,
-  ownerPid: number,
-  agedTimestamp: Date,
-  extraFileName?: string,
-): string {
-  const copyDir = join(stagingRoot, name);
-  mkdirSync(copyDir, { mode: 0o700 });
-  const ownerPath = join(copyDir, "owner.json");
-  const blobPath = join(copyDir, "blob");
-  // A null owner ID reproduces the marker on hosts without a numeric user ID.
-  const ownerUid = process.getuid?.() ?? null;
-  writeFileSync(
-    ownerPath,
-    `${JSON.stringify({
-      schema: "goat-flow.staged-blob-copy.v1",
-      pid: ownerPid,
-      createdAt: agedTimestamp.getTime(),
-      ownerUid,
-    })}\n`,
-    { mode: 0o600 },
+function stageHiddenText(
+  root: string,
+  baseline: HiddenBaseline,
+  staged: string,
+  committed = "MODE=local\n",
+): void {
+  // A `-diff` attribute makes Git report even a text file as binary.
+  if (baseline === "attribute")
+    writeFile(root, ".gitattributes", "settings.env -diff\n");
+  // The committed baseline is either a real binary or text that the attribute makes Git treat as binary.
+  writeFile(
+    root,
+    "settings.env",
+    baseline === "binary-head" ? BINARY_GLB_HEADER : committed,
   );
-  writeFileSync(blobPath, "control staged copy\n", { mode: 0o600 });
-  utimesSync(ownerPath, agedTimestamp, agedTimestamp);
-  utimesSync(blobPath, agedTimestamp, agedTimestamp);
-  // An unexpected sibling file must prevent cleanup from treating the entire folder as disposable.
-  if (extraFileName !== undefined) {
-    const extraPath = join(copyDir, extraFileName);
-    writeFileSync(extraPath, "unexpected sibling file\n");
-    utimesSync(extraPath, agedTimestamp, agedTimestamp);
-  }
-  utimesSync(copyDir, agedTimestamp, agedTimestamp);
-  return copyDir;
+  commitAll(root, "add binary admission baseline");
+  restageHiddenText(root, staged);
 }
+
+/**
+ * Stage new text for `settings.env` and put a different binary back as the working copy, so only the index holds the text.
+ *
+ * @param root - fixture repository prepared by `stageHiddenText`
+ * @param staged - text a commit would publish
+ */
+function restageHiddenText(root: string, staged: string | Buffer): void {
+  writeFile(root, "settings.env", staged);
+  runGit(root, ["add", "settings.env"]);
+  writeFile(
+    root,
+    "settings.env",
+    Buffer.concat([BINARY_GLB_HEADER, Buffer.from([1])]),
+  );
+}
+
+/**
+ * Prove a hidden staged hazard blocks the first Stop and every retry, because a commit would publish it.
+ *
+ * @param root - fixture repository whose index holds the hazard
+ * @param finding - message naming the hazard and its file
+ */
+function assertBlocksEveryStop(root: string, finding: RegExp): void {
+  for (const isReplay of [false, true, true]) {
+    const result = runStop(root, isReplay);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(String(result.stderr), finding);
+  }
+  assert.deepEqual(replayRecords(root), []);
+}
+
+/**
+ * Prove Stop ends the turn with only the limited-coverage warning.
+ *
+ * @param root - fixture repository expected to hold no added hazard
+ */
+function assertWarnsOnly(root: string): void {
+  const result = runStop(root, false);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(String(result.stderr), /Full text coverage unavailable/u);
+}
+
+/**
+ * Writes each version to Git's object store and installs the conflict in a disposable index.
+ * An add/add conflict has no base version, so its first stage is absent.
+ */
+function writeBinaryConflict(
+  root: string,
+  path: string,
+  stages: [string | undefined, string, string],
+  working = "\0working",
+): void {
+  const records: string[] = [];
+  for (const [index, content] of stages.entries()) {
+    if (content === undefined) continue;
+    writeFile(root, path, content);
+    const id = runGit(root, ["hash-object", "-w", "--", path]);
+    if (!records.length) records.push(`0 ${"0".repeat(id.length)}\t${path}`);
+    records.push(`100644 ${id} ${index + 1}\t${path}`);
+  }
+  const result = spawnSync("git", ["update-index", "-z", "--index-info"], {
+    cwd: root,
+    encoding: "utf8",
+    input: records.join("\0") + "\0",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  writeFile(root, path, working);
+}
+
+describe("unmerged binary files", () => {
+  it("warns once for a submodule conflict without reading its commits as files", () => {
+    withTempRepo((root) => {
+      const ours = runGit(root, ["rev-parse", "HEAD"]);
+      // The other submodule commit need not exist in the parent repository.
+      const theirs = "1".repeat(ours.length);
+      const index = spawnSync("git", ["update-index", "--index-info"], {
+        cwd: root,
+        encoding: "utf8",
+        input: `160000 ${ours} 2\tmodule\n160000 ${theirs} 3\tmodule\n`,
+      });
+      assert.equal(index.status, 0, index.stderr);
+      const result = runStop(root, false);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stderr, /1 unmerged file/u);
+    });
+  });
+
+  it("counts one clean conflict once and rechecks the working copy on retry", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(root, "scene.glb", [undefined, "\0ours", "\0theirs"]);
+      const result = runStop(root, false);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stderr, /1 binary file checked.*1 unmerged file/u);
+      writeFile(root, "scene.glb", `\0${TEST_API_TOKEN}\n`);
+      assert.match(
+        runStop(root, true).stderr,
+        /blocked API token in scene\.glb/u,
+      );
+    });
+  });
+
+  for (const stage of [1, 2, 3]) {
+    it(`blocks a finding present only in merge stage ${stage}`, () => {
+      withTempRepo((root) => {
+        const versions: [string, string, string] = [
+          "\0base",
+          "\0ours",
+          "\0theirs",
+        ];
+        versions[stage - 1] = `\0${TEST_API_TOKEN}\n`;
+        writeBinaryConflict(root, "scene.glb", versions);
+        assertBlocksEveryStop(root, /blocked API token in scene\.glb/u);
+      });
+    });
+  }
+
+  for (const [kind, prefix] of [
+    ["binary", "\0"],
+    ["text", ""],
+  ] as const) {
+    it(`checks an incoming ${kind} version when Git keeps the committed working copy`, () => {
+      withTempRepo((root) => {
+        const path = "scene.attachment";
+        const ours = prefix + "ours";
+        writeFile(root, path, ours);
+        commitAll(root, "conflict baseline");
+        writeBinaryConflict(
+          root,
+          path,
+          [prefix + "base", ours, prefix + TEST_API_TOKEN + "\n"],
+          ours,
+        );
+        assert.equal(runGit(root, ["diff", "--name-only", "HEAD"]), "");
+        assertBlocksEveryStop(root, /blocked API token in scene\.attachment/u);
+      });
+    });
+  }
+
+  it("requires a retry when the text index no longer has the scanned conflict stages", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(
+        root,
+        "notes.txt",
+        ["base", "ours", "theirs"],
+        "ours",
+      );
+      withCommandShim(
+        resolveExecutable("git"),
+        { when: { includes: ["ls-files", "-s"] }, status: 0 },
+        (env) => {
+          const result = runStop(root, false, env);
+          assert.equal(result.status, 2, result.stderr);
+          assert.match(
+            result.stderr,
+            /notes\.txt.*Git conflict stages changed/u,
+          );
+        },
+      );
+    });
+  });
+
+  it("reports limited coverage for a binary stage behind a text working copy", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(
+        root,
+        "notes.txt",
+        ["base", "ours", "\0theirs"],
+        "ours",
+      );
+      assertWarnsOnly(root);
+    });
+  });
+
+  it("checks literal passwords in a text stage behind a binary working file", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(root, "settings.env", [
+        "\0base",
+        "\0ours",
+        PASSWORD_LINE,
+      ]);
+      assertBlocksEveryStop(
+        root,
+        /blocked credential assignment \(DB_PASSWORD\) in settings\.env \(line 1\)/u,
+      );
+    });
+  });
+
+  it("keeps Stop blocked if the conflict disappears before the first binary lookup", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(root, "scene.glb", ["\0base", "\0ours", "\0theirs"]);
+      withCommandShim(
+        resolveExecutable("git"),
+        { when: { includes: ["ls-files", "-s"] }, status: 0 },
+        (env) => {
+          const result = runStop(root, false, env);
+          assert.equal(result.status, 2, result.stderr);
+          assert.doesNotMatch(result.stderr, /No action required/u);
+        },
+      );
+    });
+  });
+
+  it("requires a retry when a resolution replaces the conflict stages during the scan", () => {
+    withTempRepo((root) => {
+      writeBinaryConflict(root, "scene.glb", ["\0base", "\0ours", "\0theirs"]);
+      const { result } = runWithGitClock(root, "restage");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /scene\.glb.*Retry when it is stable/u);
+      assertWarnsOnly(root);
+    });
+  });
+});
 
 describe("binary coverage gaps cannot release secrets", () => {
   // Each row is a file an agent might leave behind that Git calls binary but still holds a detectable secret.
@@ -366,37 +524,212 @@ describe("binary coverage gaps cannot release secrets", () => {
     });
   }
 
+  it("locates hidden staged text and omits line numbers for a binary match", () => {
+    withTempRepo((root) => {
+      stageHiddenText(root, "attribute", `first\nsecond\n${TEST_API_TOKEN}\n`);
+      writeFile(
+        root,
+        "asset.glb",
+        Buffer.concat([
+          BINARY_GLB_HEADER,
+          Buffer.from(`\n${TEST_API_TOKEN}\n`),
+        ]),
+      );
+      const result = runStop(root, false);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /blocked API token in settings\.env \(line 3\)/u,
+      );
+      assert.match(result.stderr, /blocked API token in asset\.glb$/mu);
+      assert.ok(!(result.stderr + result.stdout).includes(TEST_API_TOKEN));
+    });
+  });
+
+  it("locates a token in working text whose diff is disabled even above the new-file size limit", () => {
+    withTempRepo((root) => {
+      stageHiddenText(root, "attribute", "MODE=local\n");
+      writeFile(root, "settings.env", `MODE=local\n\n${TEST_API_TOKEN}\n`);
+      const result = runStop(root, false, {
+        GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES: "8",
+      });
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /blocked API token in settings\.env \(line 3\)/u,
+      );
+      assert.ok(!(result.stderr + result.stdout).includes(TEST_API_TOKEN));
+    });
+  });
+
   // The worktree copy looks binary, but the staged copy the user would commit holds the token.
   for (const baseline of ["attribute", "binary-head"] as const) {
-    it(`blocks staged text hidden by ${baseline} and a binary worktree`, () => {
+    for (const [name, staged, finding] of [
+      [
+        "an API token",
+        `API_KEY=${TEST_API_TOKEN}\n`,
+        /blocked API token in settings\.env/u,
+      ],
+      [
+        "a merge conflict",
+        CONFLICT_TEXT,
+        /blocked merge conflict marker in settings\.env/u,
+      ],
+      [
+        "a merge conflict with Windows line endings",
+        CONFLICT_TEXT.replaceAll("\n", "\r\n"),
+        /blocked merge conflict marker in settings\.env/u,
+      ],
+      [
+        "a merge conflict whose last line has no line break",
+        CONFLICT_TEXT.trimEnd(),
+        /blocked merge conflict marker in settings\.env/u,
+      ],
+      [
+        "a merge conflict longer than one read block",
+        CONFLICT_TEXT.replace("MODE=left\n", "MODE=left\n".repeat(150_000)),
+        /blocked merge conflict marker in settings\.env/u,
+      ],
+      [
+        "a literal password",
+        PASSWORD_LINE,
+        /blocked credential assignment \(DB_PASSWORD\) in settings\.env/u,
+      ],
+    ] as const) {
+      it(`blocks ${name} staged behind ${baseline} and a binary worktree`, () => {
+        withTempRepo((root) => {
+          stageHiddenText(root, baseline, staged);
+          assertBlocksEveryStop(root, finding);
+
+          // The user fixes only the staged text. The working copy stays binary, so the limited-coverage warning remains.
+          restageHiddenText(root, "MODE=fixed\n");
+          assertWarnsOnly(root);
+        });
+      });
+    }
+
+    it(`reports no conflict when ${baseline} text stages only the opening marker`, () => {
       withTempRepo((root) => {
-        // A `-diff` attribute makes Git report even a text file as binary.
-        if (baseline === "attribute")
-          writeFile(root, ".gitattributes", "settings.env -diff\n");
-        // The committed baseline is either a real binary or harmless text that the attribute makes Git treat as binary.
-        writeFile(
-          root,
-          "settings.env",
-          baseline === "binary-head" ? BINARY_GLB_HEADER : "MODE=local\n",
+        stageHiddenText(root, baseline, "<<<<<<< HEAD\nMODE=left\n=======\n");
+        // The closing marker exists only on disk. Neither copy holds a whole conflict.
+        writeFile(root, "settings.env", "\0\nMODE=right\n>>>>>>> branch\n");
+        assertWarnsOnly(root);
+      });
+    });
+
+    it(`names a conflict staged behind ${baseline} once when the disk copy repeats or loses it`, () => {
+      withTempRepo((root) => {
+        stageHiddenText(root, baseline, CONFLICT_TEXT);
+        writeFile(root, "settings.env", `\0\n${CONFLICT_TEXT}`);
+        const repeated = runStop(root, false);
+        assert.equal(repeated.status, 2, repeated.stderr);
+        assert.equal(
+          String(repeated.stderr).match(/blocked merge conflict marker/gu)
+            ?.length,
+          1,
+          String(repeated.stderr),
         );
-        commitAll(root, "add binary admission baseline");
-        writeFile(root, "settings.env", `API_KEY=${TEST_API_TOKEN}\n`);
-        runGit(root, ["add", "settings.env"]);
-        writeFile(
+
+        // A missing working copy already blocks. The staged conflict must still be named.
+        rmSync(join(root, "settings.env"));
+        assertBlocksEveryStop(
           root,
-          "settings.env",
-          Buffer.concat([BINARY_GLB_HEADER, Buffer.from([1])]),
+          /blocked merge conflict marker in settings\.env/u,
         );
-        // Every retry must still block, because the staged copy is what a commit would publish.
-        for (const isReplay of [false, true, true]) {
-          const result = runStop(root, isReplay);
-          assert.equal(result.status, 2, result.stderr);
-          assert.match(String(result.stderr), /blocked API token/u);
-        }
-        assert.deepEqual(replayRecords(root), []);
       });
     });
   }
+
+  it("ignores committed hazards when only an unrelated hidden line is staged", () => {
+    withTempRepo((root) => {
+      // The padding pushes the committed text past the size of the scanner's binary probe.
+      const committed = `${CONFLICT_TEXT}${PASSWORD_LINE}${"MODE=old\n".repeat(20_000)}`;
+      stageHiddenText(root, "attribute", `${committed}MODE=new\n`, committed);
+      assertWarnsOnly(root);
+
+      // The same file still blocks once the user adds a new password.
+      restageHiddenText(
+        root,
+        `${committed}${PASSWORD_LINE.replace("DB_", "CACHE_")}`,
+      );
+      assertBlocksEveryStop(
+        root,
+        /blocked credential assignment \(CACHE_PASSWORD\) in settings\.env/u,
+      );
+    });
+  });
+
+  // Each Git call the hidden-text check depends on fails in turn. A failure must never end in "No action required".
+  for (const [failure, failingArguments] of [
+    ["find the committed copy", () => ["diff", "--raw"]],
+    [
+      "read the committed copy",
+      (root: string) => [
+        "cat-file",
+        runGit(root, ["rev-parse", "HEAD:settings.env"]),
+      ],
+    ],
+    ["print the added lines", () => ["diff", "--text"]],
+  ] as const) {
+    it(`blocks clean hidden text when Git cannot ${failure}`, () => {
+      withTempRepo((root) => {
+        stageHiddenText(root, "attribute", "MODE=new\n");
+        withCommandShim(
+          resolveExecutable("git"),
+          { when: { includes: [...failingArguments(root)] }, status: 2 },
+          (env) => {
+            const result = runStop(root, false, env);
+            assert.equal(result.status, 2, result.stderr);
+            assert.match(String(result.stderr), /Git .* failed/u);
+            assert.doesNotMatch(String(result.stderr), /No action required/u);
+          },
+        );
+        assertWarnsOnly(root);
+      });
+    });
+  }
+
+  it("does not blame a hidden file for committed text in a file its name matches as a pattern", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".gitattributes", "*.env -diff\n");
+      writeFile(root, "s1.env", PASSWORD_LINE);
+      writeFile(root, "s[1].env", BINARY_GLB_HEADER);
+      commitAll(root, "add neighbouring names");
+      writeFile(root, "s[1].env", "MODE=clean\n");
+      runGit(root, ["--literal-pathspecs", "add", "s[1].env"]);
+      writeFile(root, "s[1].env", Buffer.from("\0changed"));
+      assertWarnsOnly(root);
+    });
+  });
+
+  it("compares with the committed text when a file name looks like a Git revision", () => {
+    withTempRepo((root) => {
+      // Git can read a name ending in `-g<commit id>` as that commit instead of as a file.
+      const path = `settings.env.v1-g${runGit(root, ["rev-parse", "--short", "HEAD"])}`;
+      writeFile(root, ".gitattributes", "settings.env.* -diff\n");
+      writeFile(root, path, PASSWORD_LINE);
+      commitAll(root, "add revision-like name");
+      writeFile(root, path, `${PASSWORD_LINE}MODE=new\n`);
+      runGit(root, ["add", path]);
+      writeFile(root, path, BINARY_GLB_HEADER);
+      assertWarnsOnly(root);
+    });
+  });
+
+  it("checks staged text over a committed binary in a SHA-256 repository", () => {
+    withTempRepo((root) => {
+      // Git compares the text with an empty tree, whose ID depends on the repository's hash.
+      rmSync(join(root, ".git"), { recursive: true });
+      runGit(root, ["init", "-q", "--object-format=sha256"]);
+      stageHiddenText(root, "binary-head", CONFLICT_TEXT);
+      assertBlocksEveryStop(
+        root,
+        /blocked merge conflict marker in settings\.env/u,
+      );
+      restageHiddenText(root, "MODE=fixed\n");
+      assertWarnsOnly(root);
+    });
+  });
 
   // The test writes a binary file, stages it and replaces or removes the working copy.
   // Only the staged copy contains the marker that must still block Stop.
@@ -439,33 +772,30 @@ describe("binary coverage gaps cannot release secrets", () => {
     });
   });
 
-  it("blocks forced-binary text even after a successful binary check", () => {
-    withTempRepo((root) => {
-      writeFile(root, ".gitattributes", "settings.env -diff\n");
-      writeFile(root, "settings.env", "MODE=baseline\n");
-      commitAll(root, "add forced binary baseline");
-      writeFile(root, "settings.env", BINARY_GLB_HEADER);
-      assert.equal(runStop(root, false).status, 0);
-      assert.deepEqual(replayRecords(root), []);
+  for (const baseline of ["attribute", "binary-head"] as const) {
+    it(`ends the turn for clean working text behind ${baseline} and blocks a password added to it`, () => {
+      withTempRepo((root) => {
+        // Nothing is staged yet, as when an agent replaces a stray NUL byte or updates a lock file marked `-diff`.
+        if (baseline === "attribute")
+          writeFile(root, ".gitattributes", "settings.env -diff\n");
+        writeFile(
+          root,
+          "settings.env",
+          baseline === "attribute" ? "MODE=old\n" : BINARY_GLB_HEADER,
+        );
+        commitAll(root, "add hidden baseline");
+        writeFile(root, "settings.env", "MODE=new\n");
+        const clean = runStop(root, false);
+        assert.equal(clean.status, 0, clean.stderr);
 
-      // The agent turns the file back into text: Git still calls it binary, but it has no NUL byte to identify it.
-      writeFile(root, "settings.env", "MODE=changed\n");
-      const unavailable = runStop(root, true);
-      assert.equal(unavailable.status, 2, unavailable.stderr);
-      assert.match(
-        String(unavailable.stderr),
-        /binary check could not finish for the working copy.*Git diff attributes/u,
-      );
-      assert.doesNotMatch(
-        String(unavailable.stderr),
-        /repeated-Stop state unavailable/u,
-      );
-      assert.deepEqual(replayRecords(root), []);
-
-      writeFile(root, "settings.env", BINARY_GLB_HEADER);
-      assert.equal(runStop(root, true).status, 0);
+        writeFile(root, "settings.env", `MODE=new\n${PASSWORD_LINE}`);
+        assertBlocksEveryStop(
+          root,
+          /blocked credential assignment \(DB_PASSWORD\) in settings\.env \(line 2\)/u,
+        );
+      });
     });
-  });
+  }
 
   // The fixture writes both old Windows staging paths as files. Stop must still read the index without using either path.
   it(
@@ -590,14 +920,22 @@ syncBuiltinESMExports();
   ] as const) {
     it(`rejects ${operation} even when the size and bytes stay unchanged`, () => {
       withTempRepo((root) => {
-        writeFile(root, "settings.env", BINARY_GLB_HEADER);
-        assert.equal(runStop(root, false).status, 0);
-        withScannerFileFault(operation, (environment) => {
-          const result = runStop(root, true, environment);
-          assert.equal(result.status, 2, result.stderr);
-          assert.match(String(result.stderr), /binary check could not finish/u);
-          assert.deepEqual(replayRecords(root), []);
-        });
+        writeFile(root, ".gitattributes", "settings.env -diff\n");
+        writeFile(root, "settings.env", "MODE=old\n");
+        commitAll(root, "add hidden baseline");
+        for (const content of [BINARY_GLB_HEADER, "MODE=new\n"]) {
+          writeFile(root, "settings.env", content);
+          assert.equal(runStop(root, false).status, 0);
+          withScannerFileFault(operation, (environment) => {
+            const result = runStop(root, true, environment);
+            assert.equal(result.status, 2, result.stderr);
+            assert.match(
+              String(result.stderr),
+              /binary check could not finish/u,
+            );
+            assert.deepEqual(replayRecords(root), []);
+          });
+        }
       });
     });
   }
@@ -628,6 +966,91 @@ describe("large binary gaps are scanned, not stuck", () => {
       const retry = runStop(root, true);
       assert.equal(retry.status, 0, retry.stderr);
       assert.match(String(retry.stderr), /Full text coverage unavailable/u);
+    });
+  });
+
+  it("checks small staged text that replaces a committed binary over 256 MiB", () => {
+    withTempRepo((root) => {
+      writeFile(root, "settings.env", largeBinary(""));
+      commitAll(root, "add large binary baseline");
+      // Printing the old binary would pass Git's output limit and block text that is clean.
+      writeFile(root, "settings.env", "MODE=clean\n");
+      assertWarnsOnly(root);
+      restageHiddenText(root, "MODE=clean\n");
+      assertWarnsOnly(root);
+      restageHiddenText(root, CONFLICT_TEXT);
+      const blocked = runStop(root, true);
+      assert.equal(blocked.status, 2, blocked.stderr);
+      assert.match(
+        String(blocked.stderr),
+        /blocked merge conflict marker in settings\.env/u,
+      );
+    });
+  });
+
+  for (const fault of ["expire-index-1", "expire-index-3"]) {
+    it(`stops between batches at ${fault} without crediting binary checks`, () => {
+      withTempRepo((root) => {
+        makeBinaryBatches(root);
+        const { result, trace } = runWithGitClock(root, fault);
+        assert.equal(result.status, 2);
+        assert.match(String(result.stderr), /budget 60s exceeded/u);
+        assert.equal(trace.at(-1)?.name, fault.slice("expire-".length));
+        assert.doesNotMatch(String(result.stderr), /No action required/u);
+      });
+    });
+  }
+
+  it("requires a retry when the staged binary changes between index passes", () => {
+    withTempRepo((root) => {
+      writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+      runGit(root, ["add", "scene.glb"]);
+      writeFile(root, "scene.glb", Buffer.from("\0new"));
+      const { result } = runWithGitClock(root, "restage");
+      assert.equal(result.status, 2);
+      assert.match(
+        String(result.stderr),
+        /scene\.glb.*Retry when it is stable/u,
+      );
+      assert.equal(runStop(root, true).status, 0);
+    });
+  });
+
+  it(
+    "rechecks a staged binary when its working copy is unreadable",
+    {
+      skip:
+        (process.platform === "win32" || process.getuid?.() === 0) &&
+        "needs a file that the current user cannot open",
+    },
+    () => {
+      withTempRepo((root) => {
+        writeFile(root, "scene.glb", "old\n");
+        commitAll(root, "add baseline");
+        writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+        runGit(root, ["add", "scene.glb"]);
+        writeFile(root, "scene.glb", Buffer.from("\0new"));
+        chmodSync(join(root, "scene.glb"), 0);
+        const { result } = runWithGitClock(root, "restage-unreadable");
+        assert.equal(result.status, 2, String(result.stderr));
+        assert.match(
+          String(result.stderr),
+          /scene\.glb.*Retry when it is stable/u,
+        );
+        assert.deepEqual(replayRecords(root), []);
+      });
+    },
+  );
+
+  it("blocks a working-only marker while the staged binary stays clean", () => {
+    withTempRepo((root) => {
+      writeFile(root, "scene.glb", BINARY_GLB_HEADER);
+      runGit(root, ["add", "scene.glb"]);
+      const working = Buffer.from(`\0\n${TEST_API_TOKEN}\n`);
+      writeFile(root, "scene.glb", working);
+      const result = runStop(root, false);
+      assert.equal(result.status, 2);
+      assert.match(String(result.stderr), /blocked API token/u);
     });
   });
 
@@ -757,331 +1180,5 @@ describe("large binary gaps are scanned, not stuck", () => {
       assert.doesNotMatch(String(result.stderr), /budget/u);
       assert.ok(performance.now() - started < 15_000, "the Stop took too long");
     });
-  });
-});
-
-describe("POSIX staging", { skip: process.platform === "win32" }, () => {
-  // A child process writes a staged copy and dies before cleanup. The next Stop must reclaim only copies it can prove were abandoned.
-  it("removes staged copies left behind by a killed earlier Stop", () => {
-    withTempRepo((root) => {
-      const scratch = mkdtempSync(join(tmpdir(), "goat-flow-staged-sweep-"));
-      try {
-        const environment = { TMPDIR: scratch, TMP: scratch, TEMP: scratch };
-        const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000);
-
-        // Allocate a real staged copy via the generated runtime and kill the child mid-scan.
-        const killedChild = spawnSync(
-          process.execPath,
-          [
-            "--input-type=module",
-            "-e",
-            `import { writeSync } from "node:fs";
-import { withStagedCopy } from ${JSON.stringify(GENERATED_RECOVERY_MODULE_URL)};
-withStagedCopy(30, (descriptor) => {
-  writeSync(descriptor, "abandoned staged blob\\n");
-  process.kill(process.pid, "SIGKILL");
-  return true;
-});`,
-          ],
-          { env: { ...process.env, ...environment }, encoding: "utf8" },
-        );
-        assert.equal(killedChild.signal, "SIGKILL", killedChild.stderr);
-
-        const stagingRoot = expectedPrivateStagingRoot(scratch);
-        assert.equal(
-          existsSync(stagingRoot),
-          true,
-          "killed scan must leave the dedicated private staging root",
-        );
-        const createdCopies = readdirSync(stagingRoot);
-        assert.equal(createdCopies.length, 1);
-        const abandonedName = createdCopies[0] as string;
-        assert.match(abandonedName, /^copy-/u);
-        const abandonedCopy = join(stagingRoot, abandonedName);
-        const abandonedOwner = join(abandonedCopy, "owner.json");
-        const abandonedBlob = join(abandonedCopy, "blob");
-        assert.deepEqual(readdirSync(abandonedCopy).sort(), [
-          "blob",
-          "owner.json",
-        ]);
-        assert.equal(statSync(stagingRoot).mode & 0o777, 0o700);
-        assert.equal(statSync(abandonedCopy).mode & 0o777, 0o700);
-        assert.equal(statSync(abandonedOwner).mode & 0o777, 0o600);
-        assert.equal(statSync(abandonedBlob).mode & 0o777, 0o600);
-        const deadPid = (
-          JSON.parse(readFileSync(abandonedOwner, "utf8")) as { pid: number }
-        ).pid;
-
-        // Negative controls: unrelated temp dir, legacy folder, live owner, unexpected extra file, and corrupt marker.
-        const unrelated = join(scratch, "goat-flow-staged-blob-unrelated");
-        const unrelatedFile = join(unrelated, "user-notes.txt");
-        mkdirSync(unrelated);
-        writeFileSync(unrelatedFile, "unrelated tool data\n");
-        utimesSync(unrelated, twoHoursAgo, twoHoursAgo);
-
-        const legacyStale = join(scratch, "goat-flow-staged-blob-stale");
-        mkdirSync(legacyStale);
-        writeFileSync(join(legacyStale, "blob"), "legacy staged copy\n");
-        utimesSync(legacyStale, twoHoursAgo, twoHoursAgo);
-
-        const liveCopy = seedOwnedControlCopy(
-          stagingRoot,
-          "copy-live-owner",
-          process.pid,
-          twoHoursAgo,
-        );
-        const unexpectedCopy = seedOwnedControlCopy(
-          stagingRoot,
-          "copy-unexpected-extra",
-          deadPid,
-          twoHoursAgo,
-          "extra.txt",
-        );
-        const corruptCopy = join(stagingRoot, "copy-corrupt-marker");
-        mkdirSync(corruptCopy, { mode: 0o700 });
-        const corruptOwner = join(corruptCopy, "owner.json");
-        writeFileSync(corruptOwner, "{not valid json\n", { mode: 0o600 });
-        utimesSync(corruptOwner, twoHoursAgo, twoHoursAgo);
-        utimesSync(corruptCopy, twoHoursAgo, twoHoursAgo);
-
-        // Non-positive createdAt must be rejected as an invalid marker and preserved.
-        const zeroCreatedCopy = join(stagingRoot, "copy-zero-created-at");
-        mkdirSync(zeroCreatedCopy, { mode: 0o700 });
-        const zeroCreatedOwner = join(zeroCreatedCopy, "owner.json");
-        writeFileSync(
-          zeroCreatedOwner,
-          `${JSON.stringify({
-            schema: "goat-flow.staged-blob-copy.v1",
-            pid: deadPid,
-            createdAt: 0,
-            // Keep the platform's normal owner marker so the invalid timestamp alone decides whether cleanup is safe.
-            ownerUid: process.getuid?.() ?? null,
-          })}\n`,
-          { mode: 0o600 },
-        );
-        utimesSync(zeroCreatedOwner, twoHoursAgo, twoHoursAgo);
-        utimesSync(zeroCreatedCopy, twoHoursAgo, twoHoursAgo);
-
-        // Before aging, the dead-PID allocation is still young and must stay untouched.
-        writeFile(root, "scene.glb", BINARY_GLB_HEADER);
-        runGit(root, ["add", "scene.glb"]);
-        assert.equal(runStop(root, false, environment).status, 0);
-        assert.equal(
-          existsSync(abandonedCopy),
-          true,
-          "young abandoned copy must stay until stale age elapses",
-        );
-
-        // Once aged past the stale limit, a real Stop reclaims only the proven abandoned copy while scanning staged content.
-        ageOwnedStagedCopy(abandonedCopy, twoHoursAgo);
-        writeFile(root, "staged-secret.bin", `API_KEY=${TEST_API_TOKEN}\0\n`);
-        runGit(root, ["add", "staged-secret.bin"]);
-        const secretStop = runStop(root, false, environment);
-        assert.equal(secretStop.status, 2, secretStop.stderr);
-        assert.match(String(secretStop.stderr), /blocked API token/u);
-        assert.equal(
-          existsSync(abandonedCopy),
-          false,
-          "aged abandoned owned copy must be reclaimed",
-        );
-        assert.equal(
-          existsSync(unrelated),
-          true,
-          "unrelated directory must survive staged-copy cleanup",
-        );
-        assert.equal(existsSync(unrelatedFile), true);
-        assert.equal(
-          existsSync(legacyStale),
-          true,
-          "legacy unowned folder must survive staged-copy cleanup",
-        );
-        assert.equal(
-          existsSync(liveCopy),
-          true,
-          "aged allocation owned by a live process must survive cleanup",
-        );
-        assert.equal(
-          existsSync(join(unexpectedCopy, "extra.txt")),
-          true,
-          "aged allocation containing unexpected files must survive cleanup",
-        );
-        assert.equal(
-          existsSync(join(unexpectedCopy, "blob")),
-          true,
-          "staged blob inside unexpected-content allocation must remain intact",
-        );
-        assert.equal(
-          existsSync(join(unexpectedCopy, "owner.json")),
-          true,
-          "owner marker inside unexpected-content allocation must remain intact",
-        );
-        assert.equal(
-          existsSync(corruptOwner),
-          true,
-          "aged allocation with corrupt owner metadata must survive cleanup",
-        );
-        assert.equal(
-          existsSync(zeroCreatedOwner),
-          true,
-          "aged allocation with non-positive createdAt must survive cleanup",
-        );
-        assert.deepEqual(
-          readdirSync(stagingRoot).sort(),
-          [
-            "copy-corrupt-marker",
-            "copy-live-owner",
-            "copy-unexpected-extra",
-            "copy-zero-created-at",
-          ],
-          "completed Stop must remove its own staged copy immediately",
-        );
-
-        // Replacing the staged binary with clean bytes still cleans up immediately without another Stop.
-        writeFile(root, "staged-secret.bin", BINARY_GLB_HEADER);
-        runGit(root, ["add", "staged-secret.bin"]);
-        const cleanFirst = runStop(root, false, environment);
-        assert.equal(cleanFirst.status, 0, cleanFirst.stderr);
-        assert.doesNotMatch(String(cleanFirst.stderr), /blocked API token/u);
-        assert.equal(runStop(root, true, environment).status, 0);
-        assert.deepEqual(readdirSync(stagingRoot).sort(), [
-          "copy-corrupt-marker",
-          "copy-live-owner",
-          "copy-unexpected-extra",
-          "copy-zero-created-at",
-        ]);
-      } finally {
-        rmSync(scratch, { recursive: true, force: true });
-      }
-    });
-  });
-
-  // Isolate descriptor and cleanup failures in a child process so the next scan inherits the original environment.
-  it("closes descriptors on failed scans and keeps scan outcome when cleanup fails", () => {
-    const scratch = mkdtempSync(join(tmpdir(), "goat-flow-staged-lifecycle-"));
-    try {
-      const environment = { TMPDIR: scratch, TMP: scratch, TEMP: scratch };
-      const stagingRoot = expectedPrivateStagingRoot(scratch);
-      const child = spawnSync(
-        process.execPath,
-        [
-          "--input-type=module",
-          "-e",
-          `import assert from "node:assert/strict";
-import { closeSync, existsSync, readdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
-import { join } from "node:path";
-import { withStagedCopy } from ${JSON.stringify(GENERATED_RECOVERY_MODULE_URL)};
-
-const stagingRoot = ${JSON.stringify(stagingRoot)};
-
-// Failed scan: descriptor is closed and own allocation is removed before the error propagates.
-let failedDescriptor = -1;
-assert.throws(
-  () =>
-    withStagedCopy(30, (descriptor) => {
-      failedDescriptor = descriptor;
-      writeSync(descriptor, "failed staged scan\\n");
-      throw new Error("simulated staged scan failure");
-    }),
-  /simulated staged scan failure/u,
-);
-assert.throws(() => closeSync(failedDescriptor), { code: "EBADF" });
-assert.deepEqual(readdirSync(stagingRoot), []);
-
-// Simulate another sweeper completing first on a host that permits unlinking open files.
-withStagedCopy(30, () => {
-  rmSync(join(stagingRoot, readdirSync(stagingRoot)[0]), { recursive: true });
-  return true;
-});
-
-// Cleanup failure: unexpected sibling blocks rmdirSync, yet the scan outcome stays true and extra.txt survives.
-let blockedCopyDir = "";
-const outcome = withStagedCopy(30, (descriptor) => {
-  writeSync(descriptor, "retained scan outcome\\n");
-  const entries = readdirSync(stagingRoot);
-  assert.equal(entries.length, 1);
-  blockedCopyDir = join(stagingRoot, entries[0]);
-  writeFileSync(join(blockedCopyDir, "extra.txt"), "keep me\\n");
-  return true;
-});
-assert.equal(outcome, true);
-assert.equal(existsSync(join(blockedCopyDir, "blob")), false);
-assert.equal(existsSync(join(blockedCopyDir, "owner.json")), false);
-assert.equal(existsSync(join(blockedCopyDir, "extra.txt")), true);`,
-        ],
-        { env: { ...process.env, ...environment }, encoding: "utf8" },
-      );
-      assert.equal(child.status, 0, child.stderr);
-      assert.match(
-        String(child.stderr),
-        /inspect it and remove only staged-copy files \(blob, owner\.json\) while preserving any unrelated files/u,
-      );
-      assert.doesNotMatch(String(child.stderr), /delete it manually/u);
-      assert.equal(
-        child.stderr.match(/could not remove the temporary staged copy/gu)
-          ?.length,
-        1,
-      );
-
-      // An interrupted fallback allocation stays recoverable when the primary root is blocked.
-      const blockedScratch = mkdtempSync(
-        join(tmpdir(), "goat-flow-staged-fallback-"),
-      );
-      try {
-        const blockedRoot = expectedPrivateStagingRoot(blockedScratch);
-        writeFileSync(blockedRoot, "pre-existing blocker file\n");
-        const fallbackEnv = {
-          TMPDIR: blockedScratch,
-          TMP: blockedScratch,
-          TEMP: blockedScratch,
-        };
-        const fallbackRoot = blockedRoot + "-fallback";
-        const interrupted = spawnSync(
-          process.execPath,
-          [
-            "--input-type=module",
-            "-e",
-            "import { withStagedCopy } from " +
-              JSON.stringify(GENERATED_RECOVERY_MODULE_URL) +
-              "; withStagedCopy(30, () => process.exit(3));",
-          ],
-          { env: { ...process.env, ...fallbackEnv }, encoding: "utf8" },
-        );
-        assert.equal(interrupted.status, 3, interrupted.stderr);
-        const [abandoned] = readdirSync(fallbackRoot);
-        assert.ok(abandoned);
-        ageOwnedStagedCopy(
-          join(fallbackRoot, abandoned),
-          new Date(Date.now() - 2 * 3_600_000),
-        );
-        const fallbackChild = spawnSync(
-          process.execPath,
-          [
-            "--input-type=module",
-            "-e",
-            `import assert from "node:assert/strict";
-import { writeSync } from "node:fs";
-import { withStagedCopy } from ${JSON.stringify(GENERATED_RECOVERY_MODULE_URL)};
-const ok = withStagedCopy(30, (descriptor) => {
-  writeSync(descriptor, "fallback staged blob\\n");
-  return true;
-});
-assert.equal(ok, true);`,
-          ],
-          { env: { ...process.env, ...fallbackEnv }, encoding: "utf8" },
-        );
-        assert.equal(fallbackChild.status, 0, fallbackChild.stderr);
-        assert.match(
-          String(fallbackChild.stderr),
-          /Using a separate private staging root/u,
-        );
-        assert.equal(existsSync(blockedRoot), true);
-        assert.deepEqual(readdirSync(fallbackRoot), []);
-        assert.equal(readdirSync(blockedScratch).length, 2);
-      } finally {
-        rmSync(blockedScratch, { recursive: true, force: true });
-      }
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
   });
 });

@@ -195,11 +195,17 @@ function selectUntracked(
   return paths;
 }
 
+/**
+ * A selection plus the files that differ from their stored copy only because Git checked them out, such as an untouched CRLF `.ps1`.
+ * `untouched` maps each path to the state Git left on disk; absent or empty means every file is compared with its raw stored bytes.
+ */
+type ComparedFiles = SelectedFiles & { untouched?: Map<string, FileState> };
+
 /** Select the staged index or the live tracked side without using a Git content diff. */
 function selectWorkingFiles(
   context: GitContext,
   requested: JsonRecord,
-): SelectedFiles {
+): ComparedFiles {
   const kind = textField(requested.kind, "source kind");
   const fields = {
     staged: ["kind", "base"],
@@ -220,26 +226,46 @@ function selectWorkingFiles(
     };
   }
   const trackedPaths = [...staged.keys()];
-  requireRawComparison(context, trackedPaths);
   // Unstaged review compares the editor's tracked bytes with the captured index, excluding new untracked files.
-  if (kind === "unstaged")
+  if (kind === "unstaged") {
+    const untouched = requireRawComparison(context, trackedPaths, staged);
     return {
       source: { kind, requested },
       before: staged,
       after: liveFiles(context, trackedPaths),
       index,
+      untouched,
     };
+  }
   const base = baseCommit(context, requested.base);
+  const before = treeFiles(context, base);
+  const untouched = requireRawComparison(context, trackedPaths, before);
   const untracked = selectUntracked(context, requested.untracked);
+  const rule = record(requested.untracked, "untracked");
   return {
-    source: { kind, requested, base, untrackedPaths: untracked },
-    before: treeFiles(context, base),
+    source: {
+      kind,
+      // The fingerprint covers the request, so record the sorted list and not the order this reviewer typed.
+      requested:
+        rule.mode === "explicit"
+          ? { ...requested, untracked: { ...rule, paths: untracked } }
+          : requested,
+      base,
+      untrackedPaths: untracked,
+    },
+    before,
     after: liveFiles(context, [...trackedPaths, ...untracked]),
     index,
+    untouched,
   };
 }
 
-/** Resolve each explicitly qualified path without borrowing authority from another selected side; resolved paths keep a stable sorted order. */
+/** Order listed members by path bytes, so requests that list the same files differently record the same list. */
+function byPath(left: JsonRecord, right: JsonRecord): number {
+  return comparePaths(left.path as string, right.path as string);
+}
+
+/** Resolve each explicitly qualified path without borrowing authority from another selected side; requested and resolved paths keep a stable sorted order. */
 function selectPaths(
   context: GitContext,
   requested: JsonRecord,
@@ -250,6 +276,7 @@ function selectPaths(
     "explicit paths must be an array",
   );
   const after = new Map<string, FileState>();
+  const requestedPaths: JsonRecord[] = [];
   const resolvedPaths: JsonRecord[] = [];
   let usesIndex = false;
   // Each member retains its own live/index/Git origin, even in a deliberately mixed selection.
@@ -285,13 +312,15 @@ function selectPaths(
       state = indexFiles(context).get(path) ?? { kind: "absent" };
     } else state = liveState(context.root, path);
     after.set(path, state);
+    requestedPaths.push(member);
     resolvedPaths.push(resolved);
   }
-  resolvedPaths.sort((left, right) =>
-    comparePaths(left.path as string, right.path as string),
-  );
   return {
-    source: { kind: "paths", requested, paths: resolvedPaths },
+    source: {
+      kind: "paths",
+      requested: { ...requested, paths: requestedPaths.sort(byPath) },
+      paths: resolvedPaths.sort(byPath),
+    },
     before: null,
     after,
     index: usesIndex ? indexFingerprint(context) : null,
@@ -365,7 +394,7 @@ function withinAreaBoundary(context: GitContext, path: string): boolean {
   }
 }
 
-/** Enumerate the requested live area or freeze only its declared sample, in a stable path order. */
+/** Enumerate the requested live area or freeze only its declared sample; roots, sample and paths keep a stable sorted order. */
 function selectArea(context: GitContext, requested: JsonRecord): SelectedFiles {
   exactKeys(requested, ["kind", "roots", "sample"]);
   const roots = pathList(requested.roots, true);
@@ -406,7 +435,16 @@ function selectArea(context: GitContext, requested: JsonRecord): SelectedFiles {
     "authority-path",
   );
   return {
-    source: { kind: "area", requested, paths },
+    source: {
+      kind: "area",
+      // A null sample stays null: it means the whole area was enumerated, and the resolved paths already list the result.
+      requested: {
+        ...requested,
+        roots,
+        sample: requested.sample === null ? null : paths,
+      },
+      paths,
+    },
     before: null,
     after: liveFiles(context, paths),
     index: null,
@@ -421,7 +459,7 @@ function selectArea(context: GitContext, requested: JsonRecord): SelectedFiles {
 function selectSource(
   context: GitContext,
   requested: JsonRecord,
-): SelectedFiles {
+): ComparedFiles {
   switch (requested.kind) {
     case "pr":
     case "branch":
@@ -454,7 +492,7 @@ function sameFile(left: FileState, right: FileState): boolean {
 }
 
 /** Build changed literal members without rename inference; explicit paths retain unchanged and absent members too, in a stable path order. */
-function selectedInventory(selection: SelectedFiles): InventoryMember[] {
+function selectedInventory(selection: ComparedFiles): InventoryMember[] {
   const paths = [
     ...new Set([
       ...(selection.before?.keys() ?? []),
@@ -467,9 +505,13 @@ function selectedInventory(selection: SelectedFiles): InventoryMember[] {
         ? null
         : (selection.before.get(path) ?? { kind: "absent" as const });
     const current = selection.after.get(path) ?? { kind: "absent" as const };
-    return old !== null && sameFile(old, current)
-      ? []
-      : [{ path, old, new: current }];
+    const checkout = selection.untouched?.get(path);
+    // An untouched Windows script holds the CRLF bytes Git wrote, so it is no more an edit than a file matching its stored copy.
+    const isUnchanged =
+      old !== null &&
+      (sameFile(old, current) ||
+        (checkout !== undefined && sameFile(checkout, current)));
+    return isUnchanged ? [] : [{ path, old, new: current }];
   });
 }
 
@@ -922,7 +964,7 @@ export function validateAuthorityScope(
       violations,
       "authority-format",
       line,
-      "Scope snapshot labels must match its Authority snapshot source, base, head, fingerprint, and uncommitted state",
+      `Scope snapshot labels must match its Authority snapshot; use source=${labels.source}, base=${labels.base}, head=${labels.head}, authority=${snapshot.fingerprint}, uncommitted=${labels.uncommitted}`,
     );
 }
 

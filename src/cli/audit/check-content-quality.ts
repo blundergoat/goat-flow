@@ -26,7 +26,9 @@ import {
 import { STANDALONE_PLAYBOOK_FILES } from "./skill-docs-contract.js";
 import {
   findRetiredPathReferences,
+  installedFullTests,
   retiredPathCallerFiles,
+  retiredPolicyTestAdvice,
 } from "../retired-paths.js";
 
 /**
@@ -581,6 +583,15 @@ function scanRetiredHookSelfTests(
   if (!isInstruction) return [];
   const findings: ContentFinding[] = [];
   for (const [index, line] of text.split(/\r?\n/u).entries()) {
+    for (const { token, note } of installedFullTests(line))
+      findings.push({
+        severity: "warning",
+        rule: "retired-hook-self-test",
+        path,
+        line: index + 1,
+        message: `Installed policy hooks support only smoke tests. Replace ${token}.`,
+        suggestion: note,
+      });
     // Match managed operands only; unrelated scripts and incidental path suffixes remain outside this migration warning.
     const commands = line.matchAll(
       /(?:^|[\s`"'])((?:\.\/)?(?:\.goat-flow|workflow)[\\/]hooks[\\/](?:deny-dangerous|deny-git-mutations|post-turn-safety|gruff-code-quality))\.sh["']?[ \t]+(--self-test(?:=(?:smoke|full))?)(?=$|[\s`"';|&])/gu,
@@ -595,7 +606,9 @@ function scanRetiredHookSelfTests(
         path,
         line: index + 1,
         message: `Instruction invokes the retired Bash hook command: ${scriptPath}.sh ${option}.`,
-        suggestion: `Run \`node ${scriptPath}.mjs ${option}\` instead.`,
+        suggestion:
+          retiredPolicyTestAdvice(scriptPath, option) ??
+          `Run \`node ${scriptPath}.mjs ${option}\` instead.`,
       });
     }
   }
@@ -853,7 +866,7 @@ function scanRetiredPathCallers(ctx: AuditContext): ContentFinding[] {
         rule: "retired-path-reference",
         path,
         line: reference.line,
-        message: `Calls the removed goat-flow path ${reference.token}.`,
+        message: `Update the outdated goat-flow reference ${reference.token}.`,
         suggestion:
           reference.replacement === null
             ? (reference.note ?? "Remove this call.")

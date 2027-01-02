@@ -1,6 +1,6 @@
 ---
 category: setup-and-migration
-last_reviewed: 2026-12-13
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Installing goat-flow into a project and migrating an existing install - what a package smoke proves, mirror fan-out, the scope a setup agent may write, and concepts that survive their own removal. Repo-wide gates that catch the fallout are [verification-preflight.md](verification-preflight.md).
@@ -85,6 +85,7 @@ last_reviewed: 2026-12-13
 ## Lesson: Agents resolve contradictions by following whichever source they read first
 
 **Status:** active | **Created:** 2026-03-20
+**Incident count:** 3 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** When updating a concept that appears in several files, update the file agents read first, before or at the same time as the authoritative source. Never assume agents will reconcile a contradiction; they follow the first version they encounter.
 
@@ -92,13 +93,17 @@ last_reviewed: 2026-12-13
 
 **Root cause:** Read order, not authority, decided which version an agent applied. Retiring the old doc removed this duplication, and the principle stands for any concept with more than one home.
 
+**Recurrence 2027-01-02:** A new `/goat-plan` rule said to preserve checker failures. In a trial, the agent changed the plan's estimate until the check passed, then started work without asking. An older line in the same file already said "Writable modes apply corrections and rerun" (`workflow/skills/goat-plan/references/milestone-examples.md`, search: "Writable modes apply corrections"). The owner allowed total corrections only. The older line now points to that limit (search: "If only totals are wrong"). Before adding a rule, search the same file for an instruction that already covers the moment it applies, and change that one.
+
+**Recurrence 2027-01-02 (planning interviews):** `/goat-plan` began saving every planning request, but the interview in `/goat-critique` still asked it for a chat-only plan unless the request carried write authority. A contract test expected the old wording, so the suite stayed green, and a review found the conflict before release. The handoff now saves by default too (`workflow/skills/goat-critique/references/interactive-intake.md`, search: "For a new plan, use File-Write"). When a skill's default changes, search every skill that hands work to it.
+
 ---
 
 ## Lesson: Removing a concept requires full-repo grep, not just code grep
 
 **Status:** active | **Created:** 2026-03-22
 **Severity:** INTEGRATION
-**Incident count:** 3 | **Latest occurrence:** 2026-09-19
+**Incident count:** 4 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** After removing or renaming a concept, search the entire tracked repository with `git grep -l` rather than a curated directory list, then run both `stats --check` and the harness audit, because they cover different surfaces and neither validates search anchors inside ADRs.
 
@@ -109,6 +114,8 @@ last_reviewed: 2026-12-13
 **Recurrence 2026-08-15:** Consolidating 48 ADRs to 24 used a hand-enumerated target list that omitted `.goat-flow/glossary.md`, leaving its Instruction Budget row pointing at a deleted ADR. `stats --check` passed throughout because its anchor validation covers footgun, lesson, and pattern buckets only; the harness audit's `doc-paths-resolve` check caught it at 157 of 158 resolved. `.goat-flow/learning-loop/footguns/docs-drift.md` (search: `The audit validates structure`).
 
 **Recurrence 2026-09-19:** Changing what the Gruff `hooks verify` scenarios accept left a stale sentence in `docs/cli.md` (search: `a non-source edit that must stay quiet`), which still listed `clean` as an accepted source result. The search before handoff covered a hand-picked directory list and the old advisory's literal strings, so prose that described the behaviour in other words was never matched. A requested second check found it with `git grep` for the scenario's subject words across every tracked file.
+
+**Recurrence 2027-01-02 (before the removal):** A plan recommended deleting the table of retired command names as a leftover, after reading only the parser that prints their messages. The same table builds the audit warning for docs that still teach a removed command: `src/cli/audit/check-factual-claims.ts` (search: `removed-command-`). Three test files pin that warning. A search for every file that imports the table, run while writing the removal tasks, found it, and the table stayed. Search for every importer of a name before calling it unused, not only the file where it was first seen.
 
 ---
 
@@ -151,7 +158,7 @@ last_reviewed: 2026-12-13
 ## Lesson: mv/rename overwrites destination file without checking if it exists
 
 **Status:** active | **Created:** 2026-03-21
-**Incident count:** 2 | **Latest occurrence:** 2026-10-20
+**Incident count:** 3 | **Latest occurrence:** 2026-12-29
 
 **Prevention:** Before any `mv`, `cp`, or Write that targets an existing path, run `ls` on the destination first and stop to ask if it exists; `mv -n` refuses to clobber. This is already a Never-tier rule in the instruction files, which forbid overwriting without checking the destination. Evidence anchor: `CLAUDE.md` (search: `Check the destination before overwrite`).
 
@@ -160,6 +167,8 @@ last_reviewed: 2026-12-13
 **Root cause:** A rename was treated as a move of one file rather than a write to a path that might already hold something.
 
 **Recurrence 2026-10-20:** Preparing a patch in a scratch tree exported from HEAD, the agent wrote a supposedly new integration test over an existing tracked suite. The Write result said "updated" rather than "created", so the original was restored before any patch was built. A scratch copy of HEAD holds every tracked file, so check the destination there as well. Evidence: `test/integration/hook-policy-node.test.ts` (search: `honors the saved ${policyIdentifier} opt-out`).
+
+**Recurrence 2026-12-29:** The GIF recorder refused a screenshot path that was already taken, but the guide's own run without a recording saved to the same path unchecked. A real run replaced the earlier file with a new PNG and exited 0. Review caught it before release. When a guide offers a second way to do a step, give both ways the same file check and test both. Evidence: `workflow/skills/playbooks/manual-test-gif.md` (search: `os.path.lexists(still)`), `test/unit/manual-test-gif-recorder.test.ts` (search: `earlier evidence`).
 
 ---
 

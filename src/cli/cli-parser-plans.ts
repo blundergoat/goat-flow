@@ -30,41 +30,6 @@ function parsedString(
 }
 
 /**
- * Check that `plans time select` and `release` name the agent session whose reminders change, and that no other command passes `--session-id`.
- *
- * @param values - parsed command-line flags; only `--agent` and `--session-id` are read here
- * @param plansTimeAction - the `plans time` action, or null when the command is not a timing command
- * @throws {CLIError} with exit 2 for a missing agent or session on select/release, or a session ID on another command
- */
-function validateBindingFlags(
-  values: ParsedArgValues,
-  plansTimeAction: PlansTimeAction | null,
-): void {
-  const isBinding =
-    plansTimeAction === "select" || plansTimeAction === "release";
-  const session = parsedString(values, "session-id");
-  // Selecting or releasing a milestone must name one supported session, so the reminder change reaches exactly that agent.
-  if (
-    isBinding &&
-    (!session ||
-      !["codex", "claude", "antigravity"].includes(
-        parsedString(values, "agent") ?? "",
-      ))
-  ) {
-    throw new CLIError(
-      "Timing selection requires --agent codex, claude or antigravity and --session-id.",
-      2,
-    );
-  }
-  // Every other command, including `plans time start` and `stop`, works on the milestone directly and has no session reminder to change.
-  if (session !== undefined && !isBinding)
-    throw new CLIError(
-      "--session-id is only valid for plans time select or release.",
-      2,
-    );
-}
-
-/**
  * Validate plan flags before dispatch so a check cannot acquire timing or export write semantics.
  *
  * @param command - selected namespace; misplaced plan flags are rejected in other namespaces
@@ -80,7 +45,6 @@ export function validatePlansFlags(
   plansSubcommand: PlansSubcommand | null,
   plansTimeAction: PlansTimeAction | null,
 ): void {
-  validateBindingFlags(values, plansTimeAction);
   validatePlansStrictFlag(command, values, plansSubcommand);
   // Choosing forecast percentiles only makes sense when the user asks for a plan check.
   if (

@@ -1,6 +1,6 @@
 ---
 category: verification-gruff
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-28
 ---
 
 **Scope:** The Gruff analyzer specifically - comment rules, doc-comment complexity, binary discovery, and baseline handling. Other repo-wide gates live in [verification-preflight.md](verification-preflight.md); size-gate crossings caused by added text live in [verification-size-gates.md](verification-size-gates.md).
@@ -87,15 +87,15 @@ Run ESLint on the hook sources before a live capture. The focused tests covered 
 
 **Recurrence 2026-10-16 (standalone generator):** Three focused generator tests and touched checks passed, but preflight rejected cognitive/cyclomatic complexity in `generateHookRuntime`. The touched selector sets `gruff: hasSourceChanges` only for source `.ts` paths, so standalone `.mjs` work still needs the production ratchet. Extracting the existing phases cleared both warnings without changing the tests. `scripts/check-touched.mjs` (search: `gruff: hasSourceChanges`), `scripts/generate-hook-runtime.mjs` (search: `transpileHookModules`; `writeOrCheckRuntimeFiles`) and `test/integration/gruff-warning-ratchet.test.ts` (search: `launches the installed analyzer through the production ratchet`).
 
-## Lesson: docs.missing-internal-function-doc must not be silenced; baseline the residue
+## Lesson: Fix docs.missing-internal-function-doc on code in scope and keep the rule enabled
 
 **Status:** active | **Created:** 2026-05-29
 
-**Prevention:** Triage `docs.missing-internal-function-doc` with the gruff-code-quality playbook: add a comment when project or language canon requires it, when the symbol is a public or exported API, or when a file, module, or class boundary has a non-obvious contract; otherwise rename when that removes the ambiguity, or leave the advisory standing under the documented no-doc convention. Never disable the rule; preflight's `Gruff Policy` gate enforces no disabled rules and the warning-debt ratchet, and advisories do not gate. Evidence anchors: `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` (search: `when the symbol is a public/exported API`), `scripts/preflight-checks.sh` (search: `Gruff Policy`).
+**Prevention:** When a Gruff `docs.*` rule flags code you add, change or were asked to document, write the comment. For a private helper, explain its purpose, what each input controls and what the result means. Report other findings without editing the code. Keep the rule enabled and leave the baseline alone. See `.goat-flow/skill-docs/playbooks/gruff-code-quality.md` (search: `## Documentation Findings`) and `scripts/preflight-checks.sh` (search: `section "Gruff Policy"`).
 
-**What happened:** Gruff reported 337 `docs.missing-internal-function-doc` findings across 73 files. Boilerplate JSDoc on every short helper would satisfy the rule but violate the repo's rewrite-or-rename-before-comment doctrine.
+**What happened:** The original lesson recorded 337 `docs.missing-internal-function-doc` findings across 73 files on 29 May 2026. Repeating each helper's name in JSDoc would have cleared the presence check without helping a reader.
 
-**Root cause:** Two correct rules collide: Gruff rules must not be disabled, and comments must only explain non-obvious WHY. The rule had no tuning options, leaving fix, rename, or accept.
+**Root cause:** The rule had no tuning options, and the guidance at the time let obvious helpers go undocumented. It left agents unsure which findings to address. The scope of the change now determines which comments to write.
 
 ## Lesson: Keep the binary path returned by the gruff availability check
 
@@ -150,7 +150,7 @@ Run ESLint on the hook sources before a live capture. The focused tests covered 
 - **Recurrence 2026-08-27:** A new audit helper said it "launches one bounded child process", but Gruff still reported `docs.missing-side-effect-doc` until the contract read `Side effect: spawns one bounded child process`. `src/cli/audit/check-agent-deny-runtime.ts` (search: `function spawnConfiguredHookProbe`).
 - **Recurrence 2026-08-29:** Changing a fixture helper's sentence from `writes` to `creates` introduced `docs.missing-side-effect-doc` although the sentence still described the file operation; restoring the filesystem verb returned the five-path identity comparison to zero introduced findings. `test/integration/setup-install.test.ts` (search: `Side effect: writes and marks one analyzer fixture executable`).
 - **Recurrence 2026-09-12:** The publisher fixture comment said "Replay" without naming its file writes or subprocesses. The installed `hasSideEffectMarker` rule confirmed the missing vocabulary; a sentence naming both effects removed that introduced documentation finding, and the same 27 focused cases still passed. `test/integration/preflight-progress.test.ts` (search: `runs each published syntax command against a valid control and a later malformed file`), `node_modules/@blundergoat/gruff-ts/src/context-doc-rules.ts` (search: `hasSideEffectMarker`).
-- **Recurrence 2026-12-12:** Clarifying when a reminder fires dropped the file write from `src/hooks/milestone-timing-advice.ts` (search: `selectTimingMilestone`). The revised replay comment also left out the subprocess and cleanup in `test/integration/hook-command-spawn-matrix.helpers.ts` (search: `runWithFileStreams`). Naming both effects restored the clean 13-file Gruff baseline.
+- **Recurrence 2026-12-12:** A comment explaining when the retired reminder fired left out the write that saved the session selection. The revised replay comment also left out the subprocess and cleanup in `test/integration/hook-command-spawn-matrix.helpers.ts` (search: `runWithFileStreams`). Naming both effects restored the clean 13-file Gruff baseline.
 - **Recurrence 2026-12-12 (nested analyzer fixtures):** Gruff flagged two comments in `test/integration/gruff-code-quality-smoke.helpers.ts`. `writeAnalysablePackage` (search: `function writeAnalysablePackage`) writes files both inside the package and in a temporary directory. `makeNestedAnalyzerRun` (search: `function makeNestedAnalyzerRun`) sorts rule IDs so the list stays stable across edit orders. Describing both details cleared the findings on the four files checked that day.
 
 ---
@@ -162,10 +162,9 @@ Run ESLint on the hook sources before a live capture. The focused tests covered 
 **Decision changed:** Search the learning loop for exact wording and symbol names before changing them. The audit checks those references.
 **Trigger phase:** READ
 **Caught at:** VERIFY
-**Incident count:** 13 | **Latest occurrence:** 2026-12-18
+**Incident count:** 15 | **Latest occurrence:** 2026-12-24
 
-**Prevention:** Search by file path too. Preserve each cited phrase, including case, or update the citation with the edit.
-Put any wording Gruff requires in a second sentence. After a comment edit or a move, run Gruff and either `stats --check` or the harness audit.
+**Prevention:** Search by path. Keep citations exact or update them. Add Gruff text separately. After edits or moves run Gruff and `stats --check` or the harness audit.
 
 **What happened:** Changing “Write” to “Writes” in `test/integration/audit-drift.helpers.ts` (search: `Write canonical skill stubs`)
 cleared `docs.missing-side-effect-doc` and passed typecheck. The CLI test then failed.
@@ -204,9 +203,7 @@ which flagged a stale reference to the original wording cited in `.goat-flow/lea
 - **Recurrence 2026-12-08 (replaced playbook command):** A lesson cited a command changed later that day.
   The owning suites passed before `stats --check` reported `stale-ref`.
   The lesson now cites `workflow/skills/playbooks/manual-test-gif.md` (search: `manual-test-gif-capture.py`).
-- **Recurrence 2026-12-12:** The isolated npm install test passed, but shortening a variable broke the Windows archive lesson.
-  `stats --check` reported `stale-ref`. Restoring the name preserved the reference to
-  `test/integration/packaged-hook-install.test.ts` (search: `basename(packedArchivePath)`).
+- **Recurrence 2026-12-12:** A rename broke the Windows archive citation. The isolated install test had passed.
 - **Recurrence 2026-12-18:** While adding cancellation counts to preflight, I reworded the empty-run warning.
   The focused tests missed a broken reference in `.goat-flow/learning-loop/lessons/verification-outcomes.md` (search: `assumed a nested step ran`).
   `stats --check` caught it. Search for the diagnostic before editing it.
@@ -224,7 +221,10 @@ which flagged a stale reference to the original wording cited in `.goat-flow/lea
   Line-based edits also displaced `killSession` and `clearIdleTimer` in `src/cli/server/terminal.ts` and two guards in
   `src/hooks/post-turn/controller.mts` (search: `isValidChildResult`) (search: `resolveScanUnit`).
   Before writing, compare both syntax trees with comments removed, allowing only intended local renames.
-- **Recurrence 2026-12-18 (test split):** All 89 cases passed after the split, but `stats --check` caught a stale citation. Keep cited tests in place or move their references too. See `test/unit/playbook-contract.test.ts` (search: `pip install --upgrade --quiet browser-use playwright`).
+- **Recurrence 2026-12-18 (test split):** All 89 cases passed, but `stats --check` caught a stale citation. Update references when moving tests. See `test/unit/playbook-contract.test.ts` (search: `keeps both platform installers on the same browser-use and Playwright contract`).
+- **Recurrence 2026-12-20:** `stats --check` caught three lost phrases. Keep citations in tables too. See `workflow/hooks/README.md` (search: `covers shell secrets`).
+- **Recurrence 2026-12-24:** Moving test code broke three citations. `stats --check` caught each one.
+  Keep `test/integration/packaged-hook-install.test.ts` (search: `basename(packedArchivePath)`).
 
 ---
 

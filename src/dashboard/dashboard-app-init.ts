@@ -322,7 +322,8 @@ function dashboardRegisterRunnerAndProjectWatchers(
 }
 
 /**
- * Handle the keyboard shortcuts that work anywhere in the dashboard, before any view-specific handler sees the key.
+ * Check global shortcuts first because a view handler could otherwise act on the same keystroke.
+ * Leave slash with an open dialog so switching views cannot hide the focused editor.
  *
  * @param ctx - live Alpine dashboard context
  *

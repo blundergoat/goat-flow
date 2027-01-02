@@ -19,6 +19,7 @@ import {
   buildStopPayload,
   createCommittedRepo,
   FORCE_BASH3_ENV_KEY,
+  launchRegisteredStop,
   TEST_API_TOKEN,
   withCommandShim,
   withTempController,
@@ -26,6 +27,8 @@ import {
   writePostTurnScanRoots,
   runHook,
   withTempRepo,
+  writeUnmergedFile,
+  BINARY_GLB_HEADER,
 } from "./post-turn-safety-hook.helpers.js";
 
 const POST_TURN_SCANNER_VARIANTS = [
@@ -49,6 +52,116 @@ function assertManagedEnvelope(result: ReturnType<typeof runHook>) {
 }
 
 describe("post-turn-safety hook: explicit non-Git controller roots", () => {
+  it("summarizes unmerged files once across roots and keeps binary and blocking results", () => {
+    withTempController(["app", "docs", "assets"], (root, children) => {
+      const content = "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n";
+      writeUnmergedFile(children.app, "README.md", content);
+      writeUnmergedFile(children.docs, "README.md", content);
+      // Collect the controller verdict after each edit to its independent repositories.
+      const run = () =>
+        runHook(
+          root,
+          MANAGED_STOP_ENV,
+          buildStopPayload("merge-controller", false),
+        );
+      const merge = assertManagedEnvelope(run());
+      assert.equal(merge.outcome, "advisory");
+      assert.equal(merge.coverage.completedUnits, 3);
+      assert.equal(merge.findings.length, 1);
+      assert.match(merge.findings[0].message, /2 unmerged files/u);
+      const direct = runHook(root);
+      assert.equal(direct.status, 0, direct.stderr);
+      assert.equal((direct.stderr.match(/2 unmerged files/gu) ?? []).length, 1);
+
+      writeFile(children.app, "icon.glb", BINARY_GLB_HEADER);
+      writeFile(children.assets, "scene.glb", BINARY_GLB_HEADER);
+      const limited = assertManagedEnvelope(run());
+      assert.equal(limited.reasonCode, "binary-checks-completed");
+      assert.equal(limited.binaryFilesChecked, 2);
+      assert.equal(limited.coverage.skippedUnits, 2);
+      assert.match(limited.findings[0].message, /2 unmerged files/u);
+      const mixed = runHook(root);
+      assert.equal(mixed.status, 0, mixed.stderr);
+      assert.match(mixed.stderr, /2 binary files checked.*2 unmerged files/u);
+
+      writeFile(children.docs, "notes.txt", `safe\n${TEST_API_TOKEN}\n`);
+      const blocked = assertManagedEnvelope(run());
+      assert.equal(blocked.outcome, "block");
+      assert.equal(blocked.findings[0].target, "docs/notes.txt");
+      assert.match(blocked.findings[0].message, /API token.*line 2/u);
+      assert.ok(!JSON.stringify(blocked).includes(TEST_API_TOKEN));
+
+      writeFile(
+        children.docs,
+        "notes.txt",
+        "ordinary text exceeding the test limit\n",
+      );
+      const incomplete = assertManagedEnvelope(
+        runHook(
+          root,
+          { ...MANAGED_STOP_ENV, GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES: "16" },
+          buildStopPayload("merge-controller", false),
+        ),
+      );
+      assert.equal(incomplete.outcome, "incomplete");
+      assert.equal(incomplete.reasonCode, "coverage-incomplete");
+    });
+  });
+
+  it("tells the claude owner about credentials found in child repositories", () => {
+    withTempController(["app", "docs"], (root, children) => {
+      installPostTurnHook(root);
+      const conflict = "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n";
+      writeFile(children.app, "notes.txt", conflict);
+      const conflictOnly = launchRegisteredStop(root, "claude");
+      assert.equal(conflictOnly.status, 2);
+      assert.equal(conflictOnly.stdout, "");
+
+      writeFile(children.docs, "guide.txt", `${TEST_API_TOKEN}\n`);
+      for (const active of [false, true]) {
+        const { status, stdout, stderr } = launchRegisteredStop(
+          root,
+          "claude",
+          active,
+        );
+        assert.equal(status, 2);
+        assert.ok(!(stdout + stderr).includes(TEST_API_TOKEN));
+        assert.match(
+          JSON.parse(stdout).systemMessage,
+          /in docs\/guide\.txt\. .*revoke or rotate/iu,
+        );
+        assert.match(stderr, /app\/notes\.txt/u);
+      }
+
+      writeFile(children.app, "key.txt", `${TEST_API_TOKEN}\n`);
+      const both = launchRegisteredStop(root, "claude");
+      assert.match(
+        JSON.parse(both.stdout).systemMessage,
+        /in app\/key\.txt and 1 other file\. /u,
+      );
+      // A terminal run has no owner channel, so stdout stays empty.
+      assert.equal(runHook(root).stdout, "");
+    });
+  });
+
+  it("shows the codex owner a child credential behind another root's conflicts", () => {
+    withTempController(["app", "docs"], (root, children) => {
+      installPostTurnHook(root);
+      for (let index = 10; index < 30; index += 1)
+        writeFile(
+          children.app,
+          `a${index}.txt`,
+          "<<<<<<< ours\nleft\n=======\nright\n>>>>>>> theirs\n",
+        );
+      writeFile(children.docs, "guide.txt", `${TEST_API_TOKEN}\n`);
+      const { decision, reason } = JSON.parse(
+        launchRegisteredStop(root, "codex").stdout,
+      );
+      assert.equal(decision, "block");
+      assert.match(reason, /docs\/guide\.txt.*revoke or rotate/iu);
+    });
+  });
+
   it("uses directory identity when an alias keeps a different physical spelling", () => {
     withTempController(["child"], (controllerRoot, childRoots) => {
       const alias = join(controllerRoot, "child-alias");
@@ -223,6 +336,18 @@ console.log(JSON.stringify({
       });
     });
   }
+
+  it("hides a child repository folder name that could be a credential", () => {
+    withTempController([TEST_API_TOKEN], (root, children) => {
+      installPostTurnHook(root);
+      writeFile(children[TEST_API_TOKEN], "src/key.txt", `${TEST_API_TOKEN}\n`);
+      const { status, stdout, stderr } = launchRegisteredStop(root, "claude");
+      assert.equal(status, 2);
+      assert.ok(!(stdout + stderr).includes(TEST_API_TOKEN));
+      for (const message of [JSON.parse(stdout).systemMessage, stderr])
+        assert.match(message, /\[redacted path\]\/src\/key\.txt/u);
+    });
+  });
 
   it("prefixes a child finding and keeps aggregate coverage complete", () => {
     withTempController(
@@ -645,8 +770,9 @@ console.log(JSON.stringify({
 
         assert.equal(envelope.outcome, "block");
         assert.equal(envelope.findings.length, 20);
-        assert.equal(envelope.findings[0].target, "gruff-go/notes.txt");
-        assert.equal(envelope.findings[1].target, "gruff-php/.env");
+        // The credential leads even though its project is configured second.
+        assert.equal(envelope.findings[0].target, "gruff-php/.env");
+        assert.equal(envelope.findings[1].target, "gruff-go/notes.txt");
         assert.equal(envelope.findings.at(-1).code, "coverage-gap");
       },
     );

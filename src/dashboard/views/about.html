@@ -543,8 +543,8 @@
                 { cmd: '/goat-review', desc: 'Review diffs, audit code quality with negative verification', badge: 'review' },
                 { cmd: '/goat-critique', desc: 'Multi-lens critique to surface blind spots before shipping', badge: 'critique' },
                 { cmd: '/goat-security', desc: 'Threat model, dependency audit, compliance checks', badge: 'security' },
-                { cmd: '/goat-qa', desc: 'Generate test plans with automated, AI-verified, and manual steps', badge: 'qa' },
-                { cmd: '/goat-clarity', desc: 'Improve comments and names within one frozen source target', badge: 'clarity' }
+                { cmd: '/goat-qa', desc: 'Find testing gaps, run existing checks, and plan what to test', badge: 'qa' },
+                { cmd: '/goat-clarity', desc: 'Improve comments, docs, names, and private placement within frozen targets', badge: 'clarity' }
               ]"
               :key="row.cmd"
             >
@@ -639,8 +639,6 @@
               class="gf-text-muted"
               style="font-size: 13px; line-height: 1.6; margin: 0"
             >
-              <code>milestone-timing</code> reminds a session bound to a
-              milestone to start or resume the clock.
               <code>gruff-code-quality</code>
               checks edited source files and reports findings to the agent.
             </p>

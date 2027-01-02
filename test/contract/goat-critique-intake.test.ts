@@ -44,6 +44,8 @@ describe("goat-critique planning intake", () => {
           /A request to be interviewed for a plan, or to check an existing plan for stale facts, selects planning intake instead of critique/iu,
           /spawns no critics, gives no critique verdict and hands answers to goat-plan/iu,
           /read `references\/interactive-intake\.md` and follow it/iu,
+          // A request for stale facts and bad ideas must reach the critique instead of stopping at the fact check.
+          /When the request also asks for problems, bad ideas or improvements, run the critique with a Fact Check/iu,
           /ask one short question before assuming plan-writing authority/iu,
           /A concrete artifact with no planning request goes to Step 0 for full delegated critique/iu,
         ],
@@ -51,7 +53,7 @@ describe("goat-critique planning intake", () => {
       );
       // Every sub-agent, forked or not, hands the critique lifecycle back to the host before Phase 1.
       assertMatchesAll(
-        readMarkdownSection(skillPath, "Step 0 - Intake"),
+        readMarkdownSection(skillPath, "Step 0 - Confirm the Target"),
         [
           /goat-critique runs only full delegated mode/iu,
           /Any sub-agent, including a forked sub-agent, returns control before Phase 1/iu,
@@ -136,8 +138,9 @@ describe("goat-critique planning intake", () => {
           /goat-plan selects the mode in Step 0/iu,
           /existing plan.*audit.*Mode R/iu,
           /Named-File Update only for (?:requested|explicitly approved) edits/iu,
-          /new plan.*without write authority.*inline.*Mode 2/iu,
-          /File-Write.*named destination/iu,
+          /For a new plan, use File-Write and honour any named destination/u,
+          /If the user forbids files or wants the plan in chat, request an inline plan \(Mode 2\)/u,
+          /Naming an existing plan grants no write authority/u,
           /Answers to choice questions never widen authority; only an explicit approval in the user's reply adds an update/iu,
           /A plan-only request stops after the plan is delivered, and nothing is implemented/iu,
         ],

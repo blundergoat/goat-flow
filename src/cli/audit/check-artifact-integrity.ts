@@ -391,7 +391,7 @@ function checkSharedFileSets(
       kind: "orphan",
       path: installedPath,
       message: renamedTo
-        ? `writing playbook ${installedPath} was renamed to ${renamedTo}. Install removes an unedited managed copy after writing the replacement. For an edited regular copy, carry over your edits before deleting it or using --force-path ${installedPath}. Remove a linked copy manually after review.`
+        ? `playbook ${installedPath} was replaced by ${renamedTo}. Install removes an unedited managed copy after writing the replacement. For an edited regular copy, save needed edits as your own playbook, as ${INSTALLED_SHARED_ROOT}/playbooks/README.md explains, before deleting it or using --force-path ${installedPath}. Remove a linked copy manually after review.`
         : `stale installed shared artifact ${installedPath}; no canonical workflow source is mapped in check-artifact-integrity.ts SHARED_ARTIFACT_MIRRORS`,
     });
   }

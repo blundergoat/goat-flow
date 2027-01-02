@@ -5,19 +5,33 @@
  * Agent profiles describe where a hook can register. The registry's evidence informs the delivery status users see.
  */
 import type { AgentId } from "../types.js";
+import { readManifestJson } from "../manifest/manifest-json.js";
+import type { ManifestJson } from "../manifest/types.js";
+import { getTemplatePath } from "../paths.js";
 import {
   HOOK_RESULT_SCHEMA,
   type HookEffectiveState,
   type HookProviderHostEvidence,
 } from "../hook-contracts.js";
 
-import { CLAUDE_TIMING_HOST_EVIDENCE } from "../hook-provider-claude.js";
-import {
-  CODEX_TIMING_HOST_EVIDENCE,
-  HOOK_PROVIDER_HOST_EVIDENCE,
-} from "../hook-provider-captures.js";
+import { HOOK_PROVIDER_HOST_EVIDENCE } from "../hook-provider-captures.js";
 
 type HookEvent = "PreToolUse" | "PostToolUse" | "Stop";
+
+// Use the raw manifest here. The composed manifest imports the audit checks that read this registry.
+let hookOwnership: ManifestJson["file_ownership"];
+
+/**
+ * Resolve a managed hook through its installed name. The consumer corpus has a different package name.
+ *
+ * @param scriptName - registry path relative to the installed hooks directory
+ * @returns absolute path to the template used by installation, Sync and selected-agent audit
+ */
+export function hookTemplatePath(scriptName: string): string {
+  hookOwnership ??= readManifestJson().file_ownership;
+  const source = hookOwnership?.[`.goat-flow/hooks/${scriptName}`]?.source;
+  return getTemplatePath(source ?? `workflow/hooks/${scriptName}`);
+}
 
 /**
  * Names the result protocol, adapter, and deadline used by a registered hook.
@@ -57,7 +71,10 @@ export interface HookProviderRegistryEvidence {
  */
 export interface HookSpec extends Record<"togglable", boolean> {
   id: string;
+  /** Codex stores this text in trusted registrations. Keep it stable across UI changes. */
   displayName: string;
+  /** Name shown beside the ID in the hook list and on the dashboard. */
+  listingName?: string;
   description: string;
   event: HookEvent;
   matcher: string;
@@ -143,6 +160,7 @@ const HOOKS: HookSpec[] = [
   {
     id: "deny-dangerous",
     displayName: "Deny dangerous hook",
+    listingName: "Block dangerous commands",
     description: "Block risky shell operations and direct secret-path access.",
     event: "PreToolUse",
     matcher: "Bash",
@@ -197,6 +215,7 @@ const HOOKS: HookSpec[] = [
   {
     id: "deny-git-mutations",
     displayName: "Deny Git and GitHub writes",
+    listingName: "Block Git and GitHub writes",
     description:
       "When enabled, this guard blocks Git commits, publication, remote lock changes and destructive Git operations. It blocks GitHub writes except authorized gh issue comment and gh pr comment commands. For Codex GitHub connector calls it receives, it allows only reviewed reads and blocks comments.",
     event: "PreToolUse",
@@ -250,58 +269,14 @@ const HOOKS: HookSpec[] = [
     },
   },
   {
-    id: "milestone-timing",
-    displayName: "milestone timing",
-    description:
-      "Remind Claude, Codex or Antigravity to start or resume the clock before work. Select a milestone for each session with goat-flow plans time select. The reminder never starts the clock.",
-    event: "PreToolUse",
-    matcher: "Read|Edit|Write|Glob|Grep|Bash",
-    scriptFiles: [
-      ...NATIVE_LAUNCH_RUNTIME_FILES,
-      "milestone-timing.mjs",
-      "milestone-timing-state.mjs",
-    ],
-    primaryScript: "milestone-timing.mjs",
-    togglable: true,
-    defaultEnabled: false,
-    requiresConfirmDialog: false,
-    deliveryContract: {
-      resultProtocol: "legacy",
-      adapterVersion: "1",
-      launcherDeadlineMs: 5000,
-    },
-    providerEvidence: {
-      claude: {
-        identity: "hook-provider-adapter.v1:claude:pre-tool",
-        effectiveSupportGate: "provider-capture-earlier-build",
-        hostCaptures: CLAUDE_TIMING_HOST_EVIDENCE,
-      },
-      codex: {
-        identity: "hook-provider-adapter.v1:codex:pre-tool",
-        effectiveSupportGate: "provider-capture-earlier-build",
-        hostCaptures: CODEX_TIMING_HOST_EVIDENCE,
-      },
-      antigravity: {
-        identity: "hook-provider-adapter.v1:antigravity:pre-invocation",
-        effectiveSupportGate: "provider-capture-earlier-build",
-        hostCaptures: HOOK_PROVIDER_HOST_EVIDENCE.filter(
-          (capture) =>
-            capture.provider === "antigravity" &&
-            capture.providerEventName === "PreInvocation",
-        ),
-      },
-    },
-    unsupportedAgents: {
-      copilot: "Copilot pre-tool timing delivery has not been qualified.",
-    },
-  },
-  {
     id: "gruff-code-quality",
     displayName: "gruff code quality",
+    listingName: "Gruff code quality",
     description:
       "Check each edited source file with its nearest gruff-* config and return attributable line, symbol, file, and project feedback.",
     event: "PostToolUse",
-    matcher: "Edit|Write|Bash",
+    // Gruff checks edited files. Running it after shell commands too would slow each one with nothing to check.
+    matcher: "Edit|Write",
     scriptFiles: [
       ...NATIVE_LAUNCH_RUNTIME_FILES,
       "gruff-code-quality.mjs",
@@ -363,6 +338,7 @@ const HOOKS: HookSpec[] = [
   {
     id: "post-turn-safety",
     displayName: "Post-turn safety guard",
+    listingName: "End-of-turn safety check",
     description:
       "Scan changed content after an agent turn for built-in safety hazards such as obvious secrets, private keys, and merge conflict markers.",
     event: "Stop",
@@ -371,6 +347,7 @@ const HOOKS: HookSpec[] = [
       ...NATIVE_LAUNCH_RUNTIME_FILES,
       "post-turn-safety.mjs",
       "post-turn/assignments.mjs",
+      "post-turn/binary.mjs",
       "post-turn/context.mjs",
       "post-turn/controller.mjs",
       "post-turn/recovery.mjs",
@@ -435,8 +412,26 @@ const HOOKS: HookSpec[] = [
 
 const HOOKS_BY_IDENTIFIER = new Map(HOOKS.map((hook) => [hook.id, hook]));
 
-/** Retired hook identities recognized only for tombstone cleanup and registration-history diffs, never returned by `listHookSpecs`. */
+/** Retire these commands during install before replacing their shared launcher. */
+export const INSTALL_RETIRED_HOOKS: readonly HookSpec[] = [
+  {
+    id: "milestone-timing",
+    displayName: "Removed milestone clock reminder",
+    description:
+      "Clean up the retired reminder and its saved session selections.",
+    event: "PreToolUse",
+    matcher: "",
+    scriptFiles: ["milestone-timing.mjs", "milestone-timing-state.mjs"],
+    primaryScript: "milestone-timing.mjs",
+    togglable: false,
+    defaultEnabled: false,
+    requiresConfirmDialog: false,
+  },
+];
+
+/** Sync also cleans up the legacy checkbox guard, which ordinary install preserves. */
 export const REMOVED_HOOK_TOMBSTONES: readonly HookSpec[] = [
+  ...INSTALL_RETIRED_HOOKS,
   {
     id: "plan-checkbox-guard",
     displayName: "Removed plan checkbox guard",

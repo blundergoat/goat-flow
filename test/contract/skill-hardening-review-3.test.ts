@@ -6,6 +6,8 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFindingPrefixTags } from "../../src/cli/review-validate-common.js";
+import { validateRefutationLedgerText } from "../../src/cli/review-validate-ledger.js";
 import {
   assertForEachTarget,
   canonicalSkillPaths,
@@ -80,7 +82,6 @@ describe("skill hardening contracts: goat-review (3/3)", () => {
         skillPath,
         "Review Integrity (confidence signal)",
       );
-      const output = readMarkdownSection(skillPath, "Output Format");
 
       assert.match(
         diffReview,
@@ -379,12 +380,10 @@ describe("skill hardening contracts: goat-review (3/3)", () => {
       );
     });
 
-    const overlapReferenceTargets = [
-      ...[CANONICAL_SKILL_ROOT].map(
-        (skillRoot) =>
-          `${skillRoot}/goat-review/references/automated-review.md`,
-      ),
-    ];
+    const overlapReferenceTargets = canonicalSkillReferencePaths(
+      "goat-review",
+      "references/automated-review.md",
+    );
     assertForEachTarget(overlapReferenceTargets, (referencePath) => {
       const overlapGuidance = readProjectFile(referencePath);
       assert.match(
@@ -404,6 +403,87 @@ describe("skill hardening contracts: goat-review (3/3)", () => {
         referencePath,
       );
     });
+  });
+
+  it("reconciles summary-only reviews without counting repeated or resolved claims", () => {
+    const path = `${CANONICAL_SKILL_ROOT}/goat-review/references/automated-review.md`;
+    const ingestion = readMarkdownSection(path, "Post-Pass-2 Ingestion");
+    const flags = readMarkdownSection(path, "Degradation Flag");
+
+    // A summary can identify a missing deliverable without supplying a path.
+    assert.match(
+      ingestion,
+      /gh api --paginate [^\n]+pulls\/<number>\/reviews/u,
+    );
+    assert.match(ingestion, /even without a filename/u);
+    assert.match(ingestion, /never manufacture file positions/u);
+    assert.match(ingestion, /pull_request_review_id.*commit_id/u);
+    assert.match(ingestion, /reviewed commit[\s\S]*selected head/u);
+    assert.match(ingestion, /count each root cause once/iu);
+    assert.match(ingestion, /preferences without demonstrated harm/iu);
+    assert.match(ingestion, /still present[\s\S]*resolved[\s\S]*unverified/iu);
+    assert.match(ingestion, /resolved and unverified .*out of active totals/iu);
+    assert.match(flags, /zero inline comments[\s\S]*numeric counts/iu);
+    assert.match(
+      flags,
+      /incomplete pagination[\s\S]*automated-review-uningested/u,
+    );
+    // A partial fetch can still yield real findings. The validator rejects bot tags with n/a.
+    assert.match(
+      flags,
+      /Automated-review provenance: n\/a[\s\S]*omit provenance tags/iu,
+    );
+    assert.match(flags, /keep verified findings/iu);
+    assert.doesNotMatch(ingestion, /no usable inline entries are returned/u);
+  });
+
+  it("shows provenance tags the review validator can read before a title", () => {
+    const tagging = readMarkdownSection(
+      `${CANONICAL_SKILL_ROOT}/goat-review/references/automated-review.md`,
+      "Post-Pass-2 Overlap Tagging",
+    );
+    const tags = [...tagging.matchAll(/^- `([^`]+)` /gmu)];
+    assert.equal(tags.length, 4);
+    for (const [, tag] of tags) {
+      const finding = `- R-001 [SHOULD:patch] ${tag} **Example**`;
+      assert.equal(readFindingPrefixTags(finding).length, 1, finding);
+    }
+  });
+
+  it("offers a second model only code it can read, and lets proven findings stand", () => {
+    const path = `${CANONICAL_SKILL_ROOT}/goat-review/references/refuter-spec.md`;
+    const preflight = readMarkdownSection(path, "Pre-flight Check");
+    assert.match(preflight, /cited files on disk match the review authority/u);
+    assert.match(
+      preflight,
+      /every cited path is readable.*bytes match the cited side/u,
+    );
+    assert.match(
+      preflight,
+      /do not offer it[^\n]+without `cross-model-refuter-failed`/u,
+    );
+    assert.match(
+      readMarkdownSection(path, "Synthesis Rules"),
+      /REFUTER-UNRESOLVED \| Change nothing/u,
+    );
+  });
+
+  it("shows a refutation ledger example that the validator accepts", () => {
+    const example = readMarkdownSection(
+      `${CANONICAL_SKILL_ROOT}/goat-review/references/examples.md`,
+      "Worked Example - Refuted Template Suspicion",
+    ).match(/```text\n([\s\S]*?)\n```/u)?.[1];
+    assert.equal(validateRefutationLedgerText(example ?? "").status, "pass");
+  });
+
+  it("compares a pull request with its own base before any configured default", () => {
+    assert.match(
+      readMarkdownSection(
+        `${CANONICAL_SKILL_ROOT}/goat-review/SKILL.md`,
+        "Step 0 - Scope, Size, Spec",
+      ),
+      /resolve explicit → PR `baseRefName` → configured/u,
+    );
   });
 
   it("qualifies refuter recipes with an enforced boundary and a closed fallback", () => {

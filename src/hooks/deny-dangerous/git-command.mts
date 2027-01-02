@@ -31,7 +31,9 @@ import {
   joinPolicyShellWords,
   normalizeLeadingPolicyWord,
   normalizePolicyGitExecutableWord,
+  splitPolicyCommandWords,
   splitPolicyShellWords,
+  splitPolicyShellWordsAfter,
   stripPolicyXargsPayload,
 } from "../policy-words.mjs";
 import {
@@ -90,11 +92,11 @@ export function normalizeGitPolicyCandidate(
 
 /** xargs may append a Git verb after global options; only a literal verb or a terminating query is inspectable. */
 function gitSubcommandMayComeFromStdin(command: string): boolean {
-  const words = splitPolicyShellWords(command);
+  const words = splitPolicyCommandWords(command);
   const executable = normalizePolicyGitExecutableWord(words[0] ?? "");
   if (executable.slice(executable.lastIndexOf("/") + 1) !== "git") return false;
   const context = createGitCommandContext({ directory: "", deadlineAt: 0 });
-  consumeGlobalOptions(words, context);
+  consumeGlobalOptions(words, context, command);
   return (
     context.commandWords.length === 0 &&
     !context.globalWords.some((word) =>
@@ -294,10 +296,11 @@ function consumeGlobalOption(
   return index + 1;
 }
 
-/** Consume global options once while retaining the argv used by the read-only config query. */
+/** Consume global options once while retaining the argv used by the read-only config query; `command` is the raw text of `words`. */
 function consumeGlobalOptions(
   words: string[],
   context: GitCommandContext,
+  command: string,
 ): string[] {
   const lookupOptions: string[] = [];
   let index = 1;
@@ -311,7 +314,7 @@ function consumeGlobalOptions(
     index = next;
   }
   context.globalWords = words.slice(0, index);
-  context.commandWords = words.slice(index);
+  context.commandWords = splitPolicyShellWordsAfter(command, index);
   context.rest = context.commandWords.join(" ");
   return lookupOptions;
 }
@@ -459,6 +462,7 @@ function recordAssignedGitExecutables(
  * @returns The alias expansion, or null if missing or unreadable. A non-null reason explains a lookup failure to the agent.
  * @param name - non-builtin Git subcommand selected for alias lookup
  * @param options - directory, environment and remaining policy deadline
+ * @throws when Git cannot start, so the evaluator can distinguish a launch fault from a policy refusal
  */
 async function readGitAlias(
   name: string,
@@ -503,6 +507,8 @@ async function readGitAlias(
     true,
     { ownsProcessGroup: detached },
   );
+  // Node reports a missing executable asynchronously. Treat it like a synchronous spawn failure.
+  if (aliasLookup.launchError) throw aliasLookup.launchError;
   // Partial or unreadable configuration output cannot establish what the agent's alias would run.
   if (
     aliasLookup.timedOut ||
@@ -515,18 +521,14 @@ async function readGitAlias(
         "Cannot inspect a saved Git alias within the hook's execution and output limits.",
     };
   // Git uses exit code 1 for a missing alias. Other failures need a config repair or a manual run.
-  if (aliasLookup.status !== 0 && aliasLookup.status !== 1)
+  if (aliasLookup.status === 1) return { expansion: null, reason: null };
+  if (aliasLookup.status !== 0)
     return {
       expansion: null,
       reason:
         "Cannot read Git aliases. Fix the Git configuration or ask the user to run the command manually.",
     };
-  // A missing alias has no expansion or lookup error to show.
-  return {
-    expansion:
-      aliasLookup.status === 0 ? aliasLookup.stdout.replace(/\n+$/u, "") : null,
-    reason: null,
-  };
+  return { expansion: aliasLookup.stdout.replace(/\n+$/u, ""), reason: null };
 }
 
 /**
@@ -611,9 +613,20 @@ function hasDynamicGitSubcommand(
 ): boolean {
   if (base !== "git") return false;
   let rawSubcommand = normalized;
-  for (const _word of context.globalWords)
+  // With no subcommand left, the last value may supply it: `git -C $(echo . push)` runs a push.
+  const skipped = context.commandWords.length
+    ? context.globalWords
+    : context.globalWords.slice(0, -1);
+  for (const _word of skipped)
     rawSubcommand = dropFirstPolicyShellWord(rawSubcommand);
-  return hasPolicyShellWordExpansion(rawSubcommand);
+  const alias = context.aliases.rawExpansions.get(
+    (context.commandWords[0] ?? "").toLowerCase(),
+  );
+  // An inline alias that starts with a built value, e.g. `-c alias.x=$(cat name) x`, hides the subcommand too.
+  return (
+    hasPolicyShellWordExpansion(rawSubcommand) ||
+    /^!?[$<>\x60]/u.test(alias ?? "")
+  );
 }
 
 /**
@@ -633,15 +646,17 @@ export async function inspectGitCommand(
       kind: "unresolved",
       reason: "Cannot resolve the Git executable word.",
     };
-  let words = splitPolicyShellWords(normalized);
+  let words = splitPolicyCommandWords(normalized);
   const executable = normalizePolicyGitExecutableWord(words[0] ?? "");
   words[0] = executable;
   const base = executable.slice(executable.lastIndexOf("/") + 1);
-  if (base.startsWith("git-"))
+  let invocation = normalized;
+  if (base.startsWith("git-")) {
     words = ["git", base.slice(4), ...words.slice(1)];
-  else if (base !== "git") return { kind: "other" };
+    invocation = `git ${base.slice(4)} ${dropFirstPolicyShellWord(normalized)}`;
+  } else if (base !== "git") return { kind: "other" };
   const context = createGitCommandContext(options);
-  const lookupOptions = consumeGlobalOptions(words, context);
+  const lookupOptions = consumeGlobalOptions(words, context, invocation);
   if (hasDynamicGitSubcommand(normalized, context, base))
     return {
       kind: "unresolved",
@@ -804,6 +819,8 @@ export function gitHistoryBlockReason(context: GitCommandContext): string {
   }
   if (verb === "commit")
     return "git commit is not allowed. Ask the user to commit manually.";
+  if (verb === "stash")
+    return "git stash can hide other sessions' changes in a shared checkout. Ask the user to run it manually.";
   if (!verb)
     return "A Git alias in this command can write Git history, so it is not allowed. Ask the user to run it manually.";
   return `git ${verb} is not allowed: it writes Git history. Ask the user to run it manually.`;

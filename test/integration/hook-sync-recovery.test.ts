@@ -936,9 +936,9 @@ describe("saved Gruff choices across the supported upgrade", () => {
    * It spawns the repository's own CLI; every write stays inside the selected project.
    *
    * @param cliArguments - command words after `goat-flow`, including the project path
-   * @returns nothing; a failed command stops the test with the CLI's own output
+   * @returns the command's stdout; a failed command stops the test with the CLI's own output
    */
-  function runPublicCli(cliArguments: string[]): void {
+  function runPublicCli(cliArguments: string[]): string {
     const run = spawnSync(
       process.execPath,
       [
@@ -950,6 +950,7 @@ describe("saved Gruff choices across the supported upgrade", () => {
       { cwd: REPOSITORY_ROOT, encoding: "utf8", timeout: 120_000 },
     );
     assert.equal(run.status, 0, run.stderr || run.stdout);
+    return run.stdout;
   }
 
   // Writes a 1.16.0-shaped project whose owner turned Gruff off and named an analyzer, then upgrades it through the public CLI.
@@ -994,9 +995,66 @@ describe("saved Gruff choices across the supported upgrade", () => {
     assert.equal(savedGruffBlock.exec(upgradedConfig)?.[1], "false");
     assert.equal(gruffRegistrationCount(), 0);
 
-    runPublicCli(["hooks", "enable", "gruff-code-quality", projectPath]);
+    const enabled = runPublicCli([
+      "hooks",
+      "enable",
+      "gruff-code-quality",
+      projectPath,
+      "--format",
+      "text",
+    ]);
     const enabledConfig = fs.readFileSync(configPath, "utf8");
     assert.equal(savedGruffBlock.exec(enabledConfig)?.[1], "true");
-    assert.ok(gruffRegistrationCount() > 0);
+    assert.equal(gruffRegistrationCount(), 1);
+    assert.match(enabled, /^Gruff feedback setup:$/mu);
+
+    const disabled = runPublicCli([
+      "hooks",
+      "disable",
+      "gruff-code-quality",
+      projectPath,
+      "--format",
+      "text",
+    ]);
+    assert.doesNotMatch(disabled, /Gruff feedback setup/u);
+  });
+
+  // Writes the three-row settings that releases through 1.22.0 registered, then upgrades them through the public CLI.
+  it("upgrades three Claude Gruff rows to one and keeps the owner's Bash hook", (t) => {
+    const projectPath = fs.mkdtempSync(join(tmpdir(), "gruff-old-rows-"));
+    t.after(() => fs.rmSync(projectPath, { recursive: true, force: true }));
+    fs.mkdirSync(join(projectPath, ".claude"));
+    const settingsPath = join(projectPath, ".claude/settings.json");
+    fs.writeFileSync(settingsPath, "{}\n");
+    runPublicCli(["install", projectPath, "--agent", "claude"]);
+    runPublicCli(["hooks", "enable", "gruff-code-quality", projectPath]);
+
+    const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+    const [current] = settings.hooks.PostToolUse;
+    assert.ok(current);
+    const owned = { type: "command", command: "echo user-owned" };
+    settings.hooks.PostToolUse = [
+      { ...current, matcher: "Edit" },
+      { ...current, matcher: "Write" },
+      { matcher: "Bash", hooks: [...current.hooks, owned] },
+    ];
+    fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+
+    runPublicCli(["install", projectPath, "--agent", "claude"]);
+
+    const rows: Array<{ matcher?: string }> = JSON.parse(
+      fs.readFileSync(settingsPath, "utf8"),
+    ).hooks.PostToolUse;
+    // Two surviving rows would run Gruff twice for one edit.
+    assert.deepEqual(
+      rows
+        .filter((row) => JSON.stringify(row).includes("gruff-code-quality.mjs"))
+        .map((row) => row.matcher),
+      ["Edit|Write"],
+    );
+    assert.deepEqual(
+      rows.filter((row) => row.matcher === "Bash"),
+      [{ matcher: "Bash", hooks: [owned] }],
+    );
   });
 });

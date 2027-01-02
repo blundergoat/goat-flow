@@ -13,13 +13,13 @@ import {
   lstatSync,
   openSync,
   readFileSync,
-  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
   type Stats,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { CLIError } from "./cli-error.js";
 import { writeOutput } from "./cli-output.js";
@@ -37,6 +37,7 @@ import {
 } from "./plans-effort.js";
 import { renderRecordedBudget } from "./plans-budget.js";
 import {
+  classifyReceiptLines,
   latestRecordedTimingEpoch,
   parseTimingReceiptMarkdown,
   renderTimingReceiptMarkdown,
@@ -51,40 +52,6 @@ import {
   readRenderedMarkdownFieldValues,
 } from "./rendered-markdown.js";
 
-// Use the same portable binding implementation shipped to target projects.
-// Loading the workflow asset also keeps hook candidates outside the CLI build's dist tree.
-const timingBindings = (await import(
-  new URL("../../workflow/hooks/milestone-timing-state.mjs", import.meta.url)
-    .href
-)) as {
-  /**
-   * Remember which milestone an agent session is timing, so the opt-in reminder watches that milestone's clock.
-   *
-   * @param root - project that owns the milestone; the binding is stored inside it
-   * @param provider - agent host the session belongs to
-   * @param session - host session id; selecting again for the same session replaces its earlier milestone
-   * @param milestone - milestone the session is working on; it must sit inside this project's plans folder
-   */
-  selectTimingMilestone(
-    root: string,
-    provider: "claude" | "codex" | "antigravity",
-    session: string,
-    milestone: string,
-  ): void;
-  /**
-   * Forget the session's milestone, so the reminder stops watching it.
-   *
-   * @param root - project that holds the binding
-   * @param provider - agent host the session belongs to
-   * @param session - host session id; a session with no binding is left alone without an error
-   */
-  releaseTimingMilestone(
-    root: string,
-    provider: "claude" | "codex" | "antigravity",
-    session: string,
-  ): void;
-};
-
 /** Stable CLI errors that tell users how to recover without echoing milestone content. */
 const TIMING_ERROR = {
   nonNegativeEpoch: "Timing needs a non-negative whole epoch second.",
@@ -93,6 +60,8 @@ const TIMING_ERROR = {
     "Milestone must be inside a project .goat-flow/plans directory.",
   escapingPath: "Milestone path escapes its .goat-flow/plans directory.",
   multipleReceipts: "Milestone has multiple Timing Receipt sections.",
+  unreadableReceipt:
+    "The Timing Receipt would be hidden or unreadable, so nothing was saved. Check the milestone for an unclosed code fence or HTML comment.",
   missingEstimate: "Milestone needs an Effort estimate before Actual.",
   concurrentEdit: "Milestone changed during timing; retry the transition.",
   multipleOpen: "Timing Receipt has more than one open segment.",
@@ -104,13 +73,19 @@ const TIMING_ERROR = {
 const MAX_UNCONFIRMED_SPAN_SECONDS = 2 * 60 * 60;
 /** The rendered `## Timing Receipt` heading; a milestone may show only one. */
 const RECEIPT_ATX = /^ {0,3}##[ \t]+Timing Receipt(?:[ \t]+#+)?[ \t]*$/gimu;
-/** Any rendered level-two heading: it marks where the receipt section ends and where a first receipt is inserted. */
+/** Any rendered level-two heading: the next one after the receipt marks where its section ends. */
 const LEVEL_TWO_ATX = /^ {0,3}##(?:[ \t]+|$)/mu;
+
 /** An explicit `retrospective:` marker is the owner's own figure; an untagged legacy number stays replaceable by the CLI. */
 const OWNER_RETROSPECTIVE_ACTUAL_PATTERN = /^\s*retrospective:\s*\S/iu;
 /** The same marker in the older inline position: after `|` on the estimate line, where no separate Actual line exists. */
 const OWNER_INLINE_RETROSPECTIVE_PATTERN =
   /\|\s*\*{0,2}Actual:\*{0,2}\s*retrospective:\s*\S/iu;
+
+/** Any Actual in that older inline position. */
+const INLINE_ACTUAL_PATTERN = /\|\s*\*{0,2}Actual:/iu;
+/** Each HTML comment on one line; a comment that closes on a later line matches from its opener. */
+const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/gu;
 
 export {
   allocateTimingMinutes,
@@ -153,7 +128,7 @@ interface PlanFileContext {
 /** Source offsets and readable body for the milestone's one rendered receipt section. */
 interface ReceiptSection {
   body: string;
-  headingStart: number;
+  bodyStart: number;
   sectionEnd: number;
 }
 
@@ -366,35 +341,82 @@ function findReceiptSection(content: string): ReceiptSection | null {
     nextHeadingOffset >= 0 ? bodyStart + nextHeadingOffset : content.length;
   return {
     body: content.slice(bodyStart, sectionEnd).trim(),
-    headingStart: heading.index,
+    bodyStart,
     sectionEnd,
   };
 }
 
-/** Replace or insert the rendered receipt before the milestone's first body section. */
+/**
+ * Update the receipt's own lines in place, or add a first receipt at the end of the milestone, and keep every other byte.
+ *
+ * The result is read back before it is returned, so a receipt that nobody could see or parse later is never saved.
+ *
+ * @throws CLIError - when the saved receipt would be hidden or unreadable
+ */
 function writeReceiptSection(
   content: string,
   receipt: PlanTimingReceipt,
   estimatedMinutes: number | undefined,
 ): string {
+  const [fields = "", table = ""] =
+    renderTimingReceiptMarkdown(receipt).split("\n\n");
   // A milestone without one readable estimate gets no budget comparison line.
   const comparison =
     estimatedMinutes === undefined
       ? ""
       : `**Budget comparison:** ${renderRecordedBudget(estimatedMinutes, receipt)}\n`;
-  const rendered = `## Timing Receipt\n\n${comparison}${renderTimingReceiptMarkdown(receipt)}\n\n`;
   const existing = findReceiptSection(content);
-  // The milestone already has a receipt, so it is replaced where it stands.
+  let nextContent: string;
+  // The milestone already has a receipt, so only its fields and table change and any note beside them stays.
   if (existing) {
-    return `${content.slice(0, existing.headingStart)}${rendered}${content.slice(existing.sectionEnd)}`;
+    const section = replaceReceiptLines(
+      content.slice(existing.bodyStart, existing.sectionEnd),
+      comparison + fields,
+      table,
+    );
+    nextContent = `${content.slice(0, existing.bodyStart)}${section}${content.slice(existing.sectionEnd)}`;
+  } else {
+    // First Start: the receipt goes after everything the owner wrote, so the objective stays at the top.
+    const gap = content.endsWith("\n") ? "\n" : "\n\n";
+    nextContent = `${content}${gap}## Timing Receipt\n\n${comparison}${fields}\n\n${table}\n`;
   }
-  const firstSection = maskNonRenderedMarkdown(content).match(LEVEL_TWO_ATX);
-  // First Start: the receipt goes above the first section, directly below the header fields the owner reads.
-  if (firstSection?.index !== undefined) {
-    return `${content.slice(0, firstSection.index)}${rendered}${content.slice(firstSection.index)}`;
+  // Example: the milestone ends inside an unclosed fence, where the new receipt would never be seen again.
+  if (!isDeepStrictEqual(readReceipt(nextContent), receipt)) {
+    throw new CLIError(TIMING_ERROR.unreadableReceipt, 2);
   }
-  // A milestone with no sections yet gets the receipt at its end.
-  return `${content.trimEnd()}\n\n${rendered}`;
+  return nextContent;
+}
+
+/** Swap the receipt's fields and table for new ones where they stand, keeping every line the owner wrote around them. */
+function replaceReceiptLines(
+  section: string,
+  fields: string,
+  table: string,
+): string {
+  const kinds = classifyReceiptLines(section);
+  // A hand-written receipt can hold only a table, so its fields go directly above that table.
+  const hasFields = kinds.includes("field");
+  const pending = {
+    fields: hasFields ? fields : "",
+    table: hasFields ? table : `${fields}\n\n${table}`,
+  };
+  const kept: string[] = [];
+  // Each old block gives way to its replacement at its first line; the owner's own lines pass through unchanged.
+  for (const [index, line] of section.split("\n").entries()) {
+    const kind = kinds[index];
+    // Anything the CLI did not write is a note beside the receipt; a damaged row was already refused when the receipt was read.
+    if (kind !== "field" && kind !== "row") {
+      kept.push(line);
+      continue;
+    }
+    const block = kind === "field" ? "fields" : "table";
+    // Later lines of a block that is already replaced are dropped, because the new block covers them.
+    if (pending[block].length > 0) kept.push(pending[block]);
+    pending[block] = "";
+    // A comment beside a field is the owner's, so it moves to its own line below the new fields.
+    if (kind === "field") kept.push(...(line.match(HTML_COMMENT) ?? []));
+  }
+  return kept.join("\n");
 }
 
 /** Replace the one live Actual field, or insert it after the effort estimate.
@@ -410,9 +432,9 @@ function writeActualField(content: string, actualLine: string): string {
     throw new CLIError("Milestone contains multiple Actual fields.", 2);
   }
   const existing = matches[0];
-  // The milestone already shows an Actual line, so it is replaced where it stands.
+  // The milestone already shows an Actual line, so its visible text is replaced where it stands and a comment after it stays.
   if (existing?.index !== undefined) {
-    return `${content.slice(0, existing.index)}${actualLine}${content.slice(existing.index + existing[0].length)}`;
+    return `${content.slice(0, existing.index)}${actualLine}${content.slice(existing.index + existing[0].trimEnd().length)}`;
   }
   const effort = masked.match(
     /^(?:\*\*Effort estimate:\*\*|Effort estimate:).*$/imu,
@@ -422,6 +444,11 @@ function writeActualField(content: string, actualLine: string): string {
     throw new CLIError(TIMING_ERROR.missingEstimate, 2);
   }
   const insertion = effort.index + effort[0].length;
+  // Older milestones keep Actual after `|` on the estimate line; a second Actual below it would fail the plan check.
+  const inlineActual = effort[0].search(INLINE_ACTUAL_PATTERN);
+  if (inlineActual >= 0) {
+    return `${content.slice(0, effort.index + inlineActual)}| ${actualLine}${content.slice(effort.index + effort[0].trimEnd().length)}`;
+  }
   return `${content.slice(0, insertion)}\n${actualLine}${content.slice(insertion)}`;
 }
 
@@ -769,6 +796,13 @@ function actualForReceipt(
   return null;
 }
 
+/** Give the lines the CLI adds Windows endings when the owner's whole file uses them; a file that already mixes endings stays as it is. */
+function matchLineEndings(original: string, updated: string): string {
+  const usesWindowsEndings =
+    original.includes("\r\n") && !/(?<!\r)\n/u.test(original);
+  return usesWindowsEndings ? updated.replace(/\r?\n/gu, "\r\n") : updated;
+}
+
 /** Attempt bounded diagnostic metadata only after the receipt write succeeds. */
 function recordTimingEvent(
   context: PlanFileContext,
@@ -879,6 +913,7 @@ export function applyPlanTimeTransition(
   );
   // Finalize writes the measured Actual, a discarded span writes incomplete, and reopening finished timing clears the line.
   if (actualLine) nextContent = writeActualField(nextContent, actualLine);
+  nextContent = matchLineEndings(content, nextContent);
   writeMilestoneAtomically(
     context,
     content,
@@ -987,75 +1022,7 @@ function renderPlanTimeResult(
 }
 
 /**
- * Give timing state the checkout's physical root: the form the hooks see, and the only form the state module accepts.
- * A checkout reached through a linked parent folder, such as a macOS temp folder, is still the same checkout.
- *
- * @param checkoutRoot - checkout root as typed, or as derived from the milestone path
- * @returns the root with every link resolved; a root that cannot be resolved is returned unchanged for the state module to judge
- */
-function physicalCheckoutRoot(checkoutRoot: string): string {
-  try {
-    return realpathSync(checkoutRoot);
-  } catch {
-    // A missing root stays as typed: the state module treats a release with nothing saved as harmless and reports any other fault.
-    return checkoutRoot;
-  }
-}
-
-/**
- * Bind an agent session to the milestone it is timing, or release it, for the opt-in timing reminder.
- * Neither action touches the milestone's receipt or its clock.
- *
- * @param options - parsed CLI request; it must name the agent host and that host's session id
- * @param action - `select` binds the session to the milestone path given; `release` clears the session's binding
- * @throws {CLIError} when the agent does not support reminders, the session id is missing, or the selected path is not a milestone in a plans folder
- */
-function handleTimingSelection(
-  options: ParsedCLI,
-  action: "select" | "release",
-): void {
-  const provider = options.agent;
-  const session = options.plansTimeSessionId;
-  // The reminder is keyed by host and session, so a missing or unsupported value leaves nothing to bind.
-  if (
-    (provider !== "claude" &&
-      provider !== "codex" &&
-      provider !== "antigravity") ||
-    !session
-  ) {
-    throw new CLIError(
-      "Timing selection requires --agent codex, claude or antigravity and --session-id.",
-      2,
-    );
-  }
-  // Select remembers which milestone this session is working on.
-  if (action === "select") {
-    const target = resolvePlanFileContext(options.projectPath);
-    const checkoutRoot = physicalCheckoutRoot(target.projectRoot);
-    timingBindings.selectTimingMilestone(
-      checkoutRoot,
-      provider,
-      session,
-      // The milestone keeps its place under the physical root, so the state module still inspects each folder on the way to it.
-      join(checkoutRoot, relative(target.projectRoot, target.milestonePath)),
-    );
-  } else {
-    // Release forgets it, for example when the owner moves the session on to unrelated work.
-    timingBindings.releaseTimingMilestone(
-      physicalCheckoutRoot(options.projectPath),
-      provider,
-      session,
-    );
-  }
-  writeOutput(
-    options,
-    JSON.stringify({ action, provider, projectPath: options.projectPath }),
-  );
-}
-
-/**
  * Run the `plans time` command the owner typed and print what it did.
- * This is the entry point for start, stop, status, select and release.
  *
  * @param options - parsed CLI request; absent timing fields produce a usage error
  * @returns nothing; the timing change is written and its result printed
@@ -1066,11 +1033,6 @@ export function handlePlansTimeCommand(options: ParsedCLI): void {
   // Example: the owner typed `plans time` with no action, so they get the usage error.
   if (action === null) {
     throw new CLIError("plans time requires start, stop, or status.", 2);
-  }
-  // Select and release only manage the reminder binding; they never read or change a receipt.
-  if (action === "select" || action === "release") {
-    handleTimingSelection(options, action);
-    return;
   }
   let transition: PlanTimeTransition;
   if (action === "start") {

@@ -1,6 +1,6 @@
 ---
 category: dashboard-testing
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-24
 ---
 
 **Scope:** Testing the dashboard as a built, served application - stale dist copies, servers needing a restart after template edits, Knip registration for classic scripts, route-scoped verification, and performance probes that need the real shell. Asserting against source and VM-loaded helpers is [dashboard-unit-tests.md](dashboard-unit-tests.md); proving a provider actually delivers hook feedback is [hook-support-evidence.md](hook-support-evidence.md).
@@ -113,30 +113,35 @@ Check for that import even in tests named after another feature. Put suites that
 
 ---
 
-## Lesson: Keep the checkout stable during dashboard audit comparisons
+## Lesson: Do not edit playbooks or templates while tests read the checkout
 
 **Created:** 2026-12-13
-**Decision changed:** Finish editing both copies of a playbook before running dashboard tests that audit the checkout twice.
+**Decision changed:** Finish editing both copies of a playbook before starting preflight or any test that reads this checkout twice.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
 
-**Prevention:** Check which path the test passes to `/api/audit`. Keep that project's inputs stable until both requests finish. If their results differ during an edit, repeat the comparison with matching copies before investigating the profiler.
+**Prevention:** Make no edit until the run ends. If a test fails, first check whether you or another session changed a file while it ran: `find . -newerct '<YYYY-MM-DDTHH:MM:SS>' -type f` also shows replaced files. If so, repeat the test with the files unchanged before investigating the code. For a dashboard comparison, check which path the test passes to `/api/audit` and keep that project's inputs stable until both requests finish.
 
 **What happened:** I edited the hook testing playbook during `test/integration/dashboard-audit-api.test.ts` (search for `with quality=true uses dashboard-summary facts`). The baseline reported `fail` and the profiled request reported `pass`. Both requests selected the checkout explicitly, even though the server launched in a temporary project.
 
 **Evidence:** Replaying `checkDrift` in `src/cli/audit/check-drift.ts` with the prior installed text and the edited source reported a mismatch only for `.goat-flow/skill-docs/playbooks/hook-policy-testing.md`. With matching copies the same check found no drift.
+
+**Recurrence (2026-12-24):** I edited the playbook index 43 seconds into a preflight run. `test/integration/upgrade-review.test.ts` (search: `keeps hand-formatted provider settings byte-identical`) failed with `Files changed during admission`, because `src/cli/upgrade-review.ts` (search: `underUpgradeClaims`) reviews the shipped templates twice and compares the results. The test passed alone and in the next full run. Later that day another session replaced `workflow/manifest.json` during `npm run test:slow`, and ten tests in `test/integration/setup-install-upgrade.test.ts` failed the same way. All 27 passed alone.
 
 ---
 
 ## Lesson: Shell-backed performance probes must use the real shell environment
 
 **Status:** active | **Created:** 2026-04-29
+**Incident count:** 2 | **Latest occurrence:** 2026-12-24
 
-**Prevention:** For shell-backed audit or hook performance work, capture timings in an environment that can actually run the shell command before updating docs or naming the bottleneck. Prefer a built `dist` dashboard probe plus a focused integration test, and compare fresh against cached requests explicitly when a new cache is involved. Evidence anchors: `src/cli/server/dashboard-audit-routes.ts` (search: `const fresh = url.searchParams.get("fresh") === "true";`), `src/cli/server/dashboard-quality-routes.ts` (search: `function readQualityAuditCache`), `src/cli/audit/check-agent-deny-mechanism.ts` (search: `checkHookSelfTest`).
+**Prevention:** For shell-backed audit or hook performance work, capture timings in an environment that can actually run the shell command before updating docs or naming the bottleneck. Prefer a built `dist` dashboard probe plus a focused integration test, and compare fresh against cached requests explicitly when a new cache is involved. Keep the user's normal temporary folder and caches as well, and compare one result with recorded real use before you report it. Evidence anchors: `src/cli/server/dashboard-audit-routes.ts` (search: `const fresh = url.searchParams.get("fresh") === "true";`), `src/cli/server/dashboard-quality-routes.ts` (search: `function readQualityAuditCache`), `src/cli/audit/check-agent-deny-mechanism.ts` (search: `checkHookSelfTest`).
 
 **What happened:** Optimizing `/api/quality`, localhost timing probes inside the sandbox made the route look subsecond, about 379 ms with `runAudit` near 160 ms, and led to a bad footgun draft. A later probe against the built dashboard outside the sandbox measured fresh `?fresh=true` requests at about 30,573 ms and 30,182 ms, with only the cached repeat near 5 ms.
 
 **Root cause:** A sandbox timing probe was treated as representative for a route that shells out to `bash` through the deny-hook self-test; the sandbox path can understate real latency or skip the expensive branch entirely.
+
+**Recurrence 2026-12-24:** I timed the Gruff hook with `TMPDIR` set to a scratch folder and reported 823 ms per edit. With the normal temporary folder it took 996 ms, because part of the shared `tsx` cache there was damaged. Claude Code's own records for the same week had a median of 1,037 ms, and comparing with them first would have shown the gap. The trap itself is in `.goat-flow/learning-loop/footguns/hook-performance.md` (search: `One short gruff-ts command can slow every edit`).
 
 ---
 

@@ -5,7 +5,16 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import { load } from "js-yaml";
-import { isScalar, parseDocument } from "yaml";
+import {
+  isAlias,
+  isMap,
+  isNode,
+  isScalar,
+  LineCounter,
+  parseDocument,
+  type CST,
+  type YAMLMap,
+} from "yaml";
 import { LEGACY_DENY_DANGEROUS_HOOK_IDS } from "../server/agent-hook-command.js";
 
 /**
@@ -73,7 +82,6 @@ function hookDefaults(enabled: string) {
     ["deny-git-mutations", enabled],
     ["post-turn-safety", "true"],
     ["gruff-code-quality", "false"],
-    ["milestone-timing", "false"],
   ] as const;
 }
 
@@ -183,14 +191,6 @@ function flowMappingCloseIndex(line: string): number {
   return -1;
 }
 
-/** Preserve the indentation chosen by the first existing hook entry. */
-function hookEntryIndent(lines: string[], hooksIndex: number): string {
-  const firstChild = lines
-    .slice(hooksIndex + 1)
-    .find((line) => line.trim() !== "" && !line.trimStart().startsWith("#"));
-  return (firstChild ?? "").match(/^( +)\S/u)?.[1] ?? "  ";
-}
-
 /**
  * Carry an explicit dangerous-guard choice to the switches install adds.
  * The policy reader treats the retired guard names as the same switch, so a choice saved under one of them counts too.
@@ -201,44 +201,6 @@ function legacyDangerousChoice(hooks: HookMap | null): string {
     if (typeof saved === "boolean") return String(saved);
   }
   return "true";
-}
-
-/** Add a missing hook entry with its enabled value after its siblings; returns false and changes nothing when the hook is already present. */
-function insertHookEntry(
-  lines: string[],
-  hooksIndex: number,
-  hookId: string,
-  enabled: string,
-  parsedHooks: HookMap | null,
-) {
-  const indent = hookEntryIndent(lines, hooksIndex);
-  const hookRe = new RegExp(`^${indent}${hookId}:\\s*$`, "u");
-  // An existing text or parsed hook entry is the user's choice and is not inserted again.
-  if (
-    lines.some((line) => hookRe.test(line)) ||
-    Object.prototype.hasOwnProperty.call(parsedHooks ?? {}, hookId)
-  ) {
-    return false;
-  }
-  let insertAt = hooksIndex + 1;
-  const siblingRe = new RegExp(`^${indent}[A-Za-z0-9_-]+:\\s*$`, "u");
-  // Place a missing hook after its existing siblings instead of disturbing their order.
-  while (insertAt < lines.length && siblingRe.test(lines[insertAt] ?? "")) {
-    insertAt += 1;
-    // Skip each sibling's nested settings so the new hook stays at the correct level.
-    while (
-      insertAt < lines.length &&
-      (lines[insertAt] ?? "").startsWith(`${indent} `)
-    )
-      insertAt += 1;
-  }
-  lines.splice(
-    insertAt,
-    0,
-    `${indent}${hookId}:`,
-    `${indent.repeat(2)}enabled: ${enabled}`,
-  );
-  return true;
 }
 
 /** Add a hook entry to the flow mapping that opens on this line; returns null when the line has no opening brace. */
@@ -280,26 +242,126 @@ function mergeFlowHooks(
 }
 
 /** Preserve aliases through a merge key and append absent block entries at the existing indentation. */
-function mergeBlockHooks(
+function insertHookEntryDefaults(
   lines: string[],
   index: number,
   hooks: HookMap | null,
   enabled: string,
   node: string,
 ): boolean {
-  let changed = false;
-  const missing = hookDefaults(enabled).some(
+  const missing = hookDefaults(enabled).filter(
     ([id]) => !Object.hasOwn(hooks ?? {}, id),
   );
-  if (hooks !== null && missing && /^\*[^\s]+(?:\s+#.*)?$/u.test(node)) {
+  if (missing.length === 0) return false;
+  if (hooks !== null && /^\*[^\s]+(?:\s+#.*)?$/u.test(node)) {
     const line = lines[index] ?? "";
     lines[index] = line.slice(0, line.indexOf(":") + 1);
     lines.splice(index + 1, 0, `  <<: ${node}`);
-    changed = true;
   }
-  for (const [id, setting] of hookDefaults(enabled))
-    changed = insertHookEntry(lines, index, id, setting, hooks) || changed;
-  return changed;
+  // The mapping range includes scalar content, even when its last line looks like a comment.
+  const lineCounter = new LineCounter();
+  const map = parseDocument(lines.join("\n") + "\n", { lineCounter }).get(
+    "hooks",
+    true,
+  );
+  const range = isMap(map) || isAlias(map) ? map.range : null;
+  const indent = range
+    ? " ".repeat(lineCounter.linePos(range[0]).col - 1)
+    : "  ";
+  const insertAt = range ? lineCounter.linePos(range[1] - 1).line : index + 1;
+  // An alias on its own line becomes a merge key so defaults can follow at the same indentation.
+  if (isAlias(map)) {
+    const aliasLine = lines[insertAt - 1] as string; // The parsed alias range identifies an existing source line.
+    lines[insertAt - 1] = aliasLine.replace("*", "<<: *");
+  }
+  const entries = missing.flatMap(([id, setting]) => [
+    `${indent}${id}:`,
+    `${indent.repeat(2)}enabled: ${setting}`,
+  ]);
+  lines.splice(insertAt, 0, ...entries);
+  return true;
+}
+
+/** Splice out an explicit reminder pair and its separator, preserving surrounding YAML. */
+function withoutReminderPair(content: string, hooks: YAMLMap, index: number) {
+  const pair = hooks.items[index];
+  if (!pair || !isScalar(pair.key) || !pair.key.range) return content;
+  const [start, keyEnd] = pair.key.range;
+  const end = isNode(pair.value) ? (pair.value.range?.[1] ?? keyEnd) : keyEnd;
+  return hooks.srcToken?.type === "flow-collection"
+    ? withoutFlowReminderPair(content, hooks.srcToken.items, index, start, end)
+    : withoutBlockReminderPair(content, start, end, hooks.items.length === 1);
+}
+
+/** Drop the comma token independently so comments between entries survive. */
+function withoutFlowReminderPair(
+  content: string,
+  items: CST.CollectionItem[],
+  index: number,
+  start: number,
+  end: number,
+): string {
+  const comma = [
+    ...(items[index + 1]?.start ?? []),
+    ...(items[index]?.start ?? []),
+  ].find((token) => token.type === "comma");
+  const remaining = content.slice(0, start) + content.slice(end);
+  if (!comma) return remaining;
+  const offset =
+    comma.offset < start ? comma.offset : comma.offset - (end - start);
+  return remaining.slice(0, offset) + remaining.slice(offset + 1);
+}
+
+/** Keep an empty mapping when the retired entry was the only block pair. */
+function withoutBlockReminderPair(
+  content: string,
+  start: number,
+  end: number,
+  soleEntry: boolean,
+): string {
+  const first = content.lastIndexOf("\n", start - 1) + 1;
+  const newline = content.indexOf("\n", Math.max(start, end - 1));
+  const last = newline === -1 ? content.length : newline + 1;
+  if (soleEntry) {
+    const eol = /\r?\n$/u.exec(content.slice(start, last))?.[0] ?? "";
+    return content.slice(0, start) + "{}" + eol + content.slice(last);
+  }
+  return content.slice(0, first) + content.slice(last);
+}
+
+/**
+ * Remove the obsolete switch when its other YAML references can be preserved.
+ * A switch inherited from shared settings stays as inert data. Copying those settings here would cut the project off from later edits to them.
+ *
+ * @param content - current project config
+ * @returns the migrated text, or the original if removal would change other values
+ */
+export function removeRetiredReminder(content: string): string {
+  const choices = readHookMap(content);
+  if (!choices || !Object.hasOwn(choices, "milestone-timing")) return content;
+  const remaining = { ...choices };
+  Reflect.deleteProperty(remaining, "milestone-timing");
+  const hooks = parseDocument(content, { keepSourceTokens: true }).get(
+    "hooks",
+    true,
+  );
+  const index = isMap(hooks)
+    ? hooks.items.findIndex(
+        ({ key }) => isScalar(key) && key.value === "milestone-timing",
+      )
+    : -1;
+  try {
+    const expected = {
+      ...(load(content) as Record<string, unknown>),
+      hooks: remaining,
+    };
+    if (!isMap(hooks) || index < 0) return content;
+    const next = withoutReminderPair(content, hooks, index);
+    return isDeepStrictEqual(load(next), expected) ? next : content;
+  } catch {
+    // A removed entry can own an anchor still used outside hooks.
+    return content;
+  }
 }
 
 /**
@@ -309,6 +371,7 @@ function mergeBlockHooks(
  * @returns the text with any missing hook toggles added, or the original text when none is missing
  */
 export function ensureConfigHooks(content: string): string {
+  content = removeRetiredReminder(content);
   const eol = content.includes("\r\n") ? "\r\n" : "\n";
   const hadFinalNewline = /\r?\n$/u.test(content);
   const lines = content.split(/\r?\n/u);
@@ -339,9 +402,22 @@ function mergeHooks(
   enabled: string,
   node: string,
 ): boolean {
-  return node.startsWith("{")
-    ? mergeFlowHooks(lines, index, hooks, enabled)
-    : mergeBlockHooks(lines, index, hooks, enabled, node);
+  if (node.startsWith("{")) return mergeFlowHooks(lines, index, hooks, enabled);
+  if (
+    node === "" ||
+    /^&[^\s#]+(?:\s+#.*)?$/u.test(node) ||
+    node.startsWith("#")
+  ) {
+    const offset = lines
+      .slice(index + 1)
+      .findIndex(
+        (line) => line.trim() !== "" && !line.trimStart().startsWith("#"),
+      );
+    const nested = index + 1 + offset;
+    if (offset >= 0 && /^[ \t]+\{/u.test(lines[nested] ?? ""))
+      return mergeFlowHooks(lines, nested, hooks, enabled);
+  }
+  return insertHookEntryDefaults(lines, index, hooks, enabled, node);
 }
 
 /** Scaffold explicit controls after all existing project content. */
@@ -359,8 +435,6 @@ function appendHookDefaults(content: string, eol: string): string {
     "    enabled: true",
     "  post-turn-safety:",
     "    enabled: true",
-    "  milestone-timing:",
-    "    enabled: false",
     "  gruff-code-quality:",
     "    enabled: false",
     "",

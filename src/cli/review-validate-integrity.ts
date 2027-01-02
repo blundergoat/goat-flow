@@ -45,6 +45,7 @@ import {
   reviewScopeLabels,
 } from "./review-validate-authority.js";
 import {
+  DISCLOSURE_ONLY_FLAGS,
   validateDegradationFlags,
   validateDegradationEvidence,
   readIntegrityConclusion,
@@ -383,7 +384,7 @@ function parseScopeSnapshot(
       violations,
       "integrity-format",
       field.line,
-      "Scope snapshot must declare source, base, head, authority, drift, uncommitted, signals, bundle, and chunking in canonical order",
+      "Scope snapshot must give source, base, head, authority, drift, uncommitted, signals, bundle and chunking in that order; source is worktree, staged, unstaged, PR, branch diff, range .., range ..., commit, area or explicit path list; for a file list use source=explicit path list, base=n/a, head=per-path and uncommitted=n/a",
     );
     return null;
   }
@@ -1007,10 +1008,7 @@ function validateCompactEligibility(
     integrity.conclusion !== "confident" ||
     integrity.refutationsLogged > 0 ||
     hasRefuterWork ||
-    [...integrity.flags].some(
-      (flag) =>
-        !["none", "intent-unstated", "base-fetch-skipped"].includes(flag),
-    )
+    [...integrity.flags].some((flag) => !DISCLOSURE_ONLY_FLAGS.has(flag))
   )
     addViolation(
       violations,

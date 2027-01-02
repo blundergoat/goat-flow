@@ -813,29 +813,45 @@ function readInjectedReport(): DashboardClientReport | null {
  * @throws If a measurement is malformed or the file or category order changes.
  */
 function readInstructionReport(payload: unknown): InstructionReport {
+  /**
+   * Reject the entire report so partial data cannot appear as a valid score.
+   * @throws Always throws the report validation error.
+   */
   const invalid = () => {
     throw new Error("Invalid instruction report");
   };
-  const row = (value: unknown) => readRecord(value, "Instruction Evaluator");
-  const text = (value: unknown) =>
-    typeof value === "string" ? value : invalid();
-  const flag = (value: unknown) =>
-    typeof value === "boolean" ? value : invalid();
-  const count = (value: unknown) =>
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-      ? value
+  /** Require a record before reading fields from an untrusted JSON object. */
+  const row = (record: unknown) => readRecord(record, "Instruction Evaluator");
+  /** Keep text literal without coercing other JSON types. */
+  const text = (fieldText: unknown) =>
+    typeof fieldText === "string" ? fieldText : invalid();
+  /** Require an explicit boolean so a missing flag cannot look like false. */
+  const flag = (flagValue: unknown) =>
+    typeof flagValue === "boolean" ? flagValue : invalid();
+  /** Counts must be nonnegative integers that JavaScript can represent exactly. */
+  const count = (quantity: unknown) =>
+    typeof quantity === "number" &&
+    Number.isSafeInteger(quantity) &&
+    quantity >= 0
+      ? quantity
       : invalid();
-  const metric = (value: unknown) => (value === null ? null : count(value));
-  const score = (value: unknown) => {
-    const result = metric(value);
+  /** Allow null for unavailable measurements while preserving a measured zero. */
+  const metric = (measurement: unknown) =>
+    measurement === null ? null : count(measurement);
+  /** Scores can be unassessed or whole percentages from zero through 100. */
+  const score = (percentage: unknown) => {
+    const result = metric(percentage);
     return result === null || result <= 100 ? result : invalid();
   };
-  const fileName = (value: unknown) =>
-    readEnum(value, ["AGENTS.md", "CLAUDE.md"] as const) ?? invalid();
-  const rows = (value: unknown): unknown[] =>
-    Array.isArray(value) ? value : invalid();
-  const categories = (value: unknown) => {
-    const items = rows(value).map(row);
+  /** Only the two root instruction files have headings in the report. */
+  const fileName = (instructionFile: unknown) =>
+    readEnum(instructionFile, ["AGENTS.md", "CLAUDE.md"] as const) ?? invalid();
+  /** Require an array even when a report section has no entries. */
+  const rows = (collection: unknown): unknown[] =>
+    Array.isArray(collection) ? collection : invalid();
+  /** Check the exact category order because the scoring guide matches rows by position. */
+  const categories = (categoryRows: unknown) => {
+    const items = rows(categoryRows).map(row);
     const ids = [
       "accuracy",
       "permissions",
@@ -848,11 +864,12 @@ function readInstructionReport(payload: unknown): InstructionReport {
       invalid();
     return items;
   };
-  const category = (c: JsonRecord): InstructionCategory => ({
-    id: text(c.id),
-    name: text(c.name),
-    weight: count(c.weight),
-    score: score(c.score),
+  /** Decode the fields shared by project totals and individual file categories. */
+  const category = (entry: JsonRecord): InstructionCategory => ({
+    id: text(entry.id),
+    name: text(entry.name),
+    weight: count(entry.weight),
+    score: score(entry.score),
   });
   const report = row(payload);
   const files = rows(report.files)

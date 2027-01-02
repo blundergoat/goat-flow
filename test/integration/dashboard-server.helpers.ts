@@ -26,7 +26,10 @@ import {
   getKnownAgentIds,
 } from "../../src/cli/agents/registry.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
-import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+import {
+  getHookSpec,
+  hookTemplatePath,
+} from "../../src/cli/server/hooks-registry.js";
 import { writeAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import { PROFILES } from "../../src/cli/detect/agents.js";
 
@@ -42,10 +45,7 @@ async function nativePolicyFixtureFiles(): Promise<Map<string, string>> {
     await Promise.all(
       [...files].map(
         async (file) =>
-          [
-            file,
-            await readFile(join(PROJECT_PATH, "workflow/hooks", file), "utf8"),
-          ] as const,
+          [file, await readFile(hookTemplatePath(file), "utf8")] as const,
       ),
     ),
   );

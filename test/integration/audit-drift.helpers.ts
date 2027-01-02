@@ -34,7 +34,8 @@ import {
   getInstalledSkillRoots,
   getSkillFiles,
 } from "../../src/cli/manifest/manifest.js";
-import { buildAgentHookDescriptor } from "../../src/cli/server/agent-hook-command.js";
+import { PROFILES } from "../../src/cli/detect/agents.js";
+import { prepareAgentHookState } from "../../src/cli/server/agent-hook-writer.js";
 import {
   getHookSpec,
   listHookSpecs,
@@ -63,8 +64,9 @@ const SHARED_PLAYBOOK_FILENAMES = [
   "ai-image-creation.md",
   "answering-review-comments.md",
   "manual-test-gif.md",
-  // The recorder script shipped beside its playbook; drift compares it like the Markdown files.
+  // The scripts shipped beside their playbooks; drift compares them like the Markdown files.
   "manual-test-gif-capture.py",
+  "manual-test-screenshot.py",
   "browser-use.md",
   "changelog.md",
   "code-comments.md",
@@ -75,6 +77,7 @@ const SHARED_PLAYBOOK_FILENAMES = [
   "naming-and-placement.md",
   "observability.md",
   "page-capture.md",
+  "cypress.md",
   "release-notes.md",
   "semgrep.md",
   "gitleaks.md",
@@ -84,13 +87,12 @@ const SHARED_PLAYBOOK_FILENAMES = [
   "vulnerability-report-triage.md",
   "security-incident-handoff.md",
   "actionlint.md",
-  "skill-playbook-authoring-sync.md",
   "test-selection.md",
+  "ui-ux-design.md",
   "agent-instruction-files.md",
   "writing-agent-facing-instructions.md",
   "writing-fidelity-audit.md",
-  "writing-sentence-diagnostics.md",
-  "writing-structure-diagnostics.md",
+  "writing-diagnostics.md",
   "writing-human-facing-prose.md",
 ] as const;
 export const HOOK_STUB = "#!/usr/bin/env bash\n# deny hook stub\n";
@@ -100,22 +102,10 @@ export const COPILOT_HOOK_CONFIG_STUB =
   '{\n  "version": 1,\n  "hooks": { "preToolUse": [] }\n}\n';
 const COPILOT_GRUFF_SPEC = getHookSpec("gruff-code-quality");
 assert.ok(COPILOT_GRUFF_SPEC);
-const COPILOT_GRUFF_DESCRIPTOR = buildAgentHookDescriptor(
-  "copilot",
-  ".goat-flow/hooks",
-  COPILOT_GRUFF_SPEC,
-);
-assert.ok(
-  COPILOT_GRUFF_DESCRIPTOR.form === "shell" &&
-    COPILOT_GRUFF_DESCRIPTOR.commandWindows !== undefined,
-);
-// Copilot runs the Bash command on Unix and the literal PowerShell override on Windows.
-export const COPILOT_GRUFF_HOOK_ENTRY = {
-  type: "command",
-  bash: COPILOT_GRUFF_DESCRIPTOR.command,
-  powershell: COPILOT_GRUFF_DESCRIPTOR.commandWindows,
-  timeoutSec: 90,
-};
+// Use the row Sync writes, so the audit cannot call a project that was just synced drifted.
+export const [COPILOT_GRUFF_HOOK_ENTRY] = JSON.parse(
+  prepareAgentHookState(null, PROFILES.copilot, COPILOT_GRUFF_SPEC, true),
+).hooks.postToolUse;
 
 /** Captured subprocess result used by install-roundtrip drift assertions. */
 export interface CommandResult {

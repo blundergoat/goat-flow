@@ -38,8 +38,7 @@ export type Command =
 export type PlansSubcommand = "export" | "check" | "time";
 
 /** Explicit lifecycle actions under `plans time`. */
-export type PlansTimeAction =
-  "start" | "stop" | "status" | "select" | "release";
+export type PlansTimeAction = "start" | "stop" | "status";
 
 /** Categories stamped on timing spans and reconciled into structured Actuals. */
 export type PlansTimeCategory = "product" | "proof" | "other";
@@ -100,14 +99,16 @@ export type EventsSubcommand = "tail";
 export type ClaimsSubcommand = "inspect" | "recover";
 
 /**
- * Second positional accepted after `hooks`: state operations, toggles, and explicit verification.
+ * Hook operations include state changes, packaged command checks and registered-hook verification.
  *
  * `enable`/`disable` additionally require a `<hook-id>`; `verify` requires one selected agent.
  * Keep this in sync with HOOK_SUBCOMMANDS, the parser's runtime membership check.
  */
-export type HookSubcommand = "list" | "enable" | "disable" | "sync" | "verify";
+export type HookSubcommand =
+  "list" | "check" | "enable" | "disable" | "sync" | "verify";
 export const HOOK_SUBCOMMANDS = new Set<string>([
   "list",
+  "check",
   "enable",
   "disable",
   "sync",
@@ -116,11 +117,7 @@ export const HOOK_SUBCOMMANDS = new Set<string>([
 
 /** Bounded offline scenario groups users may request through `hooks verify`. */
 export type HookScenario =
-  | "deny-hook"
-  | "git-mutations-hook"
-  | "post-turn-hook"
-  | "gruff-hook"
-  | "timing-hook";
+  "deny-hook" | "git-mutations-hook" | "post-turn-hook" | "gruff-hook";
 
 /**
  * Every shipped scenario group, in the order one `--scenario all` run executes them.
@@ -131,7 +128,6 @@ export const BATCH_HOOK_SCENARIOS: readonly HookScenario[] = [
   "git-mutations-hook",
   "post-turn-hook",
   "gruff-hook",
-  "timing-hook",
 ];
 
 /**
@@ -251,6 +247,7 @@ export interface ParsedCLI extends CLIOptions {
   eventsLimit: number;
   hookSubcommand: HookSubcommand | null;
   hookId: string | null;
+  hookCheckCommand: string | null;
   hookScenario: HookScenarioSelection | null;
   claimsSubcommand: ClaimsSubcommand | null;
   claimsTargetPath: string | null;
@@ -266,7 +263,6 @@ export interface ParsedCLI extends CLIOptions {
   plansMaxActive: number | null;
   plansBandQuantiles: ForecastBandQuantiles | null;
   plansTimeAction: PlansTimeAction | null;
-  plansTimeSessionId?: string | undefined;
   plansTimeCategory: PlansTimeCategory | null;
   plansTimeFinalize: boolean;
   plansTimeDiscardOpen: boolean;

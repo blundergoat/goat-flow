@@ -1,5 +1,5 @@
 /**
- * Exercises cleanup of the renamed writing playbooks against disposable project files.
+ * Exercises cleanup of renamed, merged and dropped playbooks against disposable project files.
  * It also covers the install report of project files that still call removed goat-flow paths.
  *
  * Public install removes an unedited recorded copy with its baseline row, and keeps an edited copy and its row.
@@ -117,7 +117,7 @@ function recordedPaths(root: string): string[] {
   return state.files.map((row) => row.path);
 }
 
-describe("renamed writing playbook cleanup", () => {
+describe("replaced playbook cleanup", () => {
   // Writes both old copies with no install record, plus AGENTS.md, CLAUDE.md and the Copilot instructions that name them.
   // An unrecorded copy must stay, because no hash proves it unedited.
   it("keeps unrecorded copies and reports stale instruction lines without editing them", () => {
@@ -144,7 +144,7 @@ describe("renamed writing playbook cleanup", () => {
     );
     const result = runPlaybookInstaller(root);
     assert.equal(result.status, 0, result.stderr || result.stdout);
-    assert.doesNotMatch(result.stdout, /removed renamed playbook/u);
+    assert.doesNotMatch(result.stdout, /removed old playbook/u);
     for (const [oldName, newName] of RENAMES) {
       assert.equal(
         readFileSync(join(root, PLAYBOOK_ROOT, oldName), "utf-8"),
@@ -161,7 +161,7 @@ describe("renamed writing playbook cleanup", () => {
       );
       assert.ok(
         result.stdout.includes(
-          `${oldName} (kept: edited or unrecorded old playbook; it will not be updated. Carry over needed edits to ${PLAYBOOK_ROOT}/${newName}`,
+          `${oldName} (kept: edited or unrecorded old playbook; it will not be updated. Use ${PLAYBOOK_ROOT}/${newName} instead. Save needed edits as your own playbook, as ${PLAYBOOK_ROOT}/README.md explains`,
         ),
         `${oldName}`,
       );
@@ -184,7 +184,7 @@ describe("renamed writing playbook cleanup", () => {
     assert.equal(existsSync(join(root, PLAYBOOK_ROOT, "retired.md")), true);
     const repeat = runCliInstaller(root, "--agent", "codex");
     assert.equal(repeat.status, 0, repeat.stderr || repeat.stdout);
-    assert.doesNotMatch(repeat.stdout, /removed renamed playbook/u);
+    assert.doesNotMatch(repeat.stdout, /removed old playbook/u);
     assert.ok(
       artifactFindings(root).some(
         (finding) =>
@@ -224,7 +224,7 @@ describe("renamed writing playbook cleanup", () => {
       /writing-style\.md \(kept user-owned playbook; use/u,
     );
     assert.equal(
-      (result.stdout.match(/removed renamed playbook/gu) ?? []).length,
+      (result.stdout.match(/removed old playbook/gu) ?? []).length,
       1,
     );
     assert.equal(
@@ -248,7 +248,41 @@ describe("renamed writing playbook cleanup", () => {
         readFileSync(join(root, PLAYBOOK_ROOT, oldName), "utf-8"),
         "# Old guidance\n",
       );
-    assert.doesNotMatch(result.stdout, /removed renamed playbook/u);
+    assert.doesNotMatch(result.stdout, /removed old playbook/u);
+  });
+
+  // Writes unedited copies of two guides that were merged and one that stopped shipping.
+  // An upgrade must delete all three and name the file that now covers each one.
+  it("removes merged and dropped guides and names the file to use instead", () => {
+    const root = makeTempProject();
+    const replaced = [
+      ["writing-sentence-diagnostics.md", "writing-diagnostics.md"],
+      ["writing-structure-diagnostics.md", "writing-diagnostics.md"],
+      ["skill-playbook-authoring-sync.md", "README.md"],
+    ] as const;
+    const shipped = "# Shipped guide\n";
+    for (const [oldName] of replaced)
+      writeTarget(root, `${PLAYBOOK_ROOT}/${oldName}`, shipped);
+    writeLegacyRecord(
+      root,
+      replaced.map(([oldName]) => [`${PLAYBOOK_ROOT}/${oldName}`, shipped]),
+    );
+    const result = runCliInstaller(root, "--agent", "codex");
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    for (const [oldName, newName] of replaced) {
+      assert.equal(
+        existsSync(join(root, PLAYBOOK_ROOT, oldName)),
+        false,
+        oldName,
+      );
+      assert.ok(existsSync(join(root, PLAYBOOK_ROOT, newName)), newName);
+      assert.ok(
+        result.stdout.includes(
+          `${oldName} (removed old playbook; use ${PLAYBOOK_ROOT}/${newName})`,
+        ),
+        `${oldName}: ${result.stdout}`,
+      );
+    }
   });
 
   // Installs a 1.16.0-shaped legacy history with one unchanged and one edited copy, then reruns naming the edited copy.
@@ -274,7 +308,7 @@ describe("renamed writing playbook cleanup", () => {
       );
       assert.ok(finding, `${oldName}`);
       assert.ok(
-        finding.message.includes(`was renamed to ${PLAYBOOK_ROOT}/${newName}`),
+        finding.message.includes(`was replaced by ${PLAYBOOK_ROOT}/${newName}`),
         `${oldName}`,
       );
       assert.match(
@@ -284,7 +318,7 @@ describe("renamed writing playbook cleanup", () => {
       );
       assert.match(
         finding.message,
-        /For an edited regular copy, .*--force-path/u,
+        /For an edited regular copy, save needed edits as your own playbook, .*--force-path/u,
         `${oldName}`,
       );
       assert.match(

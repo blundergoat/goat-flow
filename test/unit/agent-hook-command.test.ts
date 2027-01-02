@@ -1,8 +1,6 @@
 /**
- * Checks the process `goat-flow hooks verify` starts when it replays a registered hook on the user's platform.
- *
- * A replay that silently runs nothing would report a passing hook, so each case proves the configured command decided the exit.
- * Disposable launchers expose inherited settings; no user action runs.
+ * Check which commands Sync registers, which tools trigger them and how `goat-flow hooks verify` replays them.
+ * Disposable launchers expose the arguments, limits and exit status that reach the provider.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -16,13 +14,107 @@ import {
   antigravityHookBootstrapSource,
   buildAgentHookDescriptor,
   entryCarriesHandlerDescriptor,
+  entryReferencesSpec,
   matcherForAgent,
 } from "../../src/cli/server/agent-hook-command.js";
 import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
 import {
   deriveManagedHookDesiredState,
+  prepareAgentHookState,
   writeAgentHookState,
 } from "../../src/cli/server/agent-hook-writer.js";
+
+describe("managed hook ownership", () => {
+  const gruff = getHookSpec("gruff-code-quality");
+  assert.ok(gruff);
+  const script = "./scripts/gruff-code-quality.mjs";
+  const command = { type: "command", command: `node ${script}` };
+  const customConfigs = {
+    codex: { hooks: { PostToolUse: [{ matcher: "Edit", hooks: [command] }] } },
+    claude: {
+      hooks: {
+        PostToolUse: [
+          { hooks: [{ type: "command", command: "node", args: [script] }] },
+        ],
+      },
+    },
+    copilot: {
+      version: 1,
+      hooks: {
+        postToolUse: [
+          {
+            type: "command",
+            bash: command.command,
+            powershell: "node .\\scripts\\gruff-code-quality.mjs",
+          },
+        ],
+      },
+    },
+    antigravity: { personal: { enabled: true, PostToolUse: [command] } },
+  };
+
+  for (const [id, config] of Object.entries(customConfigs)) {
+    it(`keeps a same-named user script through ${id} Sync and disable`, () => {
+      const agent = PROFILES[id as keyof typeof customConfigs];
+      const synced = prepareAgentHookState(
+        JSON.stringify(config),
+        agent,
+        gruff,
+        true,
+      );
+      assert.ok(synced.includes(".goat-flow/hooks/gruff-code-quality.mjs"));
+      const disabled = prepareAgentHookState(synced, agent, gruff, false);
+      assert.deepEqual(JSON.parse(disabled), config);
+    });
+  }
+
+  it("replaces and disables equivalent spellings of the managed path", () => {
+    for (const separator of ["/./", "//"]) {
+      const path = `.goat-flow/hooks${separator}gruff-code-quality.mjs`;
+      const entry = { ...command, command: `node ${path}` };
+      const config = {
+        hooks: { PostToolUse: [{ matcher: "Edit", hooks: [entry] }] },
+      };
+      const synced = prepareAgentHookState(
+        JSON.stringify(config),
+        PROFILES.codex,
+        gruff,
+        true,
+      );
+      assert.equal(synced.includes(path), false);
+      assert.ok(synced.includes(".goat-flow/hooks/gruff-code-quality.mjs"));
+      const disabled = prepareAgentHookState(
+        JSON.stringify(config),
+        PROFILES.codex,
+        gruff,
+        false,
+      );
+      assert.equal(disabled.includes(path), false);
+    }
+  });
+
+  it("recognizes current and legacy paths without claiming unrelated shell scripts", () => {
+    assert.ok(
+      entryReferencesSpec(
+        { command: 'bash "$root/.goat-flow/hooks/gruff-code-quality.sh"' },
+        gruff,
+      ),
+    );
+    assert.ok(
+      entryReferencesSpec(
+        { commandWindows: "node .\\.codex\\hooks\\gruff-code-quality.mjs" },
+        gruff,
+      ),
+    );
+    assert.equal(
+      entryReferencesSpec(
+        { command: "bash scripts/gruff-code-quality.sh" },
+        gruff,
+      ),
+      false,
+    );
+  });
+});
 
 describe("managed hook root discovery", () => {
   it("bounds the bootstrap Git lookup before the managed launcher starts", () => {
@@ -229,6 +321,52 @@ describe("Copilot Windows transport", () => {
         `${hookId} rows written before the fix must be repaired`,
       );
     }
+  });
+});
+
+describe("Copilot tool lists", () => {
+  it("adds the edit-tool list to Gruff on upgrade and keeps both guards on every tool", () => {
+    // A null input models a fresh install. Keep the serialized config too so a second Sync can prove it leaves the file unchanged.
+    const prepareCopilotHook = (hookId: string, text: string | null) => {
+      const synced = prepareAgentHookState(
+        text,
+        PROFILES.copilot,
+        getHookSpec(hookId)!,
+        true,
+      );
+      return {
+        synced,
+        rows: Object.values(JSON.parse(synced).hooks).flat() as Array<{
+          matcher?: string;
+          bash: string;
+        }>,
+      };
+    };
+    const current = prepareCopilotHook("gruff-code-quality", null).rows[0]!;
+    // Copilot matches the whole name, so a viewed file must not start Gruff and every editing tool must.
+    const runsFor = new RegExp(`^(?:${current.matcher})$`, "u");
+    for (const tool of ["edit", "create", "apply_patch", "str_replace_editor"])
+      assert.match(tool, runsFor);
+    for (const tool of ["view", "bash", "grep"])
+      assert.doesNotMatch(tool, runsFor);
+    for (const hookId of ["deny-dangerous", "deny-git-mutations"])
+      assert.equal(
+        prepareCopilotHook(hookId, null).rows[0]!.matcher,
+        undefined,
+      );
+
+    // Before this list existed, goat-flow's row had no matcher. The project's own row stays.
+    const own = { type: "command", bash: "echo mine", powershell: "echo mine" };
+    const { matcher: _list, ...earlier } = current;
+    const upgraded = prepareCopilotHook(
+      "gruff-code-quality",
+      JSON.stringify({ version: 1, hooks: { postToolUse: [own, earlier] } }),
+    );
+    assert.deepEqual(upgraded.rows, [own, current]);
+    assert.equal(
+      prepareCopilotHook("gruff-code-quality", upgraded.synced).synced,
+      upgraded.synced,
+    );
   });
 });
 

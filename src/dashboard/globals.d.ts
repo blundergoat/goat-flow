@@ -186,6 +186,8 @@ interface LocalSession
   startTime: number;
   lastInputTime: number;
   outputTail?: string;
+  /** Set when a restored session had started before the user left the project, because its earlier output is gone. */
+  hasStarted?: boolean;
   /** Loading overlay state: create/mount -> connecting, ws open -> loading, first output -> ready, pre-output failure -> error. */
   loadingPhase: TerminalLoadingPhase;
   loadingError?: string | undefined;
@@ -217,6 +219,8 @@ interface TerminalRefs {
   retryAccessMode?: TerminalAccessMode;
   retryCaptureQualityDrafts?: boolean;
   retryQualityReportProjectPath?: string | null;
+  /** True once the runner received a prompt or typing, so text that looks like a startup error is part of its work. */
+  inputSent?: boolean;
   loadingSlowTimer?: ReturnType<typeof setTimeout> | undefined;
   loadingRetryTimer?: ReturnType<typeof setTimeout> | undefined;
   launchPromptFallbackTimer?: ReturnType<typeof setTimeout> | undefined;
@@ -236,6 +240,8 @@ interface SavedSession {
   captureQualityDrafts: boolean;
   /** Owner retained while the user switches projects; null means no quality owner was declared. */
   qualityReportProjectPath: string | null;
+  /** True once the runner has printed something, so the restored pane does not show it as still starting. */
+  hasStarted: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -573,12 +579,14 @@ interface Window {
 /** Wire values from the authenticated GET. Null means the server had no measurement. */
 type InstructionFileName = "AGENTS.md" | "CLAUDE.md";
 type InstructionRecipient = "any" | "claude" | "codex";
+/** A rubric category has a fixed weight and a null score when no check was assessable. */
 interface InstructionCategory {
   id: string;
   name: string;
   weight: number;
   score: number | null;
 }
+/** One root file's availability, measurements and checks, including evidence for unverified outcomes. */
 interface InstructionFileReport {
   file: InstructionFileName;
   state: "readable" | "missing" | "blank" | "unavailable";
@@ -599,6 +607,7 @@ interface InstructionFileReport {
     }[];
   })[];
 }
+/** The selected project's scores, contributing files and review findings in display order. */
 interface InstructionReport {
   score: number | null;
   contributors: InstructionFileName[];

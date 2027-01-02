@@ -3,13 +3,7 @@
  * The install or upgrade command holds the write claims and verifies the resulting files.
  * During a project upgrade, template copies must also match the destinations in the confirmed review.
  */
-import {
-  lstatSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  unlinkSync,
-} from "node:fs";
+import { lstatSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { basename, extname, join, posix } from "node:path";
 import { load } from "js-yaml";
 import { inspectPolicyUpgrade } from "../../../workflow/hooks/hook-policy-state.cjs";
@@ -30,7 +24,11 @@ import { getPackageVersion, getTemplatePath } from "../paths.js";
 import { prepareAgentHookState } from "../server/agent-hook-writer.js";
 import { entryReferencesSpec } from "../server/agent-hook-command.js";
 import { readAllHookStates, type HookState } from "../server/hook-registrar.js";
-import { listHookSpecs, type HookSpec } from "../server/hooks-registry.js";
+import {
+  listHookSpecs,
+  INSTALL_RETIRED_HOOKS,
+  type HookSpec,
+} from "../server/hooks-registry.js";
 import type { AgentId, AgentProfile } from "../types.js";
 import {
   compareVersions,
@@ -63,9 +61,11 @@ import {
 } from "./config.js";
 import { migrateInstallerDirectories } from "./migrations.js";
 import {
+  clearRetiredTimingSelections,
   inspectRuntimeRetirement,
   removeRetiredRuntimeFile,
   retiredRuntimeReferences,
+  validateRetiredTimingSelections,
   type RuntimeRetirementFile,
 } from "./retired-runtime.js";
 import {
@@ -95,6 +95,8 @@ export interface InstallerApplyOptions {
   /** Present only for an exact project review rebuilt under every destination claim. */
   upgrade?: UpgradeReview;
   retirementPaths?: readonly string[];
+  /** Only these skill references may be deleted, and only while their bytes match the revalidated preview. */
+  skillReferenceRemovals?: readonly { path: string; sha256: string }[];
   /** Edited retired files `--force-path` named, each with the bytes the preview showed; a later change keeps the file. */
   forcedRetirements?: readonly { path: string; sha256: string }[];
   reviewedRuntimePaths?: readonly string[];
@@ -143,7 +145,8 @@ function containsManagedRegistration(settingsNode: unknown): boolean {
   // A string, number or empty value in the user's settings cannot hold a hook command.
   if (!settingsNode || typeof settingsNode !== "object") return false;
   // A goat-flow managed command anywhere in this part of the settings means the file is enrolled.
-  if (listHookSpecs().some((spec) => entryReferencesSpec(settingsNode, spec)))
+  const managed = [...listHookSpecs(), ...INSTALL_RETIRED_HOOKS];
+  if (managed.some((spec) => entryReferencesSpec(settingsNode, spec)))
     return true;
   return Object.values(settingsNode).some(containsManagedRegistration);
 }
@@ -228,6 +231,9 @@ function updatedRegistration(
   );
   const scanRoots = postTurn?.scanRoots;
   if (selectedHook === null) reportPostTurnSkip(postTurn, agent, diagnostic);
+  // A sibling provider may still run a retired hook even during a targeted policy repair.
+  for (const spec of INSTALL_RETIRED_HOOKS)
+    next = prepareAgentHookState(next, agent, spec, false);
   for (const spec of listHookSpecs()) {
     if (selectedHook && spec.id !== selectedHook) continue;
     const isEnabled = registrationEnabled(spec, agent, config, scanRoots);
@@ -319,6 +325,7 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   if (!profile?.skills_dir)
     throw new Error(`manifest profile for '${options.agent}' is incomplete`);
   assertProjectAdmission(options, profile);
+  validateRetiredTimingSelections(project);
   // Both Claude settings files need the same decision from before configureProject advances the saved version.
   const retireLegacy =
     options.agent === "claude" && retiresLegacyClaudeRules(project);
@@ -398,6 +405,11 @@ export function applyInstaller(options: InstallerApplyOptions): void {
   )
     output(`  ✓ ${agent.hookConfigFile} (hook registrations updated in place)`);
   removed += finishRuntimeRetirement(options, retirement.files, output);
+  clearRetiredTimingSelections(project, () => {
+    output(
+      "Hook files were updated. Could not clear obsolete state in .goat-flow/state/milestone-timing. Check the directory permissions and retry.",
+    );
+  });
   // Only ordinary installs merge legacy tasks and choose an initial plan.
   if (!options.upgrade) writeInitialPlanMarker(project);
   removed += retireRenamedPlaybooks(options, retirement.expected, output);
@@ -568,38 +580,30 @@ function removeAdmittedRuntimeFiles(
   return removed;
 }
 
-/** Only undeclared Markdown references belong to skill cleanup; preserve other user files. */
+/**
+ * Delete only the skill references admitted under the install claims. Another editor can still change them during template copying.
+ *
+ * @param options - the selected project and the references approved for removal
+ * @param output - reports each deletion or file kept after a change
+ * @returns the number of files actually removed
+ * @throws {Error} when a destination becomes unsafe or unlink fails
+ */
 function pruneSkillReferences(
-  project: string,
-  skill: string,
-  expected: ReadonlySet<string>,
+  options: InstallerApplyOptions,
   output: (message: string) => void,
 ): number {
   let removed = 0;
-  /**
-   * Remove every Markdown file under the directory that the skill's manifest no longer lists, descending into subfolders; it writes to the
-   * filesystem by unlinking each stale file.
-   */
-  const walk = (directory: string): void => {
-    const absolute = join(project, directory);
-    const stat = lstatSync(absolute, { throwIfNoEntry: false });
-    if (!stat) return;
-    installerDestination(project, `${directory}/.goat-flow-directory-check`);
-    for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-      const path = `${directory}/${entry.name}`;
-      if (entry.isDirectory()) walk(path);
-      else if (
-        entry.isFile() &&
-        entry.name.endsWith(".md") &&
-        !expected.has(posix.relative(skill, path))
-      ) {
-        unlinkSync(installerDestination(project, path));
-        removed += 1;
-        output(`  ✗ ${path} (removed stale reference)`);
-      }
+  for (const { path, sha256 } of options.skillReferenceRemovals ?? []) {
+    const current = readManagedTargetEvidence(options.projectPath, path);
+    if (current.status === "missing") continue;
+    if (current.status !== "regular" || current.sha256 !== sha256) {
+      output(`  · ${path} (kept: changed after the install preview)`);
+      continue;
     }
-  };
-  walk(`${skill}/references`);
+    unlinkSync(installerDestination(options.projectPath, path));
+    removed++;
+    output(`  ✗ ${path} (removed stale reference)`);
+  }
   return removed;
 }
 
@@ -709,7 +713,7 @@ function retireOldPlaybook(
     output(
       playbook.isForced
         ? `  ✗ ${relative} (removed: named by --force-path; Git history can restore committed versions)`
-        : `  ✗ ${relative} (removed renamed playbook; use ${replacement})`,
+        : `  ✗ ${relative} (removed old playbook; use ${replacement})`,
     );
     return 1;
   }
@@ -721,7 +725,8 @@ function retireOldPlaybook(
 
 /**
  * Report each line in the project's instruction files, scripts, CI workflows and `package.json` that calls a retired path, with what
- * to use instead. Those files are only read for this report; install never changes them.
+ * to use instead. Those files are only read for this report; install never changes them. A line that names a guide the project
+ * marked as its own is left out, because install keeps that guide.
  *
  * @param project - installed project root
  * @param output - install log writer
@@ -751,7 +756,7 @@ function reportRetiredPathReferences(
   // A project that calls no retired path gets no heading.
   if (lines.length === 0) return;
   output(
-    "Project files that still call removed goat-flow paths (reported only; nothing was changed):",
+    "Project files that still call removed goat-flow paths or unsupported self-tests (reported only; nothing was changed):",
   );
   for (const line of lines) output(line);
 }
@@ -1082,21 +1087,14 @@ function installSkillFiles(
   const output = options.output ?? console.log;
   let removed = 0;
   for (const skill of manifest.skills.canonical) {
-    const files = getSkillFiles(skill);
-    for (const file of files)
+    for (const file of getSkillFiles(skill))
       copy(
         `workflow/skills/${skill}/${file}`,
         posix.join(skillsDirectory, skill, file),
       );
-    // An unlisted local reference has no approved deletion in a project upgrade.
-    if (!options.upgrade)
-      removed += pruneSkillReferences(
-        project,
-        posix.join(skillsDirectory, skill),
-        new Set(files),
-        output,
-      );
   }
+  // An unlisted local reference has no approved deletion in a project upgrade.
+  if (!options.upgrade) removed += pruneSkillReferences(options, output);
   if (options.cleanDeprecated) {
     for (const skill of manifest.skills.stale_names) {
       const path = posix.join(skillsDirectory, skill);

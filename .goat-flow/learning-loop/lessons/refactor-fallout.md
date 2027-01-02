@@ -1,6 +1,6 @@
 ---
 category: refactor-fallout
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-25
 ---
 
 **Scope:** What breaks downstream when code is split, renamed, or extracted - browser script load graphs, source-shape tests that pinned the old layout, and shared scope a split test no longer imports. Using the Gruff analyzer is [gruff-cleanup.md](gruff-cleanup.md); stale built dashboard assets are [dashboard-testing.md](dashboard-testing.md).
@@ -9,7 +9,7 @@ last_reviewed: 2026-12-07
 
 **Status:** active | **Created:** 2026-08-19
 **Severity:** CORRECTNESS
-**Incident count:** 3 | **Latest occurrence:** 2026-09-19
+**Incident count:** 4 | **Latest occurrence:** 2026-12-25
 
 **Prevention:** After a rename sweep that touches `test/`, run the suites owning the renamed files before trusting typecheck; for the slow suite that is `npm run test:slow:ci -- --shard=<i>/5` on the shard holding those files. When a declaration or call site is renamed, check that the declared return type and every reader moved with it. Evidence anchors: `tsconfig.json` (search: `"exclude"`), `test/integration/dashboard-server.helpers.ts` (search: `export function assertAuditScope`), `test/integration/dashboard-audit-api.test.ts` (search: `ms: elapsedMs`), `test/unit/dashboard-terminal-launch/launch-flow-06.test.ts` (search: `only treats image file drag items`).
 
@@ -20,6 +20,8 @@ last_reviewed: 2026-12-07
 **Recurrence 2026-09-13:** Adding the operational-state parent left two symlink fixtures without their new parent and claim inspection returning the former positional directory component. Typecheck passed, but the focused run reported seven failures. Create the full fixture ancestry and select the leaf by its explicit path before rerunning recovery. Evidence: `src/cli/path-write-claim.ts` (search: `existingClaimDirectory`), `test/unit/managed-setup-preview.test.ts` (search: `refuses a target-controlled symlink`), `test/integration/local-state-migration.test.ts` (search: `blocks legacy write admission`).
 
 **Recurrence 2026-09-19:** A milestone plan named `npm run typecheck` as proof that a changed test file satisfied both configured compilers. The command exited 0, but `npx tsc --listFilesOnly` showed the file was not in the compiled program. Compiling that file alone through a scratchpad config that extends `tsconfig.json` reported eight type errors, all on lines the change did not touch, so a clean separate compile is not the baseline to expect. For a change under `test/`, confirm the file is in the compiled program before citing typecheck, run the owning suite, and compare any separate compile against the untouched lines. A config outside the repository also needs `typeRoots` pointing at the repository's `node_modules/@types`; the next milestone's first separate compile omitted it and every `node:` import failed to resolve. Evidence: `package.json` (search: `"typecheck"`), `test/unit/audit-command/agent-deny-hooks.test.ts` (search: `allows quoted repository evidence while the registered hook still blocks repository writes`).
+
+**Recurrence 2026-12-25:** Splitting a long test file moved a helper function into the new file and left one caller behind. The caller is a Windows-only test, so Linux skips it and pull request CI would have stayed green. A review found the missing name by compiling the changed test files and reading only the undefined-name errors. After moving a function out of a test file, search the old file for its name, including inside tests this platform skips. Evidence: `test/integration/post-turn-safety-binary-gap.test.ts` (search: `checks staged bytes on Windows without a temporary copy`) and `test/integration/post-turn-safety-hook.helpers.ts` (search: `export function expectedPrivateStagingRoot`).
 
 ## Lesson: Check staged deletions after bulk gruff rewrites
 
@@ -83,7 +85,7 @@ last_reviewed: 2026-12-07
 
 **Recurrence 2026-07-13:** The evidence-envelope and local-data contract tests asserted matrix values inside test-level loops; named cases restored failure localization and produced `A`, composite `100`, with 0 findings. `test/unit/evidence-envelope.test.ts` (search: `FORBIDDEN_RAW_PAYLOAD_KEYS`), `test/contract/local-data-contract.test.ts` (search: `LOCAL_STATE_README_ENTRIES`).
 **Recurrence 2026-08-07:** The change checked nine staged-only prompt phrases inside one bounded-saver test loop; one named test per phrase kept a direct assertion, the focused suite passed 45 tests, and the rerun removed the finding. `test/unit/quality-report-contract.test.ts` (search: `keeps bounded-saver prompts free of staged-only guidance`).
-**Recurrence 2026-08-09 (playbook mirrors):** Three hook-registration tests each looped over the two shipped playbook copies; one named mirror runner moved iteration out of the tests while assertion callbacks kept path-labelled failures. `test/unit/playbook-contract.test.ts` (search: `assertRegistrationCommandForEachPlaybook`).
+**Recurrence 2026-08-09 (playbook mirrors):** Three hook-registration tests each looped over the two shipped playbook copies; one named mirror runner moved iteration out of the tests while assertion callbacks kept path-labelled failures. See `assertRegistrationCommandForEachPlaybook` in `test/unit/playbook-contract.test.ts` at `ac5df597`. The tests were removed later with the command they ran.
 **Recurrence 2026-08-09 (launcher settings):** The hook launcher suite checked six invalid settings and two feedback ceilings inside one loop; named cases gave every value a direct assertion and a distinct TAP result. `test/unit/hook-launcher.test.ts` (search: `Separate names show which malformed shape`).
 **Recurrence 2026-08-17:** A Gruff discovery contract checked twelve ordered candidates inside one loop; explicit relationship assertions kept the compact case while identifying the exact missing or misordered candidate. `test/contract/comment-playbook-doctrine.test.ts` (search: `discovers declared, wrapped, checkout, and installed tools in order`).
 

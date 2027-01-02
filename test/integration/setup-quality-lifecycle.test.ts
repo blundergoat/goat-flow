@@ -22,7 +22,10 @@ import { describe, it } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 
 import { getAgentProfiles } from "../../src/cli/agents/registry.js";
-import { STANDALONE_PLAYBOOK_FILES } from "../../src/cli/audit/skill-docs-contract.js";
+import {
+  STANDALONE_PLAYBOOK_FILES,
+  WEB_UI_READ_RULE,
+} from "../../src/cli/audit/skill-docs-contract.js";
 import { getPackageVersion } from "../../src/cli/paths.js";
 import type { QualityMode } from "../../src/cli/quality/schema-types.js";
 import { KNOWN_AGENT_IDS } from "../../src/cli/types.js";
@@ -160,6 +163,7 @@ Run goat-flow audit . --agent codex --harness --check-drift before trusting setu
 Read target evidence before making claims.
 Before declaring any tool unavailable, read its playbook in \`.goat-flow/skill-docs/playbooks/\`
 and run the documented Availability Check.
+${WEB_UI_READ_RULE} Skip capture-only requests.
 
 ### SCOPE
 
@@ -722,6 +726,7 @@ describe("consumer setup to quality-report lifecycle", () => {
       );
       for (const shippedTrapName of [
         "A finding that contradicts a passing test",
+        "A passing test that never builds the suspected state",
         "A guard rewrite needs both builds run, not both sources read",
         "An addressed marker is not evidence the fix landed",
       ]) {
@@ -729,6 +734,26 @@ describe("consumer setup to quality-report lifecycle", () => {
           installedTraps,
           new RegExp(shippedTrapName, "u"),
           `${shippedTrapName} must ship to a consumer install`,
+        );
+      }
+
+      // A first-time reviewer may have no matching tool, so the installed guide must offer it once without running untrusted copies.
+      const installedExamples = readFileSync(
+        join(installedReviewDirectory, "references", "examples.md"),
+        "utf8",
+      );
+      for (const recoveryBoundary of [
+        "npx --no --offline -- @blundergoat/goat-flow@<installed-skill-version> --version",
+        "check where `goat-flow` and `npx` resolve",
+        "Never run a copy that is inside the project or links into it",
+        "offer once to download that exact version into the npm cache",
+        "with `--yes` in place of `--no --offline`",
+        "stop without a verdict and give them that download command to run before retrying",
+        "Never download without consent, install globally or ask again",
+      ]) {
+        assert.ok(
+          installedExamples.includes(recoveryBoundary),
+          `the installed review guide lost its tool boundary: ${recoveryBoundary}`,
         );
       }
 

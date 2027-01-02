@@ -8,10 +8,10 @@
 
 import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -24,9 +24,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
+import { UNSAFE_SINGLE_LINE_CHARACTER } from "../../src/cli/terminal-safe-text.js";
 import {
   buildStopPayload,
+  BINARY_GLB_HEADER,
   installPostTurnHook,
+  launchRegisteredStop,
   withScannerFileFault,
   FORCE_BASH3_ENV_KEY,
   TEST_AWS_ACCESS_KEY,
@@ -39,9 +42,11 @@ import {
   TEST_ANTHROPIC_API_TOKEN,
   withTempRepo,
   withUnbornTempRepo,
+  writeUnmergedFile,
   writeFile,
   runGit,
   runHook,
+  runWithGitClock,
   runHookCommand,
   commitAll,
   assertHookAllows,
@@ -61,6 +66,287 @@ const POST_TURN_SCANNER_VARIANTS = [
   { displayName: "native scanner", forceBash3Fallback: "0" },
   { displayName: "Bash 3 compatibility scanner", forceBash3Fallback: "1" },
 ] as const;
+
+const TEST_STRIPE_KEY = `sk_live_${"9aB8cD7eF6gH5iJ4kL3mN2oP"}`;
+const TEST_GOOGLE_KEY = `AIza${"Sy9-aB8cD7eF6gH5iJ4kL3mN2oP1qR0sT_u"}`;
+
+const CONFLICT_TEXT = "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> topic\n";
+
+describe("registered Stop credential warning", () => {
+  for (const provider of ["claude", "codex"] as const) {
+    it(`warns the ${provider} owner and keeps blocking an unchanged credential`, () => {
+      withTempRepo((root) => {
+        writeFile(root, ".gitignore", ".goat-flow/\n");
+        installPostTurnHook(root);
+        const path = "src/till.mjs";
+        writeFile(root, path, "// staged change\n");
+        runGit(root, ["add", path]);
+        writeFile(root, path, `// staged change\n// ${TEST_AWS_ACCESS_KEY}\n`);
+        // Compare the working and staged blob IDs without logging either file's contents.
+        const originals = () => [
+          runGit(root, ["hash-object", path]),
+          runGit(root, ["rev-parse", `:${path}`]),
+        ];
+        const before = originals();
+        for (const active of [false, true]) {
+          const result = launchRegisteredStop(root, provider, active);
+          assert.ok(
+            !(result.stdout + result.stderr).includes(TEST_AWS_ACCESS_KEY),
+          );
+          const reply = JSON.parse(result.stdout || "{}");
+          assert.equal(result.status, provider === "claude" ? 2 : 0);
+          if (provider === "codex") assert.equal(reply.decision, "block");
+          assert.equal(reply.continue, undefined);
+          const warning =
+            provider === "claude" ? reply.systemMessage : reply.reason;
+          assert.match(warning ?? "", /revoke or rotate/iu);
+          assert.match(warning, /src\/till\.mjs/u);
+          assert.deepEqual(originals(), before);
+        }
+      });
+    });
+
+    it(`keeps ${provider} clean and conflict-only results free of rotation advice`, () => {
+      withTempRepo((root) => {
+        writeFile(root, ".gitignore", ".goat-flow/\n");
+        installPostTurnHook(root);
+        const clean = launchRegisteredStop(root, provider);
+        assert.equal(clean.status, 0);
+        assert.doesNotMatch(
+          clean.stdout + clean.stderr,
+          /revoke|rotate|block/iu,
+        );
+        writeFile(root, "notes.txt", CONFLICT_TEXT);
+        const conflict = launchRegisteredStop(root, provider);
+        assert.equal(conflict.status, provider === "claude" ? 2 : 0);
+        if (provider === "codex")
+          assert.equal(JSON.parse(conflict.stdout).decision, "block");
+        assert.match(
+          conflict.stdout + conflict.stderr,
+          /merge conflict marker/u,
+        );
+        assert.doesNotMatch(
+          conflict.stdout + conflict.stderr,
+          /revoke|rotate/iu,
+        );
+      });
+    });
+  }
+
+  // A credential can sit beside an underscore or an assignment in a filename, where the content rules expect a word boundary or a config line.
+  // The folders before it stay visible, because a blocked owner still has to find the file.
+  for (const [name, path, hidden, shownTarget] of [
+    [
+      "a token",
+      `src/${TEST_AWS_ACCESS_KEY}.mjs`,
+      TEST_AWS_ACCESS_KEY,
+      "src/[redacted path]",
+    ],
+    [
+      "a token in a folder name",
+      `backups/old/${TEST_AWS_ACCESS_KEY}/till.mjs`,
+      TEST_AWS_ACCESS_KEY,
+      "backups/old/[redacted path]",
+    ],
+    // The key check misses a key joined to a word, so a folder name long enough to hold one stays hidden too.
+    [
+      "a key joined to a word in a folder above an unsafe filename",
+      `backups/old${TEST_API_TOKEN}/PASSWORD=${TEST_INI_PASSWORD}.ini`,
+      TEST_API_TOKEN,
+      "backups/[redacted path]",
+    ],
+    [
+      "a token with no folder",
+      `${TEST_AWS_ACCESS_KEY}.mjs`,
+      TEST_AWS_ACCESS_KEY,
+      "[redacted path]",
+    ],
+    [
+      "an API key after an underscore",
+      `backups/prefix_${TEST_API_TOKEN}.mjs`,
+      TEST_API_TOKEN,
+      "backups/[redacted path]",
+    ],
+    [
+      "a Stripe key after an underscore",
+      `backups/old_${TEST_STRIPE_KEY}.mjs`,
+      TEST_STRIPE_KEY,
+      "backups/[redacted path]",
+    ],
+    [
+      "a Google key before an underscore",
+      `backups/${TEST_GOOGLE_KEY}_backup.mjs`,
+      TEST_GOOGLE_KEY,
+      "backups/[redacted path]",
+    ],
+    [
+      "a Google key before a hyphen in a folder name",
+      `backups/${TEST_GOOGLE_KEY}-prod/till.mjs`,
+      TEST_GOOGLE_KEY,
+      "backups/[redacted path]",
+    ],
+    [
+      "a password assignment",
+      `settings/PASSWORD=${TEST_INI_PASSWORD}.ini`,
+      TEST_INI_PASSWORD,
+      "settings/[redacted path]",
+    ],
+    // This character makes a terminal draw the rest of the warning right to left.
+    [
+      "a text-direction character",
+      "src/till\u202esjm.exe",
+      "\u202e",
+      "src/[redacted path]",
+    ],
+    // Windows cannot create a filename that contains a control character.
+    ...(process.platform === "win32"
+      ? []
+      : [
+          [
+            "a bell character",
+            "src/alert\u0007.mjs",
+            "\u0007",
+            "src/[redacted path]",
+          ] as const,
+        ]),
+  ] as const) {
+    it(`redacts a path holding ${name} from both sides of a blocking Stop`, () => {
+      withTempRepo((root) => {
+        writeFile(root, ".gitignore", ".goat-flow/\n");
+        installPostTurnHook(root);
+        writeFile(root, path, `// ${TEST_AWS_ACCESS_KEY}\n`);
+        for (const provider of ["claude", "codex"] as const) {
+          const { stdout, stderr } = launchRegisteredStop(root, provider);
+          // JSON escapes control characters, so check the decoded reply as well as the raw streams.
+          const reply = JSON.parse(stdout);
+          const shown = `${stdout}${stderr}${reply.systemMessage}${reply.reason}`;
+          assert.ok(!shown.includes(hidden));
+          assert.ok(shown.includes(` ${shownTarget}`), shown);
+        }
+      });
+    });
+  }
+
+  // Installed hooks cannot import the CLI's list, so this fails when the hook's own copy drifts from it.
+  it("hides the same unsafe characters that the CLI hides", () => {
+    assert.ok(
+      readFileSync("src/hooks/post-turn/scanner.mts", "utf8").includes(
+        `UNSAFE_PATH_CHARACTER =\n  /${UNSAFE_SINGLE_LINE_CHARACTER.source}/u;`,
+      ),
+    );
+  });
+
+  it("redacts a token in the path of a file it could not scan", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".gitignore", ".goat-flow/\n");
+      installPostTurnHook(root);
+      writeFile(
+        root,
+        `logs/${TEST_AWS_ACCESS_KEY}.txt`,
+        "ordinary text\n".repeat(80_000),
+      );
+      for (const provider of ["claude", "codex"] as const) {
+        const { stdout, stderr } = launchRegisteredStop(root, provider);
+        assert.ok(
+          !(stdout + stderr).includes(TEST_AWS_ACCESS_KEY),
+          `${provider} shows the token`,
+        );
+        assert.match(
+          stdout + stderr,
+          /oversized .* in logs\/\[redacted path\]/u,
+          `${provider}: ${stdout}${stderr}`,
+        );
+      }
+    });
+  });
+
+  it("keeps ordinary long and credential-related filenames readable", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".gitignore", ".goat-flow/\n");
+      installPostTurnHook(root);
+      for (const path of [
+        "docs/task-scheduling-and-other-long-file-names.md",
+        "src/reset-password-token.mjs",
+      ]) {
+        writeFile(root, path, `// ${TEST_AWS_ACCESS_KEY}\n`);
+        const { stdout } = launchRegisteredStop(root, "claude");
+        assert.ok(JSON.parse(stdout).systemMessage.includes(`in ${path}.`));
+        rmSync(join(root, path));
+      }
+    });
+  });
+
+  it("tells the claude owner how many other files hold a credential", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".gitignore", ".goat-flow/\n");
+      installPostTurnHook(root);
+      // Two credential families in one file still count as one place to look.
+      writeFile(
+        root,
+        "a.mjs",
+        `// ${TEST_AWS_ACCESS_KEY}\n// ${TEST_API_TOKEN}\n`,
+      );
+      writeFile(root, "b.mjs", `// ${TEST_AWS_ACCESS_KEY}\n`);
+      /**
+       * Ends a Claude turn in the repository as it stands now.
+       *
+       * @returns the message that the hook shows the owner
+       */
+      const warning = () =>
+        JSON.parse(launchRegisteredStop(root, "claude").stdout).systemMessage;
+      assert.match(warning(), /in a\.mjs and 1 other file\. /u);
+      writeFile(root, "c.mjs", `// ${TEST_AWS_ACCESS_KEY}\n`);
+      assert.match(warning(), /in a\.mjs and 2 other files\. /u);
+    });
+  });
+
+  it("shows the codex owner a credential found after twenty conflicts", () => {
+    withTempRepo((root) => {
+      writeFile(root, ".gitignore", ".goat-flow/\n");
+      installPostTurnHook(root);
+      for (let index = 10; index < 30; index += 1)
+        writeFile(root, `a${index}.txt`, CONFLICT_TEXT);
+      writeFile(root, "z.mjs", `// ${TEST_AWS_ACCESS_KEY}\n`);
+      const { decision, reason } = JSON.parse(
+        launchRegisteredStop(root, "codex").stdout,
+      );
+      assert.equal(decision, "block");
+      assert.match(reason, /z\.mjs.*revoke or rotate/iu);
+      assert.match(reason, /a10\.txt/u);
+    });
+  });
+});
+
+describe("registered Stop with an unfinished merge", () => {
+  for (const provider of ["claude", "codex", "antigravity"] as const) {
+    it(`ends the ${provider} turn with one unmerged-file warning`, () => {
+      withTempRepo((root) => {
+        writeFile(root, ".gitignore", ".goat-flow/\n");
+        installPostTurnHook(root);
+        writeUnmergedFile(root, "README.md", CONFLICT_TEXT);
+        for (const withBinary of [false, true]) {
+          if (withBinary) writeFile(root, "icon.glb", BINARY_GLB_HEADER);
+          const result = launchRegisteredStop(root, provider);
+          assert.equal(result.status, 0, result.stderr);
+          const reply = result.stdout.trim() ? JSON.parse(result.stdout) : {};
+          if (provider === "antigravity")
+            assert.deepEqual(reply, { decision: "allow" });
+          else assert.equal(reply.decision, undefined, result.stdout);
+          if (provider === "codex") assert.equal(result.stderr, "");
+          const warning =
+            provider === "codex" ? reply.systemMessage : result.stderr;
+          assert.equal(typeof warning, "string");
+          assert.equal((warning.match(/unmerged/giu) ?? []).length, 1, warning);
+          assert.match(
+            warning,
+            /Git reports 1 unmerged file\. Leave the conflict markers for the user to resolve\./u,
+          );
+          assert.equal(warning.includes("1 binary file checked"), withBinary);
+        }
+      });
+    });
+  }
+});
 
 describe("post-turn-safety hook: secret and marker detection", () => {
   it("removes the native scan workspace when the process exits", () => {
@@ -712,7 +998,6 @@ describe("post-turn-safety hook: secret and marker detection", () => {
 
 // The NUL bytes in this GLB header select the binary check even for an untracked file.
 const GLB_BYTES = Buffer.from([103, 108, 84, 70, 2, 0, 0, 0]);
-const CONFLICT_TEXT = "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> topic\n";
 const BINARY_WARNING =
   /binary files? checked for embedded secrets\. No findings\. Full text coverage unavailable\. No action required\./u;
 const SCRATCHPAD = ".goat-flow/scratchpad";
@@ -760,6 +1045,126 @@ describe("limited binary coverage", () => {
     GOAT_FLOW_HOOK_ADAPTER_VERSION: "1",
     GOAT_FLOW_HOOK_RESULT_PROTOCOL: "goat-flow.hook-result.v1",
   };
+
+  for (const fault of [
+    "timeout-rev-parse",
+    "timeout-untracked",
+    "expire-untracked",
+  ]) {
+    it(`keeps an empty scan incomplete on ${fault} without infrastructure recovery`, () => {
+      withTempRepo((root) => {
+        const { result, trace } = runWithGitClock(root, fault);
+        assert.equal(result.status, 2);
+        assert.match(String(result.stderr), /budget 60s exceeded/u);
+        assert.equal(trace.at(-1)?.name, fault.replace(/^[^-]+-/u, ""));
+        assert.deepEqual(stateRecords(root), []);
+      });
+    });
+  }
+
+  it("omits an unreliable file count when staged and working paths overlap on timeout", () => {
+    withTempRepo((root) => {
+      writeFile(root, "one.txt", "one change\n");
+      runGit(root, ["add", "one.txt"]);
+      const { result, trace } = runWithGitClock(root, "timeout-numstat");
+      assert.equal(trace.at(-1)?.name, "numstat");
+      assert.equal(result.status, 2);
+      assert.match(
+        String(result.stderr),
+        /scan incomplete.*budget 60s exceeded/u,
+      );
+      assert.doesNotMatch(String(result.stderr), /file\(s\) unscanned/u);
+    });
+  });
+
+  it(
+    "starts no Git blob copy if private staging used up the budget",
+    { skip: process.platform === "win32" },
+    () => {
+      withTempRepo((root) => {
+        writeFile(root, "scene.glb", GLB_BYTES);
+        runGit(root, ["add", "scene.glb"]);
+        const { result, trace } = runWithGitClock(root, "expire-before-copy");
+        assert.equal(result.status, 2);
+        assert.match(String(result.stderr), /budget 60s exceeded/u);
+        assert.ok(!trace.some((call) => call.name === "cat-file"));
+        assert.doesNotMatch(String(result.stderr), /temporary storage/u);
+      });
+    },
+  );
+
+  it(
+    "reports a timed-out staged copy as a budget failure",
+    { skip: process.platform === "win32" },
+    () => {
+      withTempRepo((root) => {
+        writeFile(root, "scene.glb", GLB_BYTES);
+        runGit(root, ["add", "scene.glb"]);
+        const { result, trace } = runWithGitClock(root, "timeout-cat-file");
+        assert.equal(trace.at(-1)?.name, "cat-file");
+        assert.equal(result.status, 2);
+        assert.match(String(result.stderr), /budget 60s exceeded/u);
+        assert.doesNotMatch(String(result.stderr), /temporary storage/u);
+      });
+    },
+  );
+
+  it("retains a blocking binary finding when the second index pass times out", () => {
+    withTempRepo((root) => {
+      writeFile(
+        root,
+        "scene.glb",
+        Buffer.from(`\0API_KEY=${TEST_API_TOKEN}\n`),
+      );
+      const { result, trace } = runWithGitClock(root, "timeout-index-2");
+      assert.equal(trace.at(-1)?.name, "index-2");
+      assert.equal(result.status, 2);
+      assert.match(String(result.stderr), /blocked API token/u);
+      assert.match(String(result.stderr), /budget 60s exceeded/u);
+      assert.doesNotMatch(String(result.stderr), /No action required/u);
+    });
+  });
+
+  for (const finding of [false, true]) {
+    it(`reports a managed verification timeout with ${finding ? "a finding" : "no findings"}`, () => {
+      withTempRepo((root) => {
+        writeFile(
+          root,
+          "scene.glb",
+          finding ? Buffer.from(`\0API_KEY=${TEST_API_TOKEN}\n`) : GLB_BYTES,
+        );
+        const { result, trace } = runWithGitClock(
+          root,
+          "timeout-index-2",
+          60,
+          managed,
+        );
+        assert.equal(result.status, 0);
+        assert.equal(trace.at(-1)?.name, "index-2");
+        const envelope = JSON.parse(String(result.stdout));
+        assert.equal(envelope.outcome, finding ? "block" : "incomplete");
+        assert.equal(
+          envelope.reasonCode,
+          finding ? "policy-blocked" : "coverage-incomplete",
+        );
+        assert.equal(envelope.coverage.status, finding ? "partial" : "none");
+        assert.equal(envelope.binaryFilesChecked, undefined);
+        assert.equal(envelope.execution.recovery, undefined);
+        assert.match(String(result.stderr), /budget 60s exceeded/u);
+        assert.doesNotMatch(
+          String(result.stdout) + String(result.stderr),
+          /No action required/u,
+        );
+        if (finding) assert.equal(envelope.findings[0].target, "scene.glb");
+        else
+          assert.match(
+            envelope.findings[0].message,
+            /budget 60s exceeded.*[Rr]etry/u,
+          );
+        assert.deepEqual(stateRecords(root), []);
+      });
+    });
+  }
 
   it("reports completed checks without claiming full repository coverage", () => {
     withTempRepo((root) => {
@@ -919,37 +1324,8 @@ describe("limited binary coverage", () => {
       commitAll(root, "ignore local hook state");
       installPostTurnHook(root);
       writeFile(root, "asset.glb", GLB_BYTES);
-      // Inherited hook settings could select another provider mode, so each launch starts without them.
-      const env = Object.fromEntries(
-        Object.entries(process.env).filter(
-          ([key]) => !key.startsWith("GOAT_FLOW_"),
-        ),
-      );
-      const hooks = join(root, ".goat-flow/hooks");
-      /** Spawns the Stop hook once in the given mode through the launcher, as a first stop or a repeated one. */
-      const launch = (mode: string, isActive: boolean, turn = "turn") => {
-        // Each mode uses its own session so one replay record cannot serve the other.
-        const payload = {
-          session_id: mode,
-          turn_id: turn,
-          hook_event_name: "Stop",
-          stop_hook_active: isActive,
-        };
-        const result = spawnSync(
-          process.execPath,
-          [
-            join(hooks, "run-hook.mjs"),
-            ".goat-flow/hooks/post-turn-safety.mjs",
-            mode,
-          ],
-          { cwd: root, encoding: "utf8", env, input: JSON.stringify(payload) },
-        );
-        assert.equal(result.error, undefined, String(result.error));
-        return result;
-      };
-
       const legacy = [false, true, true].map((flag) =>
-        launch("post-turn", flag),
+        launchRegisteredStop(root, "claude", flag),
       );
       const legacyText = legacy.map((result) => result.stderr).join("\n");
       assert.deepEqual(
@@ -959,8 +1335,6 @@ describe("limited binary coverage", () => {
       );
       assert.match(legacy[2]?.stderr ?? "", BINARY_WARNING);
 
-      const codexMode =
-        "codex:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000";
       rmSync(join(root, "asset.glb"));
       const assets = [
         ...Array.from({ length: 12 }, (_, i) => `landscapes/${i}.webp`),
@@ -976,9 +1350,9 @@ describe("limited binary coverage", () => {
       assert.match(breakdown, /2 WOFF2/u);
       assert.match(breakdown, /1 PNG/u);
       const replies = [
-        launch(codexMode, false),
-        launch(codexMode, true),
-        launch(codexMode, false, "next"),
+        launchRegisteredStop(root, "codex", false),
+        launchRegisteredStop(root, "codex", true),
+        launchRegisteredStop(root, "codex", false, "next"),
       ].map((result) => {
         assert.equal(result.status, 0, result.stderr);
         assert.equal(result.stderr, "");

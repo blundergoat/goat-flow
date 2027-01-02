@@ -1,6 +1,5 @@
 # Copilot Instructions - v1.22.0 (2026-12-19)
-goat-flow is an AI coding agent harness and local dashboard built with TypeScript, Markdown, Node.js hooks and Bash checks. Design for Context, Constraints, Verification, Recovery and the Feedback loop.
-This repo is the controlling workspace for framework code. The dashboard and CLI run `audit` and `quality` against the selected target project. Keep project-specific harness content there.
+goat-flow is an AI coding agent harness and local dashboard built with TypeScript, Markdown, Node.js hooks and Bash checks. Design for Context, Constraints, Verification, Recovery and the Feedback loop. This repo is the controlling workspace for framework code. The dashboard and CLI run `audit` and `quality` against the selected target project. Keep project-specific harness content there.
 
 ## Truth Order
 User's explicit instruction (this session) > the active repository instruction contract > `.goat-flow/architecture.md` and accepted decisions > skills / templates (on-demand).
@@ -45,10 +44,10 @@ npm run check:touched # Working-tree content, including deletions and both renam
 npm test
 bash scripts/preflight-checks.sh
 ```
-Use Git Bash on Windows. If `check:touched` skips a required `npm run typecheck`, run it separately. Always run owning suites and preflight.
+Use Git Bash on Windows. If `check:touched` skips a required `npm run typecheck`, run it separately. Always run owning suites and preflight. The command guards refuse some ordinary forms. Send each heredoc command in its own call. If you need to run a saved script, use a separate call. Delete your own scratch folder by relative path, e.g. `cd <parent> && rm -r scratchpad/<name>`. Put variables in double quotes after `timeout` and in `gh api` paths. Save output to a file and use `node -e '...' < file`, not a pipe.
 When testing local CLI changes, use `node --import tsx src/cli/cli.ts` in place of `goat-flow`. Check learning entries with `node --import tsx src/cli/cli.ts stats --check`.
 For releases use `bash scripts/bump-version.sh <ver>` and run `npm run test:full` before publishing.
-Run `npm run generate:hook-runtime` to rebuild and sync `.mjs` hooks. After manual mirror copies, run `npm run refresh:install-records`. For hook availability run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`. After policy changes or before release use `--self-test=full` per `.goat-flow/skill-docs/playbooks/hook-policy-testing.md`.
+Run `npm run generate:hook-runtime` to rebuild and sync `.mjs` hooks. After manual mirror copies, run `npm run refresh:install-records`. For hook availability run `node .goat-flow/hooks/deny-dangerous.mjs --self-test=smoke` and `node .goat-flow/hooks/deny-git-mutations.mjs --self-test=smoke`. After policy changes or before release run the `workflow/hooks/` copies with `--self-test=full` per `.goat-flow/skill-docs/playbooks/hook-policy-testing.md`.
 
 ## Execution Loop: READ → SCOPE → ACT → VERIFY
 For `goat-*` skills, Step 0 replaces READ and selects mode and depth. Apply SCOPE before writes. Resume at ACT after Step 0 or a gate release. Write only when the mode or user permits it. Ask First still applies. `goat-debug` D3 requires explicit fix approval.
@@ -58,11 +57,12 @@ MUST read relevant files before changes, including all docs describing the same 
 - Use INDEX-first retrieval across `.goat-flow/learning-loop/{footguns,lessons,patterns}/INDEX.md`. Include `.goat-flow/learning-loop/decisions/INDEX.md` for architecture, policy or setup. Cap results at 13 rows across indexes. Refine at 13, inspect at most 12 and never load a whole index.
 - Open source entries only on candidate hits. Reword a zero-hit search once, then record a miss. You may grep bucket files only after the INDEX pass or on a known retrieval miss.
 - Recursive searches under `.goat-flow/` that need ignored plans/logs must use `command grep -rn --exclude-dir=.git --exclude-dir=scratchpad --exclude-dir=evals <pattern> .goat-flow/`. Drop `--exclude-dir=evals` for evaluation history or exhaustive log searches. The usual gitignore-aware search tools (including ripgrep defaults, `git grep`, and harness search shims) omit ignored local state.
-- For URLs, local HTML, localhost, screenshots or browser-visible behaviour, follow `.goat-flow/skill-docs/playbooks/browser-use.md` first. Run `command -v browser-use || command -v browser-use-python`. Run `browser-use --version` then `browser-use --help` only if the CLI exists. If only the wrapper exists, use the playbook's Python import check. Ask before installing or use manual evidence.
+- For URLs, local HTML, localhost, screenshots or browser-visible behaviour, start with `.goat-flow/skill-docs/playbooks/browser-use.md` → Availability Check. Use the paths it finds and follow the detected interface. If only the wrapper exists, use the playbook's Python import check. Ask before installing or use manual evidence.
 - Before declaring any tool or capability unavailable, read the matching playbook in `.goat-flow/skill-docs/playbooks/` and run its "Availability Check" verbatim. Tools at `~/.local/bin/` count.
 - Prose surfaces route the same way before writing. In each case the trigger is touching the surface, not the request naming it.
   - `CHANGELOG.md` needs `changelog.md` and release notes need `release-notes.md`. For ordinary README prose, `docs/`, PR/issue text and learning-loop entries, you need `writing-human-facing-prose.md`.
   - README discovery rows, skills, playbooks, the shared preamble and conventions, instructions and hook messages need `writing-agent-facing-instructions.md`.
+- Before planning, designing, building, changing, reviewing or testing a web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md`. Include labels, controls, layouts and flows. Skip capture-only requests.
 - Before creating, changing, reviewing, consolidating, moving, or pruning tests, read `.goat-flow/skill-docs/playbooks/test-selection.md`.
 
 ### SCOPE
@@ -72,7 +72,7 @@ MUST read relevant files before changes, including all docs describing the same 
 
 ### ACT
 For edits or multi-step work, declare `State: [MODE] | Goal: [one line] | Exit: [condition] | Milestone: [path or none] | Receipt: [open, stopped or none]`
-- **Plan** - `goat-plan` File-Write may create gitignored milestones. Committed files require explicit approval. Exit on LGTM.
+- **Plan** - `goat-plan` File-Write may create gitignored milestones. Committed files require explicit approval. For a plan-only request, exit on LGTM; a build request continues.
 - **Implement** - edit in bounded batches. If no edits by the checkpoint, report or re-scope.
 - **Explain** - no edits unless asked. **Debug** - diagnose with file and anchor first, fix only after human review. **Review** - investigate before accepting suggestions.
 - For milestone work, load `goat-plan`. After authorisation and activation, run `goat-flow plans time start <milestone-file> --category <product|proof|other>` before the first in-scope read or action, including on resume. Run `goat-flow plans time stop <milestone-file>` before waiting for human input or approval. Add `--finalize` after verification, before handoff. The CLI writes measured `Actual`. Never invent it.
@@ -82,7 +82,7 @@ For edits or multi-step work, declare `State: [MODE] | Goal: [one line] | Exit: 
 ### VERIFY
 Run `shellcheck` for changed shell scripts and check references after renames. Milestone ticks are Definition of Done gate (7).
 - Reconcile the write allowlist, starting dirty paths, session write paths, and final changed state before delivery.
-- A new in-scope write is deliverable. A new out-of-scope write requires the agent to stop and obtain human approval for the expanded scope before delivery.
+- A new in-scope write is deliverable. A learning-loop entry required by Definition of Done gate (4), with its regenerated `INDEX.md`, is in scope. A new out-of-scope write requires the agent to stop and obtain human approval for the expanded scope before delivery.
 - Do not attribute a starting dirty path to this session unless the session also recorded writing it. Preserve other writers' hunks in approved files.
 - Diagnose failure causes before calling them external; an untouched consumer may depend on changed code. Keep mandatory failures visible; touched checks never replace a failed required gate.
 - **Stop-the-line:** Stop the line when tests break, builds fail or behaviour regresses. Preserve evidence. Diagnose isolated failures within scope and re-plan before continuing. Wait for human direction if failure crosses docs or contracts, breaks references, invalidates evidence or requires more write paths. Rewind after two corrections on the same approach.
@@ -95,7 +95,7 @@ Run `shellcheck` for changed shell scripts and check references after renames. M
 The red-flags above name WHAT not to claim. Apply `.goat-flow/skill-docs/skill-preamble.md` (search: `Rationalisations to reject`) before completion or fix claims.
 
 ## Definition of Done
-Checkpoint after compaction or 15+ turns. Recommend a fresh thread before unrelated work.
+Checkpoint after compaction. Recommend a fresh thread before unrelated work.
 1. Verify lint, type checks and owning tests. Use `npm run typecheck` for source `.ts` and `.mts`. Files under `test/` are excluded from lint and typecheck, so run their owning suite.
 2. Check cross-references.
 3. Confirm all boundary changes were approved.
@@ -114,11 +114,11 @@ Before editing an artifact, read its directory's `README.md` for the format. Cha
 |----------|------|
 | Learning loop | `.goat-flow/learning-loop/footguns/`, `.goat-flow/learning-loop/lessons/`, `.goat-flow/learning-loop/patterns/`, `.goat-flow/learning-loop/decisions/` |
 | Skill reference (meta) | `.goat-flow/skill-docs/` (skill-preamble.md on every skill invocation; skill-conventions.md on full-depth) |
-| Skill playbooks (tools) | `.goat-flow/skill-docs/playbooks/` (README index; read for named tool/discipline asks and before declaring unavailable) |
+| Skill playbooks (tools) | `.goat-flow/skill-docs/playbooks/` (README index; read when a tool or discipline is named or its surface touched, and before declaring unavailable) |
 | Orientation | `.goat-flow/architecture.md`, `.goat-flow/code-map.md`, `.goat-flow/glossary.md` |
 | Installed skills (runtime mirror) | `.github/skills/` |
 | Workflow | `workflow/skills/` (canonical), `workflow/setup/`, `workflow/evaluation/` and packaged scanner rules in `workflow/security/` |
-| Hooks | Follow generated file headers to `src/hooks/` or the generator in `scripts/`. Edit hand-maintained files in `workflow/hooks/`. Sync .cjs files and `workflow/hooks/deny-dangerous/corpus.json` separately to `.goat-flow/hooks/`. Registrations in `.github/hooks/hooks.json` |
+| Hooks | Follow generated file headers to `src/hooks/` or the generator in `scripts/`. Edit hand-maintained files in `workflow/hooks/`. Sync .cjs files separately to `.goat-flow/hooks/`. Keep `workflow/hooks/deny-dangerous/corpus.json` in the framework. Regenerate both smoke copies with node `scripts/check-hook-parity.mjs` --write-smoke, then run npm run refresh:install-records. Registrations in `.github/hooks/hooks.json` |
 | CLI, dashboard, scripts and docs | `src/cli/`, `src/dashboard/`, `scripts/`, `docs/` |
 | Config and optional security policy | `.goat-flow/config.yaml`, `.goat-flow/security-policy.md` (read policy when present) |
 | Session logs, workspace | `.goat-flow/logs/sessions/`, `.goat-flow/plans/` |

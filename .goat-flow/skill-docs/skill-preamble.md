@@ -13,7 +13,7 @@ Goat-* Step 0 replaces READ and selects depth. SCOPE gates writes by mode or app
 
 ## Report-Only Skill Contract
 
-`/goat-critique`, `/goat-review`, `/goat-qa`, and `/goat-security` are report-only by default: findings and required gitignored artifacts. They MUST NOT mutate the target artifact or committed files without a separate apply, edit, update, fix, or implement instruction. `/goat-qa` may also run the target project's existing checks; they may create their usual untracked outputs. Stop and report changes to tracked files or to any untracked file that existed before the first check.
+`/goat-critique`, `/goat-review`, `/goat-qa`, and `/goat-security` are report-only by default: findings and required gitignored artifacts. They MUST NOT mutate the target artifact or committed files without a separate apply, edit, update, fix, or implement instruction, except fixes `/goat-critique` permits in the same request. `/goat-qa` may also run the target project's existing checks; they may create their usual untracked outputs. Stop and report changes to tracked files or to any untracked file that existed before the first check.
 
 ## Durable Local Text Redaction
 
@@ -23,19 +23,20 @@ Narrative records: session, handoff, critique, review, quality, security, or exp
 
 **Bug-report exception:** fresh reports, explicitly authorized revisions and their index rows use the selected plan's `investigation-notes/` per `github-bug-issues.md` → Saving a report.
 
-The hash-only `redactEvidenceText` API is not a readable scrubber. Redaction reduces leakage; it is neither DLP nor secret review.
+The hash-only `redactEvidenceText` is not a readable scrubber. Redaction reduces leakage; it is neither DLP nor secret review.
 
-Bounded temporary machine diagnostics retain schema until sanitized extraction; they are neither durable narrative nor proof. Binary captures need separate review; prose redaction cannot inspect pixels. Source, code, and configuration use scoped editing/validation, not prose redaction.
+Bounded temporary machine diagnostics retain schema until sanitized extraction, never as durable narrative or proof. Binary captures need separate review. Source, code, and configuration use scoped editing/validation, not prose redaction.
 
 ## Severity Scale
 
 SECURITY > CORRECTNESS > INTEGRATION > PERFORMANCE > STYLE
 
-Order by severity, not discovery order.
+Order by severity, not discovery.
 
 ## Engineering Standards
 
 - NEVER suppress linter warnings or bypass types without a same-line `-- rationale` naming the load-bearing reason
+- Before edits, reviews, tests or tool use, open matching playbooks in `.goat-flow/skill-docs/playbooks/README.md` even if unrequested. URLs, localhost and other browser-visible work use `.goat-flow/skill-docs/playbooks/browser-use.md` → Availability Check.
 - Read surrounding files; keep edits surgical, idiomatic, and convention-aligned
 - Before editing a budgeted file (`line_target`, `line-limits`), state its count/threshold; if over, name the gap before adding content
 - Human-read reports, `ISSUE.md`, milestone and testing-plan narrative, decisions, learning entries, releases, and changelog text follow `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md`; fixed schema fields, exact paths, commands, approved requirements and acceptance/proof/verification/exit criteria, task/proof checklists, tables, catalogues, and deliberate control repetition stay exempt
@@ -43,7 +44,6 @@ Order by severity, not discovery order.
 ## Evidence Standard
 
 - Live findings and durable learning artifacts MUST cite `file` plus a grep-friendly semantic anchor (`(search: "pattern")`, function, or unique string); never line numbers.
-- For URL, local HTML, localhost, screenshot, rendered UI, or browser-visible work, read `.goat-flow/skill-docs/playbooks/browser-use.md` and run `command -v browser-use || command -v browser-use-python` before declaring automation unavailable.
 - Never fabricate paths, symbols, or content; re-read each cited file and anchor before presenting findings.
 - Tag evidence quality: **OBSERVED** (verified) | **INFERRED** (name missing proof) | **UNVERIFIED** (cannot re-read) | **HUMAN-PENDING: \<what needs checking\>**.
 - Cross-skill codes (e.g. S-03, Q2, A.F3) include the source path on first use.
@@ -75,7 +75,7 @@ Mid-implementation proof MUST name a command or smoke check.
 Before completion/fix/"passing" claims:
 
 1. **Identify** the exact command, reproduction, diff, or artifact.
-2. **Run** it fresh this session, never from recall or a prior turn.
+2. **Run** it this session, after the last change it covers, never from recall.
 3. **Read** all output, the process exit code, and every parsed result row.
 4. **Verify** it proves this claim, not an adjacent one.
 5. **Cite** `file + semantic anchor`, a durable-artifact anchor, or the literal command pass/fail line.
@@ -141,7 +141,7 @@ After five Step 0 reads, checkpoint. Planning/interview questions: load `skill-c
 
 ## Availability Check
 
-Before external tools, check installation/authentication with `command -v <tool>`, `gh auth status`, browser diagnostics, or the relevant audit.
+Before external tools, check installation/authentication with the playbook's Availability Check, `command -v <tool>`, or `gh auth status`.
 
 If unavailable, ask before installing, use manual evidence, or record `<tool>-unavailable`. Never claim uncaptured output.
 

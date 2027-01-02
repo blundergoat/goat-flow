@@ -1,11 +1,11 @@
 ---
 category: deny-shell
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-26
 ---
 
-Command-grammar and parser traps in the deny hook: how a command string is split into segments, stages, substitutions, and heredoc bodies before any policy runs. A miss here silently un-guards every policy layered on top.
+Command-grammar and parser traps in the deny hook: how a command string is split into segments, stages, and substitutions before any policy runs. Heredoc bodies are in `deny-heredocs.md`. A miss here silently un-guards every policy layered on top.
 
-Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
+Sibling buckets: `deny-heredocs.md`, `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 
 ## Footgun: Command-segment splitter must track substitution depth, not just quotes
 
@@ -41,37 +41,6 @@ Sibling buckets: `deny-interpreters.md`, `deny-secrets.md`, `deny-writes.md`.
 **Why it happens:** Top-level input is split before each segment is checked, but a recursive path that calls the raw segment checker sees the nested string as one segment. If it starts with a read-only verb such as `echo`, the whitelist returns before the destructive segment is inspected.
 
 **Evidence:** Pre-fix `--self-test=full` returned `FAIL [bash -c semicolon dangerous]: expected 2, got 0`, `FAIL [bash -c and-chain dangerous]: expected 2, got 0`, and `FAIL [bash -c semicolon git push]: expected 2, got 0`. `src/hooks/policy-evaluation.mts` (search: `checkPolicyCommandSegments`) recurses through the splitter; `src/hooks/deny-dangerous/patterns-shell.mts` (search: `rmHasRecursive`) owns recursive deletion and shell-execution policy; `workflow/hooks/deny-dangerous/corpus.json` (search: `bash -c chained rm`), (search: `rm behind ; inside subst`), and (search: `rm -rf`) lock the blocks. Current Node owner: `src/hooks/policy-segments.mts` (search: `export function splitPolicyCommandSegments`).
-
----
-
-## Footgun: Heredoc masking can hide executable shell lines
-
-**Status:** active | **Created:** 2026-05-25 | **Evidence:** ACTUAL_MEASURED
-**Severity:** SECURITY
-**Incident count:** 8 | **Latest occurrence:** 2026-10-19
-
-**Prevention:**
-1. Decide "is the body inert?" with an allowlist of safe consumers, never a blocklist of shells. Mask a quoted heredoc body only when every command in the continuation-joined opener pipeline, including every `<(...)`/`>(...)` interior, is a known non-shell consumer (cat, grep, sed, awk, jq, python, php, node, psql, and similar). Shells, `xargs`/`parallel`, `source`/`.`, `read`/`mapfile`, control keywords, `ssh`, and unknown commands leave the body inspectable. A masking false positive is recoverable ("run manually"); a masking miss is a silent bypass.
-2. Ask "what executes this body?", not "what is the first word?". A stdin dispatcher running a shell, or a shell anywhere downstream of a pipe or process substitution, makes the body shell. Never let the chain-count cap be the only thing blocking a hidden body.
-3. Every masking edit tests both sides: inert report data is allowed, shell-fed bodies stay inspectable, and commands after `<<-` tab-indented delimiters are scanned. Self-test helpers exercise the same path as runtime, including the 50-segment cap.
-4. Keep workflow, `scripts/`, and installed hook mirrors byte-identical after heredoc edits.
-5. Find the opener as Bash reads it, not with a regex over the raw line. Here-strings, quoted or commented `<<'x'` text, CRLF or concatenated delimiters and arithmetic shifts are not quoted heredocs; when in doubt, leave every later body visible.
-
-**Symptoms:** Masking quoted heredoc bodies fixes false positives on inert JSON and prose but bypasses policy whenever the masker's idea of "inert" is wrong. A `<<-` terminator not recognised left a later `rm -rf /` masked; a 60-line inert `python - <<'PY'` body counted as 60 segments and tripped `Command has more than 50 chained segments`; and `xargs -I{} bash -c '{}' <<'X'`, `while read l; do bash -c "$l"; done <<'X'`, `source /dev/stdin <<'X'`, a `cat <<'X' \` line continued into `| bash`, `b"ash"`, `read x <<'X' ... X; bash -c "$x"`, and `cat > >(bash) <<'X'` each masked a body holding `rm -rf /` at some point. On 2026-10-19 the shipped hooks still allowed `rm -rf /` on the line after `cat <<<'x'`, `echo "<<'x'"`, `true # <<'x'`, `cat <<'EO'"F"` or a CRLF opener: the opener regex matched text Bash never reads as a heredoc.
-
-**Why it happens:** The guardrail parser is a policy parser, not Bash. It preserves the opener, ignores safe quoted bodies for chain counting, and resumes after the real delimiter, but it cannot decide statically whether a body written to a file is later executed, so opener analysis is the only lever, and every "is it a shell?" blocklist proved incomplete.
-
-**Evidence:** `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `SAFE BY DEFAULT`) is `heredoc_body_is_inert`, the allowlist masker that replaced the blocklist on 2026-06-06. `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `Join bash line-continuations`), (search: `Collapse the whole inert body`), (search: `Process substitutions route the body`) joins split openers, emits one placeholder per inert body, and inspects process-substitution interiors before masking. `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/guard-runtime.sh` (search: `cannot fork-DoS the masker`), (search: `count_substitution_openers "$scan"`), (search: `policy-parser DoS`) caps pipeline segments at 64, counts substitution openers fork-free, and blocks above 32 openers before the recursive walk; `cat <(:) <(:) ...` with 300 substitutions had taken about 10s to SIGTERM. `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/deny-dangerous-self-test.sh` (search: `Heredoc body must not inflate`), (search: `Stdin dispatchers`), (search: `Allowlist masker`), `workflow/hooks/deny-dangerous/corpus.json` (search: `many heredoc process substitutions block fast`), (search: `parser-DoS cap`) covers these limits. Accepted scope limit, user decision 2026-06-06: an allowlisted interpreter or client still runs the body as its own language, including shell escapes (`os.system`, `sed e`, awk `system()`, `psql` `\!`). deny-dangerous guards shell, not interpreter languages, and the self-test marks these `expect_allow` at `workflow/hooks/deny-dangerous/corpus.json` (search: `ACCEPTED scope`) so a future reviewer does not "fix" them and regress long SQL or sed scripts. The native port `src/hooks/policy-heredoc.mts` (search: `findConfirmedQuotedHeredocs`) masks only bodies an independent Bash-style scan confirms, and `test/unit/hook-policy-primitives.test.ts` (search: `not a real quoted heredoc`) keeps eleven bypass shapes visible. By user decision the shipped Bash masker stays unchanged until cutover.
-
-**Incident ledger:** the original incident is the `<<-` terminator miss on 2026-05-25.
-
-- **Recurrence 2026-06-06 (chain cap):** An inert body inflated the chain cap.
-- **Recurrence 2026-06-06 (dispatchers):** `xargs`/`parallel` dispatchers were masked because only a direct shell first word or `| shell` counted as executing.
-- **Recurrence 2026-06-06 (widened blocklist):** A widened blocklist adding `source`, `.`, and command-position shells was still bypassed in review with line continuations, quote reconstruction, `command`/`exec` wrappers, and `read`/`mapfile` handoff.
-- **Recurrence 2026-06-06 (allowlist flip):** The allowlist flip.
-- **Recurrence 2026-06-06 (process substitution):** Process-substitution routing plus cap tuning, pipeline 32 to 64 and substitution 64 to 32, so that worst-case allowed time bounds near 2.4s.
-- **Recurrence 2026-06-07:** The process-substitution fork-DoS bound.
-- **Recurrence 2026-10-19:** Opener-regex bypasses found while porting the masker.
 
 ---
 

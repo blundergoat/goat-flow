@@ -1,6 +1,6 @@
 ---
 category: powershell
-last_reviewed: 2026-10-29
+last_reviewed: 2026-12-22
 ---
 
 ## Footgun: PowerShell tool ownership needs native command inspection
@@ -50,3 +50,18 @@ last_reviewed: 2026-10-29
 **What happened:** A parenthesized GitHub write was refused alone but allowed after a harmless if statement. The syntax check exempted the whole input when it began with if, and the later segment reached ordinary verb checks without expression admission. An inert destructive-command probe showed the same gap.
 
 **Evidence:** `src/hooks/policy-segments.mts` (`hasUninspectedPowerShellExpression`, `isUninspectedPowerShellSegment`); `src/hooks/policy-evaluation.mts` (`checkPolicyCommandSegments`); `test/unit/hook-policy-evaluation.test.ts` (search: `if ($true) { Write-Output Ready }; Write-Output (gh pr create --fill)`).
+
+## Footgun: Redirected native stderr stops a Windows PowerShell 5.1 script
+
+**Status:** active | **Created:** 2026-12-22 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Run native commands under `$ErrorActionPreference = 'Continue'` when their stderr is redirected and the script supports Windows PowerShell 5.1.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Keep that setting when you simplify or replace a PowerShell helper. Test the call in Windows PowerShell 5.1 with a stub command that writes to stderr and exits non-zero, and check that the script reaches its next step.
+
+**Symptoms:** With the `py` launcher installed and Python 3.13 missing, the browser tools installer stopped with `NativeCommandError` and never tried 3.12 or 3.11.
+
+**Why it happens:** Under `Stop`, Windows PowerShell 5.1 treats redirected native stderr as a terminating error, even with `2>$null`. The earlier installer ran these calls under `Continue`; a rewrite dropped the helper that did so. No CI job runs this script on Windows, so a PR review caught it.
+
+**Evidence:** `scripts/install-browser-tools.ps1` (search: `turns redirected native stderr into a terminating error`). On 2026-12-22, a stub launcher reproduced the stop in PowerShell 5.1.26100, and the fixed lookup went on to 3.12.

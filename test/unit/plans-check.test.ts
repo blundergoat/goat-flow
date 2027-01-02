@@ -140,7 +140,9 @@ describe("plans check: milestone readiness", () => {
           statusReason: "Waiting for the provider capture before resuming.",
         }),
       },
-      expected: ["waiting: M01 | status blocked"],
+      expected: [
+        "waiting: M01 | status blocked: Waiting for the provider capture before resuming.",
+      ],
     },
     {
       name: "prints nothing for finished or dropped work",
@@ -263,6 +265,102 @@ describe("plans check: milestone readiness", () => {
       }
     });
   }
+});
+
+describe("plans check: report order", () => {
+  /** Write one temporary plan, check it with default settings and return what its author reads, line by line. */
+  function reportLines(files: Record<string, string>): string[] {
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-order-"));
+    try {
+      const result = runPlansCheck(writeCheckPlan(root, files));
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      return result.stdout.split("\n");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  // Two competing Status lines leave the state unknown, so no row may call that milestone active above a line that calls it unreadable.
+  it("does not call a milestone active when its Status lines disagree", () => {
+    const lines = reportLines({
+      "M01-first.md":
+        canonicalMilestoneBody({
+          title: "M01: First",
+          status: "in-progress",
+        }) + "\nStatus: complete\n",
+      "M02-next.md": canonicalMilestoneBody({ title: "M02: Next" }),
+    });
+    assert.equal(
+      lines[0],
+      "waiting: M02 | cap 1 may be full: M01 (status invalid)",
+    );
+  });
+
+  it("names work awaiting approval, then what it holds up, before any estimate", () => {
+    const lines = reportLines({
+      "M01-review.md": canonicalMilestoneBody({
+        title: "M01: Review",
+        status: "human-verification-pending",
+      }),
+      "M02-next.md": canonicalMilestoneBody({ title: "M02: Next" }),
+    });
+    assert.deepEqual(lines.slice(0, 2), [
+      "active: M01 (human-verification-pending)",
+      "waiting: M02 | cap 1 full: M01 (human-verification-pending)",
+    ]);
+    assert.match(lines[2] ?? "", /^M01-review\.md: ~2 min/u);
+  });
+
+  // The owner pasted a token and coloured terminal output into the reason. The report explains the wait without repeating either, and nothing is active.
+  it("puts ready work above blocked work and prints a safe reason for the block", () => {
+    const token = `ghp_${"a1b2".repeat(9)}`;
+    const lines = reportLines({
+      "M01-stuck.md": canonicalMilestoneBody({
+        title: "M01: Stuck",
+        status: "blocked",
+        statusReason: `Waiting for access;\u001b[31m ${token} was\u202erefused.`,
+        dependsOn: "M02",
+      }),
+      "M02-next.md": canonicalMilestoneBody({ title: "M02: Next" }),
+    });
+    assert.deepEqual(lines.slice(0, 2), [
+      "ready: M02",
+      "waiting: M01 | status blocked: Waiting for access; [31m [REDACTED:token] was refused.; needs M02 (not-started)",
+    ]);
+    assert.match(lines[2] ?? "", /^M01-stuck\.md: ~2 min/u);
+    assert.doesNotMatch(lines.join("\n"), /^active:|ghp_/mu);
+  });
+
+  // The owner pasted coloured terminal output into an Actual explanation. Each state prints its words without recolouring or reordering the row.
+  it("prints an Actual explanation without its pasted terminal codes", () => {
+    const pasted = "lost\u001b[31m the\u009b2J span\u202e.";
+    const explained = {
+      incomplete: `incomplete: ${pasted}`,
+      unavailable: `unavailable: ${pasted}`,
+      retrospective: `retrospective: ~2 min agent-time (1 product / 1 proof / 0 other) - ${pasted}`,
+    };
+    // States with and without minutes build the row differently, so both kinds are checked.
+    for (const [state, actual] of Object.entries(explained)) {
+      const row = reportLines({
+        "M01-done.md": canonicalMilestoneBody({
+          title: "M01: Done",
+          status: "in-progress",
+        }).replace("Effort estimate:", `Actual: ${actual}\nEffort estimate:`),
+      }).find((line) => line.startsWith("M01-done.md:"));
+      assert.ok(row, state);
+      assert.ok(row.includes(`actual: ${state}`), row);
+      assert.ok(row.endsWith(" - lost [31m the 2J span ."), row);
+    }
+  });
+
+  it("names the next legacy milestone before the note about missing estimates", () => {
+    const lines = reportLines({
+      "M01-legacy.md":
+        "# M01: Legacy milestone\nStatus: not-started\n\n## Tasks\n\n- [ ] Ship it\n",
+    });
+    assert.equal(lines[0], "ready: M01");
+    assert.match(lines[1] ?? "", /^no effort estimates found/u);
+  });
 });
 
 describe("plans check: dependency validity", () => {
@@ -418,6 +516,27 @@ describe("plans check: dependency validity", () => {
       }
     });
   }
+  // A mark pasted after a valid Status is invisible, so the author can only find it when the error spells it out.
+  // It writes a plan with such a Status and runs the CLI on it.
+  it("spells out invisible characters in an unsupported Status", () => {
+    const status = "in-progress\u200e\u001b[31m\u009b2J";
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-status-text-"));
+    try {
+      const plan = writeCheckPlan(root, {
+        "M01-first.md": canonicalMilestoneBody({ status }),
+      });
+      const lines = runPlansCheck(plan, "--strict").stdout.split("\n");
+      assert.ok(
+        lines.includes(
+          "error: M01-first.md: unsupported status `in-progress\\u200e\\u001b[31m\\u009b2j`",
+        ),
+        lines.join("\n"),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("retains join advice when only a title is invalid", () => {
     const root = mkdtempSync(join(tmpdir(), "goat-flow-title-join-"));
     try {
@@ -479,7 +598,7 @@ describe("plans check: effort arithmetic and plan shapes", () => {
   // So every combination below must reproduce this one strict report.
   const capOneTranscript = {
     stdout:
-      'M18-go.md: ~2 min (1 product / 1 proof / 0 other)\nM19-php.md: ~2 min (1 product / 1 proof / 0 other)\nM20-join.md: ~2 min (1 product / 1 proof / 0 other)\nwaiting: M20 | needs M18 (in-progress), M19 (in-progress); cap 1 full: M18 (in-progress), M19 (in-progress)\nplan: 6 min estimated - mix 50% product / 50% proof / 0% other (rough guide ~70/20/10)\nadvisory: plan mix drifts more than 15 percentage points from the rough ~70/20/10 guide - check for duplicated proof or missing verification; keep and explain the mix when task risk warrants it\ncalibration: uncalibrated - 0 of 3 eligible measured samples\nband coverage: 0 of 0 inside (n/a) - 0 below, 0 above; median width n/a\nplan total: unavailable over 0 measured\nwork-unit calibration: uncalibrated - 0 of 3 eligible measured samples with countable bases\nforecast rule: historical p10/p90; nominal span 80 percentage points is not a future coverage promise\nrule coverage: scored 0 of 0 eligible work-unit samples; no score (n/a); skipped 0 insufficient history, 0 missing completion time\nadvised rates: 0.50-2.50-6.00 min/unit - default; no owning project\nwarning: M18-go.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M18-go.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nwarning: M19-php.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M19-php.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nwarning: M20-join.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M20-join.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nerror: plan: multiple active milestones: M18, M19\n',
+      'active: M18 (in-progress)\nactive: M19 (in-progress)\nwaiting: M20 | needs M18 (in-progress), M19 (in-progress); cap 1 full: M18 (in-progress), M19 (in-progress)\nM18-go.md: ~2 min (1 product / 1 proof / 0 other)\nM19-php.md: ~2 min (1 product / 1 proof / 0 other)\nM20-join.md: ~2 min (1 product / 1 proof / 0 other)\nplan: 6 min estimated - mix 50% product / 50% proof / 0% other (rough guide ~70/20/10)\nadvisory: plan mix drifts more than 15 percentage points from the rough ~70/20/10 guide - check for duplicated proof or missing verification; keep and explain the mix when task risk warrants it\nadvised rates: 0.50-2.50-6.00 min/unit - default; no owning project\nwarning: M18-go.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M18-go.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nwarning: M19-php.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M19-php.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nwarning: M20-join.md: legacy-compatible plain-language problem section is missing; expected "## What problem are we solving or ## The problem"; received "no matching section"\nwarning: M20-join.md: legacy-compatible plain-language benefit section is missing; expected "## Who benefits and how or ## What you get"; received "no matching section"\nerror: plan: multiple active milestones: M18, M19\n',
     stderr: "",
     status: 1,
   };

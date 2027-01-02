@@ -14,7 +14,7 @@ The user can approve Ask First work. Even with approval, agents must never commi
 ## Autonomy Tiers
 **Always:** Read any permitted, non-secret file needed for setup. Set up Antigravity-owned surfaces: `AGENTS.md`, `.agents/skills/`, `.agents/hooks.json`, and shared `.goat-flow/`. `AGENTS.md` and `.agents/skills/` are shared with Codex; either setup can create/update them, but neither should duplicate or stomp the other's content.
 **Ask First:** before modifying a boundary outside Antigravity ownership, ask and wait for approval; include boundary touched, related code read, footgun checked, local instruction checked, and rollback command.
-**Never:** Freeze writes if interrupted or told no changes. Do not edit `CLAUDE.md`, `.claude/`, `.codex/`, `.github/copilot-instructions.md`, `.github/skills/`, or `.github/hooks/` during Antigravity setup unless the user explicitly widens scope. Do not overwrite existing instruction content; preserve or route domain knowledge to `.goat-flow/`.
+**Never:** Do not keep writing after an interruption or a "no changes" instruction. Do not edit `CLAUDE.md`, `.claude/`, `.codex/`, `.github/copilot-instructions.md`, `.github/skills/`, or `.github/hooks/` during Antigravity setup unless the user explicitly widens scope. Do not overwrite existing instruction content; preserve or route domain knowledge to `.goat-flow/`.
 
 ## Hard Rules
 - If context is missing, read first. Ask about conflicting sources.
@@ -23,7 +23,7 @@ The user can approve Ask First work. Even with approval, agents must never commi
 - Do not copy goat-flow's controlling-workspace Router Table into downstream projects; adapt paths to the target.
 - Antigravity uses `agy` as the terminal binary; verify the installed build with `agy --version`.
 - Plugin migration from other agents: `agy plugin import gemini` or `agy plugin import claude` populates Antigravity from existing setups.
-- Review `.agents/hooks.json` for PreToolUse guardrails and Stop safety. When enabled, Gruff uses PostToolUse and PreInvocation together. Timing reminders use PreInvocation after explicit conversation selection.
+- Review `.agents/hooks.json` for PreToolUse guardrails and Stop safety. When enabled, Gruff uses PostToolUse and PreInvocation together.
 - User-level settings live at `~/.gemini/antigravity-cli/settings.json`; this is not a repo-local surface and is out of scope for per-project setup.
 - Sandbox/approval settings: Antigravity exposes `--sandbox` and `proceed-in-sandbox` permission modes through the binary, not via repo-local config files.
 
@@ -51,11 +51,12 @@ MUST read relevant files before changes, including all docs describing the same 
 - Use INDEX-first retrieval across `.goat-flow/learning-loop/{footguns,lessons,patterns}/INDEX.md`. Include `.goat-flow/learning-loop/decisions/INDEX.md` for architecture, policy or setup. Cap results at 13 rows across indexes. Refine at 13, inspect at most 12 and never load a whole index.
 - Open source entries only on candidate hits. Reword a zero-hit search once, then record a miss. You may grep bucket files only after the INDEX pass or on a known retrieval miss.
 - Recursive searches under `.goat-flow/` that need ignored plans/logs must use `command grep -rn --exclude-dir=.git --exclude-dir=scratchpad --exclude-dir=evals <pattern> .goat-flow/`. Drop `--exclude-dir=evals` for evaluation history or exhaustive log searches. The usual gitignore-aware search tools (including ripgrep defaults, `git grep`, and harness search shims) omit ignored local state.
-- For URLs, local HTML, localhost, screenshots or browser-visible behaviour, follow `.goat-flow/skill-docs/playbooks/browser-use.md` first. Run `command -v browser-use || command -v browser-use-python`. Run `browser-use --version` then `browser-use --help` only if the CLI exists. If only the wrapper exists, use the playbook's Python import check. Ask before installing or use manual evidence.
+- For URLs, local HTML, localhost, screenshots or browser-visible behaviour, start with `.goat-flow/skill-docs/playbooks/browser-use.md` → Availability Check. Use the paths it finds and follow the detected interface. If only the wrapper exists, use the playbook's Python import check. Ask before installing or use manual evidence.
 - Before declaring any tool or capability unavailable, read the matching playbook in `.goat-flow/skill-docs/playbooks/` and run its "Availability Check" verbatim. Tools at `~/.local/bin/` count.
 - Prose surfaces route the same way before writing. In each case the trigger is touching the surface, not the request naming it.
   - `CHANGELOG.md` needs `changelog.md` and release notes need `release-notes.md`. For ordinary README prose, `docs/`, PR/issue text and learning-loop entries, you need `writing-human-facing-prose.md`.
   - README discovery rows, skills, playbooks, the shared preamble and conventions, instructions and hook messages need `writing-agent-facing-instructions.md`.
+- Before planning, designing, building, changing, reviewing or testing a web UI, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md`. Include labels, controls, layouts and flows. Skip capture-only requests.
 - Before creating, changing, reviewing, consolidating, moving, or pruning tests, read `.goat-flow/skill-docs/playbooks/test-selection.md`.
 
 ### SCOPE
@@ -75,7 +76,7 @@ For Antigravity setup, ACT means updating only Antigravity-owned surfaces from t
 ### VERIFY
 Run the required project checks for changed files and the owning suites for changed tests. Check references after renames. Milestone ticks are Definition of Done gate (7).
 - Reconcile the write allowlist, starting dirty paths, session write paths, and final changed state before delivery.
-- A new in-scope write is deliverable. A new out-of-scope write requires the agent to stop and obtain human approval for the expanded scope before delivery.
+- A new in-scope write is deliverable. A learning-loop entry required by Definition of Done gate (4), with its regenerated `INDEX.md`, is in scope. A new out-of-scope write requires the agent to stop and obtain human approval for the expanded scope before delivery.
 - Do not attribute a starting dirty path to this session unless the session also recorded writing it. Preserve other writers' hunks in approved files.
 - Diagnose failure causes before calling them external; an untouched consumer may depend on changed code. Keep mandatory failures visible; touched checks never replace a failed required gate.
 - **Stop-the-line:** Stop the line when tests break, builds fail or behaviour regresses. Preserve evidence. Diagnose isolated failures within scope and re-plan before continuing. Wait for human direction if failure crosses docs or contracts, breaks references, invalidates evidence or requires more write paths. Rewind after two corrections on the same approach.
@@ -88,7 +89,7 @@ Run the required project checks for changed files and the owning suites for chan
 The red-flags above name WHAT not to claim. Apply `.goat-flow/skill-docs/skill-preamble.md` (search: `Rationalisations to reject`) before completion or fix claims.
 
 ## Definition of Done
-Checkpoint after compaction or 15+ turns. Recommend a fresh thread before unrelated work.
+Checkpoint after compaction. Recommend a fresh thread before unrelated work.
 1. Run required lint, type checks and tests for changed files.
 2. Check cross-references.
 3. Confirm all boundary changes were approved.

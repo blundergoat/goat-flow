@@ -5,17 +5,25 @@ goat-flow-reference-version: "1.22.0"
 
 Use this before adding or editing a comment, docstring, or annotation. Start naming and placement work in [`naming-and-placement.md`](./naming-and-placement.md), then return here for prose that remains necessary. Write for the maintainer who later reads the code cold. Use plain English from the reader's perspective: what they did, see, or get next, never mechanics already shown by code.
 
+**The main rules.** These cover most edits. Open a section below for tags, layout or an edge case.
+
+1. Fix an unclear private name first. A clear name often removes the need for a comment. Report a public name instead of changing it.
+2. Say why, or what the reader gets. Never repeat what the code shows.
+3. Document selected public functions, other public exports and hidden rules in one pass. Obvious private code needs nothing unless it is in scope and a Gruff `docs.*` rule flags it.
+4. Keep a function's description to 1-3 lines. Compare each limit before and after. Keep "only", "for now" and "may" or their equivalents. Never turn a possibility into a fact. Preserve caveats the code cannot verify. Leave accurate tags unchanged.
+5. Read the code before you describe it. A wrong comment is worse than none.
+6. Keep good comments verbatim. Extra detail alone never justifies rewriting. A clear line above an export counts unless project, language or Gruff rules require another format.
+
 ## Availability Check
 
-This is a discipline reference, not a runnable tool. Load it before writing or reviewing a comment,
-docstring, annotation, or TODO / FIXME / HACK marker, after naming work. Static tools cover only
-mechanical items, not `[judge]` semantic checks.
+There is no tool to check. Load this before writing or reviewing a comment, docstring, annotation,
+or TODO / FIXME / HACK marker, after naming work.
 
 ## Project Authority
 
 The project standard governs all points it addresses. Playbook defaults apply only when no project
 guidance addresses a point; drop a conflicting default. Before editing a block governed by multiple rules, state
-the expected final shape and check every applicable rule against it. Record the rule source per changed span.
+the expected final shape and check every applicable rule against it. In a review or audit, record the rule source per changed span.
 Explicit current instructions and accepted architecture remain controlling. Project standards and playbook
 defaults cannot override safety, accepted architecture, verified facts, evidence requirements, or verification gates.
 
@@ -53,8 +61,9 @@ it does not require a comment where no verified hidden reader information exists
 
 1. **Doc comments where project or language canon requires them, for public/exported APIs, and for
    file/module/class boundaries with a non-obvious contract.** Say what the unit does, when to use it,
-   and how it fits the reader's process; self-explanatory private/local units need none. When a method
-   comment is useful, keep its description to 1-3 lines; use 3-8 for a documented boundary.
+   and how it fits the reader's process; self-explanatory private/local units need none unless a
+   Gruff `docs.*` rule flags one you add, change or were asked to document. When a method comment is
+   useful, keep its description to 1-3 lines; use 3-8 for a documented boundary.
    For PHP class files, the class PHPDoc is the file/class boundary comment; do not also add a
    separate top-of-file PHPDoc above `declare`, `namespace`, or `use`.
 2. **Naming and placement before compensating prose.** Start naming and placement work in
@@ -81,11 +90,11 @@ In new or edited sentences, use a spaced hyphen (` - `) instead of an em dash.
 Leave other sentences unchanged unless the user explicitly requests punctuation cleanup within the writable scope.
 Preserve quotations, code, protected text and untouched history.
 
-A rewrite needs a report-only diagnosis. Use `STALE`, `FALSE`, `RESTATES`, `TERM`, `METAPHOR`,
+In a review or audit, a rewrite needs a report-only diagnosis. Use `STALE`, `FALSE`, `RESTATES`, `TERM`, `METAPHOR`,
 `HISTORY`, `REMOTE`, `VERBOSE`, `MISSING-CONSEQUENCE`, or `PUNCTUATION`.
 Use `PUNCTUATION` as the primary code when replacing an em dash is the only change.
 Record one primary code and optional secondary codes in the ledger or report, never in source comments.
-For an isolated rewrite, give the diagnosis and rule source together in one note. Count the defect once.
+For an ordinary edit, a one-line summary is enough. Count each defect once.
 
 ## The Standard in One Method
 
@@ -109,22 +118,15 @@ export function resolveExportDirectory(
 }
 ```
 
-## Doc Comments and Tags (tiers 1 and 4)
+## Doc Comments and Tags (rules 1 and 4)
 
-Write doc comments where project or language canon requires them, for public/exported APIs, and for
-file/module/class boundaries with a non-obvious contract; self-explanatory private/local units need none.
-When a comment exists, use 1-3 description lines for a method and 3-8 for a boundary (tags
-excluded): what it does, when to use it, and where it fits the reader's flow.
+Rule 1 of the standard says when a doc comment is needed and how long its description may be. Reserve PHP file-level PHPDoc for classless scripts, bootstrap/config, or generated entry files; module-oriented languages use a file/module comment when that is the useful boundary.
 
-Reserve PHP file-level PHPDoc for classless scripts, bootstrap/config, or generated entry files; module-oriented languages use a file/module comment when that is the useful boundary.
-
-- **Real descriptions, not restated types**, in the language's structured form (JSDoc, PHPDoc, PEP 257, godoc, rustdoc). Each tag names at least one of: what an absent or empty value causes, where the value comes from, what this unit does with it, or the constraint it must satisfy. `@param record - parsed milestone` restates the type and names none. If an admitted null/empty/absent state changes the reader outcome and code hides it, state the consequence; never invent a state.
-- **Hyphen-separate each tag's subject from its description** (`@param value - parsed JSON ...`), with a **blank ` *` line between description and tags**. Use one physical line per tag. Only when the prefix passes column 100 and a meaningful description cannot fit may it use one aligned continuation line, for two physical lines maximum. Keep the complete tag subject on line one; never create a dash-only line or dangling name.
+- **Real descriptions, not restated types**, in the language's structured form (JSDoc, PHPDoc, PEP 257, godoc, rustdoc). Each new or corrected tag explains what an absent or empty value causes, where the value comes from, what this unit does with it, or the constraint it must satisfy. `@param record - parsed milestone` merely restates the type. If an admitted null/empty/absent state changes the reader outcome and code hides it, state the consequence; never invent a state.
+- **Hyphen-separate named-tag subjects from their description** (`@param value - parsed JSON ...`; subjectless tags like `@returns` omit the hyphen), with a **blank ` *` line between description and tags**. Use one physical line per tag. Only when the prefix passes column 100 and a meaningful description cannot fit may it use one aligned continuation line, for two physical lines maximum. Keep the complete tag subject on line one; never create a dash-only line or dangling name.
 - **Pure dependency-injection constructors** may omit tags for obvious non-null services. The exemption removes tags only;
   it never removes a separately required description. A scalar, optional, configured, or side-effectful
   input is not pure DI and keeps its tag.
-
-When a doc comment is verbose, tighten its prose while preserving every current valid tag; repair or remove only tags that no longer describe the code.
 
 ## Width and Shape of a Comment Block
 
@@ -145,18 +147,14 @@ Before a requested width sweep, measure the longest existing comment line to che
 - Use bullets only when points are genuinely enumerable. A longer block may use one or two lead lines, a blank, then one lead line and 3-5 bullets.
 - Shape serves meaning: never cut a qualifier, limitation, tenancy rule, or user consequence to meet the layout.
 
-## Context Comments (tier 3)
+## Context Comments (rule 3)
 
-A branch with a reader-meaningful consequence gets one local sentence stating the trigger plus consequence.
-This applies to `if`, loops, chained transformations, null/empty fallbacks, `else`, `switch` / `case`, `match`, ternaries, and default returns.
-A branch whose only honest line restates code gets none.
+Rule 3 of the standard applies to `if`, loops, chained transformations, null/empty fallbacks, `else`, `switch` / `case`, `match`, ternaries, and default returns.
 
 The line must translate, not restate; `// check if invoice is paid` is banned.
 Name the acting component only when ownership or sequence changes how the reader interprets the consequence; otherwise omit it.
 
 Scrutinize compound conditions, defaults, and fail-closed paths for hidden product rules or reader outcomes.
-Route naming or placement defects through [`naming-and-placement.md`](./naming-and-placement.md).
-Report or defer remedies outside the current authorization.
 
 **Illustrative context examples (not incident evidence).**
 
@@ -190,7 +188,7 @@ An intentionally unlogged catch must state why another local log adds no signal,
 
 Before describing code behaviour, open it. Read a query's predicate before claiming its scope; compare the native type, doc comment, and property or setter before claiming nullability; walk the branch through its return; and count a list before writing a number.
 
-Tightening inherited prose turns it into an assertion you own. Verify it before making it more confident: concise false prose is more convincing, not safer. A fluent false comment is worse than a missing one because tests and analyzers may never challenge its meaning.
+Tightening inherited prose makes you responsible for verifying any stronger claim.
 
 If prose is false because behaviour is defective, preserve it as
 `Deferred (BLOCKED-ON-BEHAVIOUR)` and route the reproduced defect; do not rewrite the bug as intent.
@@ -260,7 +258,12 @@ only; put contract details in a heredoc help block at the top of the script.
 
 ## Security
 
-Comments ship with code and get indexed. Never include secrets, tokens, API keys, customer/patient identifiers, internal URLs, production hostnames, account IDs, or infrastructure topology; redact any found while editing. User-journey anchors describe generic users, never real people.
+Never add secrets, tokens, API keys, customer/patient identifiers, internal URLs, production hostnames, account IDs or infrastructure topology. Describe generic users.
+
+Found a real credential? Never copy, print or edit the file. Report its path and advise the owner to rotate it.
+
+Never echo internal hosts. Remove other sensitive details only when safe. Preserve operational instructions.
+Defer the edit if unique routing information would be lost. Leave generated files and test fixtures untouched.
 
 ## Troubleshooting
 
@@ -278,12 +281,11 @@ Check the affected comments. Reserve file-wide scans for a requested audit or a 
 6. **[judge] Discretionary inline comments satisfy one valid reason**, sit at the decision, and prefer reader-relevant rationale.
 7. **[judge] Rationale and code-behaviour claims are verified**, including query scope, nullability, branches, counts, and inherited prose; they also pass the Half-Life Test.
 8. **[static] TODO / FIXME / HACK markers carry an expiry** and only load-bearing tracking references.
-9. **[static] No secrets, internal URLs, or production hostnames**; customer/patient identifiers may need **[judge]** review.
-10. **[judge] Existing comments touched or noticed are still accurate.** Tightening an inherited claim transfers ownership.
+9. **[static] No added secrets, internal URLs or production hostnames.** Check deferred credentials and customer/patient identifiers by **[judge]** review.
+10. **[judge] Existing comments touched or noticed are still accurate.**
 11. **[static] Comment lines meet the project or language formatter's enforced width, or the 150-character fallback ceiling when neither defines one.** Tags and description blocks meet their physical-line limits.
 12. **[static] Apply the em-dash rule above without rewriting exempt material.**
 
-Mechanical checks locate candidates; they never override surface classification or semantic review.
 A mechanical hit is a lead, not a diagnosis. Machine-readable annotations, generated regions, and
 sanctioned bullet shapes are known false-positive classes. Confirm each hit before editing, with
 `<width>` set to the resolved ceiling:
@@ -297,6 +299,4 @@ Fix a confirmed applicable failure before merging.
 
 ## Related References
 
-- [`naming-and-placement.md`](./naming-and-placement.md) - responsibility-first placement and verified identifier claims before comment work.
 - `writing-human-facing-prose.md` - comments and docstrings follow this playbook; other human-read prose follows `writing-human-facing-prose.md`.
-- Sibling playbooks share the same scaffold; project instruction files may point here as the canonical comment policy.

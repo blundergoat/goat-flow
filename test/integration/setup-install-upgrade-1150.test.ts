@@ -249,6 +249,7 @@ describe("1.15.0 consumer upgrade", () => {
     // The row names the edit, because "may change" is not something a user can check afterwards.
     assert.match(configRow.reason, /update the version field/u);
     assert.match(configRow.reason, /byte-stable/u);
+    assert.doesNotMatch(configRow.reason, /inherited hooks/u);
 
     const migrated = runCliInstaller(
       consumer.projectPath,
@@ -267,6 +268,25 @@ describe("1.15.0 consumer upgrade", () => {
       upgradedConfig.replace(/^version: .*$/mu, ""),
       consumer.userConfig.replace(/^version: .*$/mu, ""),
       "a version migration must change nothing but the version line",
+    );
+  });
+
+  // Install leaves a switch inherited from shared settings alone, so the preview must not promise to remove it.
+  it("names only the real edits when shared settings hold the retired switch", () => {
+    const consumer = measuredConsumerTarget("claude");
+    writeFileSync(
+      consumer.configPath,
+      'version: "1.18.0"\ndefaults: &saved {milestone-timing: {enabled: true}}\nhooks: *saved\n',
+    );
+    const config = previewRows(consumer.projectPath, "claude").find(
+      (row) => row.path === ".goat-flow/config.yaml",
+    );
+    assert.equal(config?.action, "migrate");
+    assert.match(config.reason, /update the version field/u);
+    assert.match(config.reason, /add hook toggles/u);
+    assert.doesNotMatch(
+      config.reason,
+      /retired reminder|written out|byte-stable/u,
     );
   });
 

@@ -1,6 +1,6 @@
 ---
 category: quality-reporting
-last_reviewed: 2026-09-21
+last_reviewed: 2026-12-26
 ---
 
 **Scope:** The quality prompt-to-report pipeline: prompt generation, the agent session that runs it, report persistence, and `quality diff` comparison. How audit checks score and temper concerns lives in [quality.md](quality.md).
@@ -18,13 +18,13 @@ last_reviewed: 2026-09-21
 1. Keep the exact path from `quality save` (`OK <path>`). For a dashboard-staged draft, use `reportPath` from the successful receipt. Sorting filenames can hide a new report behind unrelated JSON files.
 2. From the assessed project, use the matching CLI to run `goat-flow quality validate "<path>"`. A new report must return `OK <path>`. Run `goat-flow quality history --agent <id> --mode <mode> --all --format json` and match the saved path and report ID (the filename without `.json`) in the same record. A diff needs two comparable reports.
 3. If the agent reports `persist-skipped` or emits JSON inline, check for an existing save before retrying through the prompt's supported transport. Never write a raw report directly or switch a dashboard-staged review to a shell saver.
-4. Exercise the prompt-derived heredoc above the ordinary hook ceiling, with large unquoted and generic-command controls that must remain blocked.
+4. Exercise the prompt-derived heredoc above the ordinary hook ceiling, with large unquoted and script-runner controls that must remain blocked.
 
 **Symptoms:** A quality review runs end to end, but `goat-flow quality history` reports no saved runs, `goat-flow quality diff` has nothing to compare, and no file appears under `.goat-flow/logs/quality/`.
 
 **Why it happens:** The prompt instructs the agent to send its final JSON through the bounded `quality save` command, which owns redaction, validation, filename selection, and the write. If the agent emits JSON inline, skips the command, or lacks permission, nothing persists, and the gitignored target directory gives no git-side hint.
 
-**Evidence:** `src/cli/prompt/compose-quality-contract.ts` (search: `Persist through the bounded saver`) requires the saver and forbids a raw fallback, and the same file (search: `Wrote quality report to`) requires a confirmation line naming the file; `src/cli/quality/quality-command.ts` (search: `handleQualitySaveSubcommand`) owns the write; `src/cli/quality/history-render.ts` (search: `No saved quality history`) reads only files on disk. **Recurrence 2026-08-28:** the deny hook refused a 17,065-byte quoted `quality save` command with `BLOCKED: Policy deny-dangerous: Command exceeds 16KB` while a 15,065-byte control passed, because a 60-field placeholder never exercised a thorough report's real command shape. `src/hooks/policy-heredoc.mts` (search: `largeQualitySaveHeredocIsBoundedData`) now admits the prompt's quoted data transport while keeping the ordinary ceiling, and `test/unit/quality-report-contract.test.ts` (search: `sends a thorough report block through the actual deny hook`) pushes a block over 16KB through the hook. The boundary rule is in `.goat-flow/learning-loop/patterns/refactoring.md` (search: `Put prompt side effects on the CLI side`).
+**Evidence:** `src/cli/prompt/compose-quality-contract.ts` (search: `Persist through the bounded saver`) requires the saver and forbids a raw fallback, and the same file (search: `Wrote quality report to`) requires a confirmation line naming the file; `src/cli/quality/quality-command.ts` (search: `handleQualitySaveSubcommand`) owns the write; `src/cli/quality/history-render.ts` (search: `No saved quality history`) reads only files on disk. **Recurrence 2026-08-28:** the deny hook refused a 17,065-byte quoted `quality save` command with `BLOCKED: Policy deny-dangerous: Command exceeds 16KB` while a 15,065-byte control passed, because a 60-field placeholder never exercised a thorough report's real command shape. `src/hooks/policy-heredoc.mts` (search: `maskSafeQuotedHeredocBodies`) confirms the quoted body, and `src/hooks/policy-input.mts` (search: `policyCommandSizeRefusal`) omits it from the ordinary command-text ceiling; `test/unit/quality-report-contract.test.ts` (search: `sends a thorough report block through the actual deny hook`) pushes a block over 16KB through the hook. The boundary rule is in `.goat-flow/learning-loop/patterns/refactoring.md` (search: `Put prompt side effects on the CLI side`).
 
 ---
 
@@ -38,7 +38,7 @@ last_reviewed: 2026-09-21
 
 **Why it happens:** The heredoc delimiter must satisfy YAML indentation and shell parsing at once, and shell-focused review misses that the document itself is malformed.
 
-**Evidence:** `.github/workflows/ci.yml` (search: `run: |`) and `.github/actions/goat-flow-audit/action.yml` (search: `run: |`) are the `run` block surfaces; `scripts/preflight-checks.sh` (search: `Knip`) is the gate that exposed the drift.
+**Evidence:** `.github/workflows/ci.yml` (search: `run: |`) and `.github/actions/goat-flow-audit/action.yml` (search: `run: |`) are the `run` block surfaces; `scripts/preflight-checks.sh` (search: `Knip`) is the gate that exposed the drift. Reproduced 2026-12-24 in a disposable project: Knip 6.57.0 exited 2 with `Implicit map keys need to be followed by map values` on an unindented heredoc body, and exited 0 once the body was indented.
 
 ## Footgun: Pre-release prompts can resolve an older global CLI
 
@@ -75,7 +75,7 @@ last_reviewed: 2026-09-21
 
 **Symptoms:** Opening any read-only Claude terminal created `.goat-flow/logs/quality/staging/` in both the controlling workspace and the selected target, materialising a `.goat-flow/` tree with no `.gitignore` inside targets that never installed goat-flow. Because the setup call fails closed, an unrelated `.goat-flow` component of the wrong type could block a read-only session from opening.
 
-**Why it happens:** `src/cli/server/terminal.ts` gated staged-draft capture (ADR-044) on `runner === "claude" && accessMode === "reporting"`, but `dashboardTerminalAccessMode` in `src/dashboard/dashboard-terminal-paste.ts` returns `reporting` for every preset without `mayWriteFiles`, every investigator-role session, and every custom prompt, where `preset?.mayWriteFiles === true` is `undefined`. The real trigger lived one request earlier, where `/api/quality` composed the `persistence: "staged-draft"` prompt.
+**Why it happens:** `src/cli/server/terminal.ts` gated staged-draft capture (ADR-044) on `runner === "claude" && accessMode === "reporting"`, but `dashboardTerminalAccessMode` in `src/dashboard/dashboard-terminal-paste.ts` returns `reporting` for every preset without `mayWriteFiles`, every investigator-role session, and every custom prompt, which has no preset, so `preset?.mayWriteFiles === true` is false. The real trigger lived one request earlier, where `/api/quality` composed the `persistence: "staged-draft"` prompt.
 
 **Evidence:** Raised as P1 by Codex review on PR #57. Fixed with an explicit `captureQualityDrafts` field on the terminal-create contract in `src/cli/server/decoders.ts` (search: "decodeTerminalCaptureQualityDrafts"), set only by the quality launch and carried through retry as `retryCaptureQualityDrafts`.
 

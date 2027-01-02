@@ -30,6 +30,7 @@ import {
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "..", "..");
 const CLI = join(REPOSITORY_ROOT, "src", "cli", "cli.ts");
+const BUILT_CLI = join(REPOSITORY_ROOT, "dist", "cli", "cli.js");
 const SPAWN_GUARD = pathToFileURL(
   join(REPOSITORY_ROOT, "test", "helpers", "spawn-guard.mjs"),
 ).href;
@@ -57,11 +58,15 @@ function disposable(folder: string): string {
 function security(
   args: string[],
   searchPath: string,
-  options: { input?: string; env?: Record<string, string> } = {},
+  options: {
+    input?: string;
+    env?: Record<string, string>;
+    entry?: string[];
+  } = {},
 ) {
   return spawnSync(
     process.execPath,
-    ["--import", "tsx", CLI, "security", ...args],
+    [...(options.entry ?? ["--import", "tsx", CLI]), "security", ...args],
     {
       cwd: REPOSITORY_ROOT,
       encoding: "utf8",
@@ -348,6 +353,11 @@ describe("security tools and preview", { skip: linuxSkip }, () => {
   });
 
   it("starts no process while it describes, previews and compares scans", () => {
+    // The TypeScript loader can start its own compiler service, so only the built CLI can show that no process starts.
+    assert.ok(
+      existsSync(BUILT_CLI),
+      "dist/cli/cli.js is missing; run `npm run build` first",
+    );
     const tool = installFakeSemgrep(disposable(makePrivateFolder("tool")));
     const target = disposable(makeScanTarget());
     const journal = join(disposable(makePrivateFolder("journal")), "spawns");
@@ -363,7 +373,10 @@ describe("security tools and preview", { skip: linuxSkip }, () => {
       ["preview", target, "--scanner", "semgrep", "--scope", "src"],
       ["compare", target],
     ]) {
-      const result = security(args, tool.binDirectory, { env });
+      const result = security(args, tool.binDirectory, {
+        env,
+        entry: [BUILT_CLI],
+      });
       assert.equal(result.status, 0, result.stderr);
       // A preview writes nothing, so the private folder it names must not exist yet.
       assert.equal(existsSync(cache), false);
@@ -375,9 +388,7 @@ describe("security tools and preview", { skip: linuxSkip }, () => {
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line))
-      .filter((event) => event.event !== "loaded")
-      // The TypeScript loader starts its own compiler service; the packaged CLI has none.
-      .filter((event) => !/esbuild/u.test(event.executable));
+      .filter((event) => event.event !== "loaded");
     assert.deepEqual(started, []);
   });
 });

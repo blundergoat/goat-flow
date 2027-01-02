@@ -89,7 +89,6 @@ function antigravityShellReplay(
   const modes = new Map([
     ["deny-dangerous", "antigravity"],
     ["deny-git-mutations", "antigravity"],
-    ["milestone-timing", "timing-antigravity"],
     [
       "gruff-code-quality",
       "antigravity:gruff:goat-flow.hook-result.v1:post-tool:2:75000",

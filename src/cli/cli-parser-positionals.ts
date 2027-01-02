@@ -352,22 +352,25 @@ export function parseClaimsPositionals(positionals: string[]): {
  *
  * @param positionals - words typed after `hooks`; the path may be omitted to use the
  *   current directory
- * @returns the subcommand, the hook id when one applies (null otherwise), and the project path
+ * @returns the subcommand, optional check text or hook ID, and resolved project path
  * @throws CLIError when the subcommand is unknown or given the wrong number of arguments
  */
 export function parseHooksPositionals(positionals: string[]): {
   hookSubcommand: HookSubcommand;
   hookId: string | null;
+  hookCheckCommand: string | null;
   projectPath: string;
 } {
   const [first, second, third, ...rest] = positionals;
   if (!first || !HOOK_SUBCOMMANDS.has(first)) {
     throw new CLIError(
-      'hooks requires subcommand "list", "enable", "disable", "sync", or "verify".',
+      'hooks requires subcommand "list", "check", "enable", "disable", "sync", or "verify".',
       2,
     );
   }
   const subcommand = first as HookSubcommand;
+  if (subcommand === "check")
+    return parseHookCheckPositionals(second, third, rest);
   if (subcommand === "enable" || subcommand === "disable")
     return parseHookTogglePositionals(subcommand, second, third, rest);
   if (third !== undefined || rest.length > 0) {
@@ -379,7 +382,32 @@ export function parseHooksPositionals(positionals: string[]): {
   return {
     hookSubcommand: subcommand,
     hookId: null,
+    hookCheckCommand: null,
     projectPath: resolve(second ?? "."),
+  };
+}
+
+/**
+ * Preserve the quoted command verbatim and resolve only the separate optional project path.
+ *
+ * @throws {CLIError} when either operand is blank, the command is missing or extra operands follow
+ */
+function parseHookCheckPositionals(
+  command: string | undefined,
+  projectPath: string | undefined,
+  rest: string[],
+) {
+  if (!command?.trim() || projectPath?.trim() === "" || rest.length > 0) {
+    throw new CLIError(
+      'Usage: goat-flow hooks check "<command>" [project-path] [--format text|json]',
+      2,
+    );
+  }
+  return {
+    hookSubcommand: "check" as const,
+    hookId: null,
+    hookCheckCommand: command,
+    projectPath: resolve(projectPath ?? "."),
   };
 }
 
@@ -400,7 +428,7 @@ export function parseHookScenarioArg(
   // Verification must not choose a proof group the user did not explicitly request.
   if (scenarioArg === undefined) {
     throw new CLIError(
-      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
+      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
       2,
     );
   }
@@ -409,12 +437,11 @@ export function parseHookScenarioArg(
     scenarioArg !== "deny-hook" &&
     scenarioArg !== "git-mutations-hook" &&
     scenarioArg !== "post-turn-hook" &&
-    scenarioArg !== "timing-hook" &&
     scenarioArg !== "gruff-hook" &&
     scenarioArg !== "all"
   ) {
     throw new CLIError(
-      '--scenario must be "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
+      '--scenario must be "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
       2,
     );
   }
@@ -446,10 +473,10 @@ export function parsePlansPositionals(positionals: string[]): {
  * Read the timing action and milestone file the user wants to record against.
  *
  * @param action - timing verb such as start or stop; omitted means none was typed
- * @param milestonePath - milestone file to record against; for release it is an optional checkout path that defaults to the current directory
+ * @param milestonePath - milestone file to record against
  * @param extraPositionals - anything typed beyond those two, which is always a mistake
- * @returns the parsed timing action and resolved milestone or checkout path
- * @throws CLIError when the action is unknown, a non-release action has no milestone file, or extra arguments were supplied
+ * @returns the parsed timing action and resolved milestone path
+ * @throws CLIError when the action is unknown, the milestone file is missing, or extra arguments were supplied
  */
 function parsePlansTimePositionals(
   action: string | undefined,
@@ -460,27 +487,12 @@ function parsePlansTimePositionals(
   plansTimeAction: PlansTimeAction;
   projectPath: string;
 } {
-  const validActions: readonly string[] = [
-    "start",
-    "stop",
-    "status",
-    "select",
-    "release",
-  ];
+  const validActions: readonly string[] = ["start", "stop", "status"];
   if (!action || !validActions.includes(action))
     throw new CLIError(
-      'plans time requires action "start", "stop", or "status", or an explicit "select" or "release".',
+      'plans time requires action "start", "stop", or "status".',
       2,
     );
-  if (action === "release") {
-    if (extraPositionals.length)
-      throw new CLIError("plans time release accepts one checkout path.", 2);
-    return {
-      plansSubcommand: "time",
-      plansTimeAction: action,
-      projectPath: resolve(milestonePath ?? "."),
-    };
-  }
   if (!milestonePath || extraPositionals.length > 0) {
     throw new CLIError(
       `plans time ${action} requires one <milestone-file>.`,
@@ -542,7 +554,12 @@ function parseHookTogglePositionals(
   hookId: string | undefined,
   projectPath: string | undefined,
   rest: string[],
-): { hookSubcommand: HookSubcommand; hookId: string; projectPath: string } {
+): {
+  hookSubcommand: HookSubcommand;
+  hookId: string;
+  hookCheckCommand: null;
+  projectPath: string;
+} {
   if (hookId === undefined || rest.length > 0) {
     throw new CLIError(
       `hooks ${subcommand} requires <hook-id> [project-path].`,
@@ -552,6 +569,7 @@ function parseHookTogglePositionals(
   return {
     hookSubcommand: subcommand,
     hookId,
+    hookCheckCommand: null,
     projectPath: resolve(projectPath ?? "."),
   };
 }

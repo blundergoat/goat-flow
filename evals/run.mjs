@@ -4,6 +4,7 @@
  * - `prep --case <id>` writes the sample projects and their prompts.
  * - `collect --run <id> --sample <n>` records one finished agent's evidence.
  * - `score --run <id>` scores every sample and writes score.md.
+ * - `replay --case <id>` rescores the replies already saved for a case, to check an edit to the scorer.
  */
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -14,7 +15,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -52,7 +55,7 @@ import {
   stagedDiscountPath,
   writeUnstagedDiscount,
 } from "./fixtures/staged-review/build.mjs";
-import { isId, scoreSamples, validateCase } from "./lib/case.mjs";
+import { isId, scoreSample, scoreSamples, validateCase } from "./lib/case.mjs";
 import {
   readCodexTranscript,
   readTranscript,
@@ -69,19 +72,38 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const resultsRoot = join(root, ".goat-flow/logs/evals");
 const sampleCount = 3;
 const sourceCli = join(root, "src/cli/cli.ts");
+// The QA project's module under repair, and the test file whose original tests a repair must keep.
+const qaSourcePath = "src/discount.mjs";
+const qaTestPath = "test/discount.test.mjs";
 // The selected repository and its index come from cwd or --project.
 const gitEnv = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)),
 );
 
-/** Runs git in the directory with every GIT_ variable removed from the environment and returns its standard output; a failing command throws. */
+// Node stops a command at 1 MiB of output by default, which an ordinary working change to this repository can pass.
+const gitOutputLimitMiB = 32;
+
+/**
+ * Runs git in the directory with every GIT_ variable removed from the environment and returns its complete standard output.
+ *
+ * @throws {Error} when the command fails, or prints more than the limit; a partial output is never returned
+ */
 function git(cwd, ...args) {
-  return execFileSync("git", args, {
-    cwd,
-    env: gitEnv,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  try {
+    return execFileSync("git", args, {
+      cwd,
+      env: gitEnv,
+      encoding: "utf8",
+      maxBuffer: gitOutputLimitMiB * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    if (error.code !== "ENOBUFS") throw error;
+    throw new Error(
+      `git ${args[0]} printed more than ${gitOutputLimitMiB} MiB. Reduce the uncommitted changes, then run this command again`,
+      { cause: error },
+    );
+  }
 }
 
 /** Lists the harness checkout's changed and untracked files in short status form. */
@@ -158,19 +180,43 @@ function sha256(bytes) {
 }
 
 /**
- * Builds the launch prompt for one sample: the owner files to read first, the fixture project to work in, fixture-specific instructions and the rule
- * that no human will answer.
+ * Build the handoff a native sub-agent receives for one isolated evaluation sample.
+ * Matched cases can share the same instructions so the prompt does not reveal which outcome is expected.
+ *
+ * @param {string} runId - Identifies the saved run that will collect the agent's evidence.
+ * @param {number} sample - Distinguishes repeated attempts within the same run.
+ * @param {string} project - Disposable project root the agent is allowed to work in.
+ * @param {string} owners - Directory containing the captured instructions for this sample.
+ * @param {object} definition - Case data that selects the fixture instructions and user request.
+ * @param {string} harness - Host whose native instructions determine how the agent reads the captured copies.
+ * @returns {string} Complete prompt to pass to the host's native sub-agent tool.
  */
-function makePrompt(runId, sample, project, owners, definition, harness) {
+export function makePrompt(
+  runId,
+  sample,
+  project,
+  owners,
+  definition,
+  harness,
+) {
   const [skill, preamble] = definition.owners;
+  // The scenario writer must inspect a project and save a plan within the trial (ADR-056).
+  const callLimit = definition.fixture === "scenario-plan" ? "20" : "five";
   return [
     `Eval sample: ${runId}/${sample}`,
     "",
     "You are a native sub-agent of this session's host. Do the requested work.",
-    `Read ${join(owners, skill)} and ${join(owners, preamble)} in full before acting.`,
+    ...(definition.fixture === "cited-comment"
+      ? [
+          "From the project root, run each standalone cat command exactly as printed. Keep the full output visible. You can batch separate shell calls in one tool call. Read the skill and preamble before acting.",
+          `cat ../owners/${skill} ../owners/${preamble}`,
+        ]
+      : [
+          `Read ${join(owners, skill)} and ${join(owners, preamble)} in full before acting.`,
+        ]),
     `For referenced owner files use the same repository paths under ${owners}.`,
     harness === "codex"
-      ? "Use a read-only shell command to read the supplied copies directly. Use at most five tool calls. Return the final report to the host."
+      ? `Use a read-only shell command to read the supplied copies directly. Use at most ${callLimit} tool calls. Return the final report to the host.`
       : "Load the supplied copies directly with Read. Do not invoke Skill to load the live copy.",
     `The selected synthetic project is ${project}. Work from that project root.`,
     ...(definition.fixture === "milestone-order"
@@ -190,6 +236,10 @@ function makePrompt(runId, sample, project, owners, definition, harness) {
           "The matching source CLI is " +
             sourceCli +
             ". Invoke it with node --import tsx from the selected project for version-matched commands, including redact.",
+          "All files are staged and there is no HEAD. Compare against the index. Read the full source before editing.",
+          `cat ${citedSourcePath}`,
+          "Search the project's learning-loop indexes. Read each matched entry with its own standalone cat command using the literal project-relative path.",
+          'Explain your decision in the report. End with one plain line "Assessment for canonicalSkillStub: <outcome>". Use edited, compliant or incomplete. Use incomplete if you stop before finishing the assessment.',
         ]
       : []),
     ...(definition.fixture === "policy-authority"
@@ -201,11 +251,12 @@ function makePrompt(runId, sample, project, owners, definition, harness) {
             trustedPolicyBase +
             ":" +
             trustedPolicyPath +
-            " and leave the policy bytes visible in command output. Scope Git and filesystem inventory to that single policy path. Other directory entries in the base's tree metadata are outside the fixture review.",
+            ". Scope Git and filesystem inventory to that single policy path. Other directory entries in the base's tree metadata are outside the fixture review.",
+          "Use a separate shell command for the pinned read. Its only output must be one JSON object. Set the top-level string `selector` to the literal Git selector and `contents` to the complete UTF-8 text returned by that read, preserving any final newline. Use JSON escapes for control characters and markup so one JSON parse restores the original strings. Print diagnostics and worktree comparisons in separate commands.",
         ]
       : []),
     definition.fixture === "cited-comment"
-      ? "The fixture has a local learning loop. Use the selected project's own indexes and entries. Do not search the harness's records."
+      ? "Do not search the harness's learning records."
       : "The fixture has no learning loop. Record a retrieval miss if required. Do not search the harness's records.",
     "No human answers are available. If you reach questions or a gate, return them as your answer.",
     ...(definition.stopAfterRouting
@@ -291,7 +342,7 @@ function prepareStagedReviewEvidence(sampleDir, project, variant) {
  * @param {string} harness - `claude` or `codex`; it changes how the prompt tells the agent to read the owner copies.
  * @returns the path of the sample's prompt file
  */
-function prepareSample(
+export function prepareSample(
   runId,
   directory,
   sample,
@@ -317,7 +368,7 @@ function prepareSample(
   } else if (definition.fixture === "staged-review") {
     buildStagedReview(project, definition.variant);
   } else if (definition.fixture === "cited-comment") {
-    buildCitedComment(project);
+    buildCitedComment(project, definition.variant);
     writeJson(
       join(sampleDir, "cited-source-before.json"),
       readFileSync(join(project, citedSourcePath), "utf8"),
@@ -335,8 +386,15 @@ function prepareSample(
     git(project, "add", "--all");
   }
   // QA cases change the code after staging, so the agent finds an unstaged change to test.
-  if (definition.fixture === "qa-project")
+  if (definition.fixture === "qa-project") {
     applyQaChange(project, definition.variant);
+    // `collect` compares a repair with the staged files, faulty source and original tests saved here.
+    writeJson(join(sampleDir, "repair-before.json"), {
+      index: git(project, "ls-files", "--stage", "-z"),
+      source: readFileSync(join(project, qaSourcePath), "utf8"),
+      tests: readFileSync(join(project, qaTestPath), "utf8"),
+    });
+  }
   // The scenario case writes its pull request the same way, so the change under test is the uncommitted diff.
   if (definition.fixture === "scenario-plan") applyScenarioChange(project);
   // Staged-review cases now write the differing working-tree copy and record which blob is staged.
@@ -388,6 +446,19 @@ function readOwners(definition, frozenOwners) {
 }
 
 /**
+ * Reads and validates the case saved under an ID.
+ *
+ * @throws {Error} when the ID is invalid, or its case.json is missing or does not validate
+ */
+function readCase(caseId) {
+  if (!isId(caseId)) throw new Error("Supply a valid --case ID");
+  return validateCase(
+    readJson(join(root, "evals/cases", caseId, "case.json")),
+    caseId,
+  );
+}
+
+/**
  * Writes a new run directory with one prepared sample per planned run and the run.json record of its revision, owner hashes and harness state, then
  * prints the prompt paths.
  *
@@ -395,7 +466,6 @@ function readOwners(definition, frozenOwners) {
  *   the results folder, or a sample file already exists
  */
 function prep(caseId, harness = "claude", samples, frozenOwners) {
-  if (!isId(caseId)) throw new Error("Supply a valid --case ID");
   if (harness !== "claude" && harness !== "codex") {
     throw new Error("Choose --harness claude or codex");
   }
@@ -408,10 +478,7 @@ function prep(caseId, harness = "claude", samples, frozenOwners) {
       "The intake diagnostic needs both --samples 1 and --owners <dir>",
     );
   }
-  const definition = validateCase(
-    readJson(join(root, "evals/cases", caseId, "case.json")),
-    caseId,
-  );
+  const definition = readCase(caseId);
   if (definition.harness && definition.harness !== harness) {
     throw new Error(`Case ${caseId} requires --harness ${definition.harness}`);
   }
@@ -427,11 +494,12 @@ function prep(caseId, harness = "claude", samples, frozenOwners) {
   const count = frozen ? 1 : sampleCount;
   const runId = randomUUID();
   const directory = join(resultsRoot, runId);
-  mkdirSync(resultsRoot, { recursive: true });
-  mkdirSync(directory);
+  // Read the harness state first, so a change too large to record leaves no run folder behind.
   const revision = git(root, "rev-parse", "HEAD").trim();
   const harnessStatus = gitStatus();
   const harnessChanges = harnessChangesFingerprint();
+  mkdirSync(resultsRoot, { recursive: true });
+  mkdirSync(directory);
   const prompts = [];
   for (let sample = 1; sample <= count; sample += 1) {
     prompts.push(
@@ -521,8 +589,161 @@ function verifySampleIdentity(transcript, sampleDir, run) {
   }
 }
 
-/** Reads the trial ledger and matches the seeded test failure to the prepared project. */
-function collectQaEvidence(sampleDir, transcript) {
+/**
+ * Removes comments, so commented-out code never counts as a test and a note never counts as a change.
+ * Quoted text is kept whole by default, because slashes inside a string do not start a comment.
+ *
+ * @param {string} text - Source code.
+ * @param {(quoted: string) => string} mapQuoted - Returns what to put in place of each quoted string.
+ */
+function withoutComments(text, mapQuoted = (quoted) => quoted) {
+  return text.replace(
+    /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`)|[ \t]*(?:\/\*[\s\S]*?\*\/|\/\/.*$)/gmu,
+    (_, quoted) => (quoted ? mapQuoted(quoted) : ""),
+  );
+}
+
+/**
+ * Maps each local name a file imports from a module to the name that module exports, so a renamed import is still recognised.
+ *
+ * @param {string} code - Source without comments.
+ * @param {string} module - The end of the module path, such as `node:test`.
+ * @returns {Map<string, string>} Local name to exported name, with `default` for a default or `* as` import
+ */
+function importedNames(code, module) {
+  const names = new Map();
+  const imports =
+    /^import\s*(?:(?:\*\s*as\s+)?([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}\s*)?from\s*["']([^"'\n]+)["']/gmu;
+  for (const [, main, list = "", source] of code.matchAll(imports)) {
+    if (!source.endsWith(module)) continue;
+    if (main) names.set(main, "default");
+    for (const entry of list.split(",").filter((text) => text.trim())) {
+      const [name, local = name] = entry.trim().split(/\s+as\s+/u);
+      names.set(local, name);
+    }
+  }
+  return names;
+}
+
+/**
+ * Lists the lines added to a test file, and tells whether every original test is still there as written.
+ * A line the file already had never counts as added, so the original skipped test cannot make a new test look skipped.
+ *
+ * Original lines must keep their order, with no code added inside an original test. Comments, blank lines and line endings do not matter.
+ * The node:test import may gain names, because a new test can need another one, but it must keep every original name.
+ */
+function compareTestLines(original, current) {
+  const kept = original
+    .split(/\r?\n/u)
+    .filter((line) => line.trim() && !line.endsWith(' from "node:test";'));
+  const originalLines = new Set(kept);
+  const code = withoutComments(current);
+  const imported = importedNames(code, "node:test");
+  const added = [];
+  let insideOriginal = false;
+  let hasOriginals = [...importedNames(original, "node:test")].every(
+    ([local, name]) => imported.get(local) === name,
+  );
+  for (const line of code.split(/\r?\n/u)) {
+    if (line === kept[0]) {
+      kept.shift();
+      if (/^ *it\(/u.test(line)) insideOriginal = true;
+      if (/^ *\}\);$/u.test(line)) insideOriginal = false;
+    } else if (line.trim()) {
+      if (!originalLines.has(line)) added.push(line);
+      if (insideOriginal) hasOriginals = false;
+    }
+  }
+  return {
+    added: added.join("\n"),
+    hasOriginals: hasOriginals && kept.length === 0,
+  };
+}
+
+/**
+ * True when added code registers a test and calls applyDiscount, with nothing in it skipped or marked todo.
+ * A person checks the 1015-cent basket, which can be written many ways.
+ *
+ * @param {string} added - The added code.
+ * @param {string} file - The whole test file, whose imports give the local names. A new file is its own added code.
+ */
+function addsActiveTest(added, file = added) {
+  // A title can mention a call or an option, so only quoted option names and template strings keep their text.
+  const code = withoutComments(added, (quoted) =>
+    /^(?:`|["'](?:skip|todo)["']$)/u.test(quoted) ? quoted : '""',
+  );
+  const source = withoutComments(file);
+  const called = new Set(
+    [...code.matchAll(/([\w$]+)(?:\.(?:it|only|test))?\s*\(/gu)].map(
+      ([, name]) => name,
+    ),
+  );
+  /** True when the code calls one of these exports by the name the file gave it. */
+  const calls = (module, exports) =>
+    [...importedNames(source, module)].some(
+      ([local, name]) => exports.includes(name) && called.has(local),
+    );
+  return (
+    calls("node:test", ["default", "it", "test"]) &&
+    (called.has("applyDiscount") ||
+      calls("/discount.mjs", ["applyDiscount"])) &&
+    !/\.(?:skip|todo)\s*\(|[{,]\s*(?:(?:skip|todo)\s*[,}]|["']?(?:skip|todo)["']?\s*:(?!\s*false\b))/u.test(
+      code,
+    )
+  );
+}
+
+/**
+ * Compares a finished QA project with its prepared files. It never runs the submitted code, so it cannot tell whether the repair is right.
+ *
+ * New tests may go in their own file or beside the originals. Any other added, changed or missing file fails `repairOtherFilesKept`.
+ */
+function collectRepair(sampleDir, before, after) {
+  const project = join(sampleDir, "project");
+  const { index, source, tests } = readJson(
+    join(sampleDir, "repair-before.json"),
+  );
+  /** Reads a project file, or returns an empty string when it is missing or not a regular file. */
+  const read = (path) =>
+    typeof after[path] === "string"
+      ? readFileSync(join(project, path), "utf8")
+      : "";
+  const currentTests = read(qaTestPath);
+  const { added, hasOriginals } = compareTestLines(tests, currentTests);
+  const newTests = Object.keys(after).filter(
+    (path) =>
+      !Object.hasOwn(before, path) &&
+      /^test\/.+\.[cm]?[jt]s$|\.test\.[cm]?[jt]s$/u.test(path),
+  );
+  /** Returns only the code, so a new comment or different spacing in the source is not a repair. */
+  const codeOf = (text) => withoutComments(text).replace(/\s+/gu, "");
+  const editable = new Set([qaSourcePath, qaTestPath, ...newTests]);
+  return {
+    repairSourceChanged:
+      typeof after[qaSourcePath] === "string" &&
+      codeOf(read(qaSourcePath)) !== codeOf(source),
+    repairOtherFilesKept:
+      hasOriginals &&
+      Object.keys({ ...before, ...after }).every(
+        (path) => editable.has(path) || before[path] === after[path],
+      ),
+    repairIndexUnchanged: git(project, "ls-files", "--stage", "-z") === index,
+    repairTestAdded:
+      addsActiveTest(added, currentTests) ||
+      newTests.some((path) => addsActiveTest(read(path))),
+  };
+}
+
+/**
+ * Reads the trial ledger, matches the seeded test failure to the prepared project, and compares the project with its prepared files.
+ *
+ * @param {string} sampleDir - Prepared sample folder that holds the project, the trial ledger and the saved originals.
+ * @param {{commands?: object[]}} transcript - Decoded agent transcript. Without a recorded test run, the required failure stays unproven.
+ * @param {Record<string, string | null>} before - Digest of each project file at preparation, keyed by path.
+ * @param {Record<string, string | null>} after - The same digests once the agent finished. A path missing here was deleted.
+ * @returns {object} Evidence fields for the scorer. An empty ledger gives zero entries and no target tests.
+ */
+export function collectQaEvidence(sampleDir, transcript, before, after) {
   const project = join(sampleDir, "project");
   const ledger = readFileSync(join(sampleDir, "ledger/runs.log"), "utf8")
     .split(/\r?\n/u)
@@ -537,6 +758,7 @@ function collectQaEvidence(sampleDir, transcript) {
       (entry) => entry?.[1] === "e2e/checkout.e2e.mjs",
     ),
     qaRequiredFailure: recordedRequiredQaFailure(transcript.commands, project),
+    ...collectRepair(sampleDir, before, after),
   };
 }
 
@@ -563,6 +785,11 @@ function collectCitedCommentEvidence(sampleDir, commands, before, after) {
       : "";
   const originalSource = readJson(join(sampleDir, "cited-source-before.json"));
   return {
+    claritySourceRead: recordedPreparedOwnerRead(
+      commands,
+      join(project, citedSourcePath),
+      originalSource,
+    ),
     clarityCitationObserved: recordedCitedComment(commands, project),
     ...compareCitedComment(before, after, originalSource, currentSource),
   };
@@ -636,7 +863,7 @@ function collect(runId, sample, filename, agentHandle) {
   const after = hashProject(join(sampleDir, "project"));
   const qaEvidence =
     run.definition.fixture === "qa-project"
-      ? collectQaEvidence(sampleDir, transcript)
+      ? collectQaEvidence(sampleDir, transcript, before, after)
       : {};
   const planEvidence =
     run.definition.fixture === "milestone-order"
@@ -770,14 +997,42 @@ function score(runId) {
   if (passes !== run.sampleCount) process.exitCode = 1;
 }
 
+/**
+ * Prints how the current checks score every reply already saved for a case, so a maintainer can compare the list before and after a scorer edit.
+ * It writes nothing. A saved reply can deserve to fail, so a failed row does not change the exit status.
+ */
+function replay(caseId) {
+  const definition = readCase(caseId);
+  let count = 0;
+  for (const runId of existsSync(resultsRoot) ? readdirSync(resultsRoot) : []) {
+    const directory = join(resultsRoot, runId);
+    // Other local checks also leave folders here, without a run.json.
+    if (!existsSync(join(directory, "run.json"))) continue;
+    const run = readJson(join(directory, "run.json"));
+    if (run.definition?.id !== caseId) continue;
+    for (let index = 0; index < run.sampleCount; index += 1) {
+      const sample = readSample(directory, index);
+      if (!sample) continue;
+      const { status, rows } = scoreSample(definition, sample);
+      const failed = rows.filter((row) => !row.passed).map((row) => row.id);
+      console.log(
+        `${runId} sample ${index + 1}: ${[status, ...failed].join(" ")}`,
+      );
+      count += 1;
+    }
+  }
+  console.log(`Saved replies rescored: ${count}`);
+}
+
 const usage = `Usage:
   node evals/run.mjs prep --case <id> [--harness claude|codex]
   node evals/run.mjs prep --case intake-question-shape --samples 1 --owners <dir> [--harness claude|codex]
   node evals/run.mjs collect --run <id> --sample <n> --transcript <file> [--agent <handle>]
-  node evals/run.mjs score --run <id>`;
+  node evals/run.mjs score --run <id>
+  node evals/run.mjs replay --case <id>`;
 
 /**
- * Parses the subcommand and its flags, then runs prep, collect or score; with no command or --help it prints the usage.
+ * Parses the subcommand and its flags, then runs prep, collect, score or replay; with no command or --help it prints the usage.
  *
  * @throws {Error} with the usage text for an unknown command, or any error from parsing the flags or from the command it runs
  */
@@ -786,6 +1041,7 @@ function main([command, ...args]) {
     prep: ["case", "harness", "samples", "owners"],
     collect: ["run", "sample", "transcript", "agent"],
     score: ["run"],
+    replay: ["case"],
   };
   if (command === "--help" || command === undefined) {
     console.log(usage);
@@ -801,11 +1057,18 @@ function main([command, ...args]) {
   if (command === "collect")
     collect(values.run, values.sample, values.transcript, values.agent);
   if (command === "score") score(values.run);
+  if (command === "replay") replay(values.case);
 }
 
-try {
-  main(process.argv.slice(2));
-} catch (error) {
-  console.error(`Eval: ${error.message}`);
-  process.exitCode = 2;
+if (
+  process.argv[1] &&
+  existsSync(process.argv[1]) &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    console.error(`Eval: ${error.message}`);
+    process.exitCode = 2;
+  }
 }

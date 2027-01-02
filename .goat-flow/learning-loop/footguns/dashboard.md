@@ -1,6 +1,6 @@
 ---
 category: dashboard
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-26
 ---
 
 ## Footgun: Tailwind utility class names collide with custom component classes
@@ -67,28 +67,24 @@ last_reviewed: 2026-12-12
 **Decision changed:** Check which agents the selected project uses before counting hook registrations or recommending Sync.
 **Trigger phase:** READ
 
-**Prevention:** Read the project switch, each agent’s registration and the delivery evidence separately. A disabled policy can keep its registration. Check for a missing agent record before calling a provider unsupported. Keep local repair steps visible even when historical delivery details are collapsed.
+**Prevention:** Read the project switch, each agent’s registration and the delivery evidence separately. A disabled policy can keep its registration. Check for a missing agent record before calling a provider unsupported. Check scan roots before marking End-of-turn safety check as configured. If a local command also differs, show both the scan-root fix and the warning to review edits before Sync.
 
-**Evidence:** Using `test/unit` as an unconfigured target, the Git guard returned four agent rows and zero Sync targets. In the framework checkout, all four agents had current registrations for both policy hooks. Chromium still showed 20 agent explanations across five cards, including 13 requests to recapture live delivery.
+**Evidence:** Using `test/unit` as an unconfigured target, the Git guard returned four agent rows and zero Sync targets. In the framework checkout, all four agents had current registrations for both policy hooks. Chromium still showed 20 agent explanations across five cards, including 13 requests to recapture live delivery. In `test/unit/dashboard-hooks-view.test.ts` (search: "keeps both the scan-root fix"), a non-Git project needed scan folders even when the test set the agent state to `effective`.
 
 **Where to check:** `src/cli/server/hook-registrar.ts` (search: `readHookState` and `hookDrift`) reads every profile and compares installation with the saved choice. `src/cli/server/hook-managed-installation.ts` (search: `shouldReconcileAgent`) limits which profiles Sync touches. See `test/unit/hook-registrar-surfaces.test.ts` (search: `enables hooks only for a detected installed Codex surface`) and `src/cli/hook-contracts.ts` (search: `classifyHookEffectiveState`).
-
----
-
-## Footgun: An enabled milestone timing hook can stay silent for every session
-
-**Status:** active | **Created:** 2026-12-12 | **Evidence:** ACTUAL_MEASURED
-**Decision changed:** Verify a reminder with a selected milestone before claiming the timing hook prompts an agent.
-**Trigger phase:** VERIFY
-
-**Prevention:** In a disposable checkout, use `plans time select` for the same provider and session as the event. Replay an eligible work call with the clock missing, running and paused. Expect one reminder for each missing or paused episode. Confirm that repeating the call stays quiet and that the hook leaves the clock unchanged. Live delivery needs a separate host observation.
-
-**Evidence:** The Hooks page showed timing enabled for this checkout with no session selection. The registered Codex command stayed silent in an unbound replay. After selection it emitted a reminder before work, stayed silent while the clock ran and emitted one more after a pause. The built-in `timing-hook` check covers only the silent case.
-
-**Where to check:** `src/cli/hook-verification-contracts.ts` (search: `unbound-session`) defines the check. `src/hooks/milestone-timing-advice.ts` (search: `claimTimingAdvice`) reads the session selection and records each reminder. [ADR-073](../decisions/ADR-073-opt-in-pre-tool-timing-advice.md) assigns clock changes to the milestone owner.
 
 ---
 
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
+
+## Footgun: An enabled milestone timing hook could stay silent for every session
+
+**Status:** resolved | **Created:** 2026-12-12 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Check the session state behind a dashboard toggle before claiming delivery.
+**Trigger phase:** VERIFY
+
+**Evidence:** The Hooks page showed timing enabled. In an unbound Codex session the configured command stayed silent and passed verification. After selection, it prompted once before work and once after a pause. It stayed silent while the clock ran.
+
+**Resolution:** [ADR-081](../decisions/ADR-081-retire-milestone-reminders.md) retired the hook, its toggle and the session selection commands.

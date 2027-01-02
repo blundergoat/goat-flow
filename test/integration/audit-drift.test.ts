@@ -247,6 +247,32 @@ describe("checkDrift: clean fixture", () => {
     }
   });
 
+  // A reflowed file still gives agents the same rule, so drift must compare the words and not the line breaks.
+  // It writes the sibling instruction files to a temporary project.
+  it("accepts a shared phrase that wraps in only one sibling instruction file", () => {
+    const parityRoot = setupFixture();
+    try {
+      writeInstructionParityFixture(parityRoot, true);
+      // Example: a formatter hard-wraps CLAUDE.md inside a list item and leaves the other files on one line.
+      writeFileSync(
+        join(parityRoot, "CLAUDE.md"),
+        renderProseRoutingInstruction(true).replace(
+          "need `writing-human-facing-prose.md`",
+          "need\n  `writing-human-facing-prose.md`",
+        ),
+      );
+      const driftReport = checkDrift({
+        fs: createFS(parityRoot),
+        projectPath: parityRoot,
+        templateRoot: parityRoot,
+      });
+
+      assert.deepEqual(driftReport.findings, []);
+    } finally {
+      rmSync(parityRoot, { recursive: true, force: true });
+    }
+  });
+
   it("reports a shared phrase omitted from one sibling instruction file", () => {
     const parityRoot = setupFixture();
     try {

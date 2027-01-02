@@ -1,6 +1,6 @@
 ---
 category: agent-behavior
-last_reviewed: 2026-11-26
+last_reviewed: 2026-12-28
 ---
 
 **Scope:** Reading the request and retrieving memory - parsing what was asked, honouring an explicit next step, naming the real failure class in retrieval terms, sizing a proposal to the reproduced defect, and treating end-of-task rules as deliverables. Using tools and the environment is [agent-tooling.md](agent-tooling.md); what an explicit skill invocation obliges is [skill-invocation.md](skill-invocation.md).
@@ -28,7 +28,7 @@ last_reviewed: 2026-11-26
 
 1. **Never propose `enabled: false` for any gruff-ts rule in `.gruff-ts.yaml`**, regardless of finding volume, severity, or apparent conflict with project norms. Hard rule.
 2. **Group findings as Fix / Investigate / Tune - never as Disable.** "Tune" means options the rule exposes: `threshold`, allowlists (`acceptedAbbreviations`, `booleanPrefixes`, `placeholderNames`, etc.), or `paths.ignore` for off-target subtrees. The rule stays on.
-3. **When a rule conflicts with a project norm, satisfy or tune - never silence.** If `docs.missing-function-doc` flags hundreds of functions and the comment doctrine (ADR-059: doc comments are conditional, a Gruff doc finding is a candidate rather than a mandate) points the other way, tune via the rule's thresholds/allowlists or reconcile the doctrine in an ADR - the rule stays enabled.
+3. **When a rule conflicts with a project norm, satisfy or tune - never silence.** A large number of findings tells you how much work remains. Under ADR-059, address `docs.*` findings on code you add, change or were asked to document, including private helpers. Report the rest. If a rule misclassifies code, propose a supported adjustment for separate approval and keep the rule enabled.
 4. **Treat the rule set as fixed; the codebase changes.** The analyser's controlled vocabulary is the contract. Help the codebase satisfy it, don't renegotiate by attrition.
 5. **Read score in order: errors > warnings > advisory.** A 0-error report with thousands of advisories is a triage queue, not a quality emergency. F-on-a-letter-grade misleads when severity-0 is empty.
 
@@ -174,17 +174,19 @@ Related: `feedback_gruff_never_disable` (auto-memory, 2026-05-25).
 
 ---
 
-## Lesson: Fresh-eyes critique reruns need section-only evidence after a leak-scan discard
+## Lesson: Fresh-eyes leak scans must trace each path to the supplied material before a discard
 
 **Status:** active | **Created:** 2026-04-24 | **Merged during:** learning-loop consolidation
 **Severity:** INTEGRATION
 **Incident count:** 2 | **Latest occurrence:** 2026-07-12
 
-**Prevention:** When rerunning a fresh-eyes critique after leak-scan discard, instruct the sub-agent to cite section titles or neutral labels only. Do not include repository-local paths in the output unless the phase permits them.
+**Prevention:** Before discarding a fresh-eyes return, trace each path it cites to the supplied artifact and rubric. A supplied path is allowed wherever the file is stored, so the sub-agent may cite it. Discard the return after an observed unauthorized read, even when its text names no path. `workflow/skills/goat-critique/references/sub-agent-directives.md` (search: `A supplied reference is permitted regardless of its path`).
 
-**What happened:** During a full `goat-critique` run, a fresh-eyes sub-agent stayed within the artifact but returned evidence links echoing the artifact's `.goat-flow/...` path. Phase 2's leak scan treats that path text as context leak, so the output was discarded and rerun.
+**What happened:** During a full `goat-critique` run, a fresh-eyes sub-agent stayed within the artifact but returned evidence links echoing the artifact's `.goat-flow/...` path. Phase 2's leak scan treated that path text as a context leak, so the output was discarded and rerun.
 
-**Root cause:** The isolation rule is enforced over output text, not just what the sub-agent read. A clean analysis can still fail if its citation format contains repository-local paths.
+**Root cause:** The scan judged output text without checking where each path came from. Matching text only marks a candidate; a clean analysis failed because it cited the file it had been given.
+
+**Corrected 2026-12-24:** This entry used to tell reruns to cite section titles only. That worked around the scan and hid the evidence location.
 
 **Recurrence update (2026-07-12):** The first structural leak matcher treated the generic noun `tests` as repository navigation and nearly discarded a clean Fresh Eyes result. The orchestrator reran a path/config/anchor-only scan and kept the agent output. Leak scans must match traceable navigation tokens, not ordinary review vocabulary.
 

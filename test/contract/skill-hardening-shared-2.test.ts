@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   assertForEachTarget,
+  assertMatchesAll,
   canonicalSkillPaths,
   canonicalSkillReferencePaths,
   readMarkdownSection,
@@ -119,7 +120,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
     );
     assert.match(
       skillsDocumentation,
-      /`update current milestone` plus a task directory path\s+\|\s+Update the named milestone file only/,
+      /`update current milestone` plus a task directory path\s+\|\s+Update the named milestone file, plus the plan's progress log when it keeps one and the change is meaningful; no code changes/,
       "update current milestone input must stay plan-file scoped",
     );
     assert.match(
@@ -398,20 +399,117 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         /Recommended Changes[^\n]+proof class/,
         skillPath,
       );
-      // Readers trace each recommendation to one explanation: findings are explained once, and later sections cite the ID.
+      // Readers trace each recommendation to one explanation: findings are explained once, and every other section cites the ID.
       assert.match(
         skillGuidance,
-        /Explain once:[^\n]+Later sections cite the finding ID and add only what they own/,
+        /Explain once:[^\n]+Other sections cite the finding ID and add only what they own/,
         skillPath,
       );
-      assert.match(
-        skillGuidance,
-        /## Recommended Changes  <!-- finding IDs from Validated Findings[^\n]+no restatement -->/,
+    });
+  });
+
+  // The full report ran to thousands of words in chat, so users see only the short reply and open the saved record when they want more.
+  it("sends only the short goat-critique reply to chat and keeps the full report in the saved record", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
+      const outputFormat = readMarkdownSection(skillPath, "Output Format");
+      const template = /```markdown\n([\s\S]*?)```/u.exec(outputFormat)?.[1];
+      assert.ok(template, `${skillPath}: output template missing`);
+      const [replyPart, recordOnlyPart = ""] = template.split(
+        "<!-- Saved record only",
+      );
+      /**
+       * List the H2 and H3 headings a reader meets in one part of the template, in order and without trailing comments.
+       *
+       * @param templatePart - template text on one side of the record-only line
+       * @returns headings with their leading hashes; empty when the part has none
+       */
+      const listHeadings = (templatePart: string): string[] =>
+        [...templatePart.matchAll(/^(#{2,3} [^<\n]+?)\s*(?:<!--|$)/gmu)].map(
+          ([, heading]) => heading,
+        );
+
+      assert.deepEqual(listHeadings(replyPart), ["## Reply"], skillPath);
+      assert.deepEqual(
+        listHeadings(recordOnlyPart),
+        [
+          "## Verdict",
+          "## Recommended Changes",
+          "### Must fix",
+          "### Optional",
+          "## Validated Findings",
+          "## Fact Check",
+          "## Open Questions",
+          "## What Wasn't Critiqued",
+          "## Human Decisions",
+          "## How This Was Checked",
+          "## Delegation Evidence",
+          "## Critique Rubric",
+          "## Sub-Agent Comparison Matrix",
+          "## Rubric Coverage",
+          "## Control Group Delta",
+          "## Cross-Examination Results",
+          "## Auto-Detected Issues",
+          "## Retracted Findings",
+          "## Strengths",
+        ],
         skillPath,
+      );
+      assertMatchesAll(
+        outputFormat,
+        [
+          /The saved record holds every section, empty ones as `none`\. Chat gets only the text under `## Reply`/u,
+        ],
+        skillPath,
+      );
+      assertMatchesAll(
+        readMarkdownSection(
+          skillPath.replace(/SKILL\.md$/u, "references/rubric-examples.md"),
+          "Report sections",
+        ),
+        [
+          /\*\*Fact Check\*\* appears only when the request asks about facts, staleness or the current repository/u,
+          /how many facts were checked and how many still hold, then list only the stale or unverifiable ones/u,
+          /`Report checks passed: N of 9`, each failed check by name/u,
+        ],
+        skillPath,
+      );
+    });
+  });
+
+  // Several choices share the same internal letter, including one that only writes a plan.
+  it("limits goat-critique approval to the selected action and eligible findings", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-critique"), (skillPath) => {
+      const report = readMarkdownSection(
+        skillPath,
+        "Phase 5 - Write the Report",
       );
       assert.doesNotMatch(
-        skillGuidance,
-        /\*\*Integration hooks\.\*\* Populate from surviving findings/,
+        report,
+        /Picking \(A\)|Options: \(A\) apply/u,
+        skillPath,
+      );
+      assertMatchesAll(
+        report,
+        [
+          /`Must fix` holds every CRITICAL and HIGH, plus any MEDIUM that would break a promised result or waste the work; the rest are `Optional`/u,
+          /finding ID, one-line reason and smallest change/u,
+          /A letter alone grants no permission/u,
+          /"Make" choice[^\n]*authorizing only the group it names\. Named findings authorize only those/u,
+          /Route plan choices through goat-plan/u,
+          /Only chosen changes → accepted/u,
+        ],
+        skillPath,
+      );
+      assertMatchesAll(
+        readMarkdownSection(
+          skillPath.replace(/SKILL\.md$/u, "references/rubric-examples.md"),
+          "Saved records and recovery",
+        ),
+        [
+          /For edits and plans, keep findings that depend on a skipped choice `deferred`/u,
+          /Mark only the remaining chosen findings `accepted`[^\n]*plan choices cover Must fix[^\n]*"Make every change" covers both groups/iu,
+          /Naming findings accepts only those named[^\n]*Record whether each accepted edit was made/u,
+        ],
         skillPath,
       );
     });
@@ -443,11 +541,13 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         /verified facts and safety[\s\S]+user's task, audience, and required meaning[\s\S]+project-documented style and supplied voice/u,
       ]);
       assertSectionPatterns(playbookPath, "Diagnostic Router", [
-        /writing-sentence-diagnostics\.md[\s\S]+sentence-level reader cost/u,
-        /writing-structure-diagnostics\.md[\s\S]+document-level assembly defect/u,
+        /writing-diagnostics\.md[\s\S]+document-level assembly defect[\s\S]+sentence-level reader cost/u,
         /Small edits passing the core checks skip diagnostics/u,
       ]);
       assertSectionPatterns(playbookPath, "Correctness and Meaning", [
+        /Answer only what the source supports/u,
+        /Promise only what the user authorised, including follow-ups/u,
+        /Flag unanswered questions privately[^\n]+outside the draft/u,
         /names, numbers, units, versions, flags, options, and paths/u,
         /proposal[^\n]+decision[^\n]+assumption[^\n]+fact/u,
         /optional[^\n]+required[^\n]+planned or pending check[^\n]+passed check/u,
@@ -470,7 +570,14 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         // One replies permission: Audience defers to the Scope Gate instead of adding a diagnosed social cost as a fourth edit reason.
         /Scope Gate sets the permission/u,
       ]);
+      assertSectionPatterns(playbookPath, "How-To Pages and Runbooks", [
+        /Outside release notes[^\n]+start each irreversible step with its warning/u,
+        /In that step[^\n]+what to check[^\n]+before giving the command or action/u,
+        /only recovery advice the source supports/u,
+      ]);
       assertSectionPatterns(playbookPath, "Integrity", [
+        /shorter draft[^\n]+which facts are missing/u,
+        /Never pad it with opinions, reasons or next steps/u,
         /Never invent an incident/u,
         // An added cause or eligibility rule is the measured humaniser failure; the noun list alone never named it.
         /reason, or condition/u,
@@ -535,8 +642,8 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
   it("owns sentence diagnostics without turning lexical signals into verdicts", () => {
     // Sentence guidance must diagnose reader cost without treating a word choice alone as a defect.
     for (const playbookPath of [
-      "workflow/skills/playbooks/writing-sentence-diagnostics.md",
-      ".goat-flow/skill-docs/playbooks/writing-sentence-diagnostics.md",
+      "workflow/skills/playbooks/writing-diagnostics.md",
+      ".goat-flow/skill-docs/playbooks/writing-diagnostics.md",
     ]) {
       assertSectionPatterns(playbookPath, "Register", [
         /Neutral and conventional are valid voices/u,
@@ -548,7 +655,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         /component as the actor when the component performs the action/u,
         /person or team only when responsibility is relevant and evidenced/u,
       ]);
-      assertSectionPatterns(playbookPath, "Candidate Patterns", [
+      assertSectionPatterns(playbookPath, "Sentence Patterns", [
         /verified meaning/u,
         /diagnose reader cost, not authorship/u,
         /Assistant voice/u,
@@ -597,8 +704,9 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
         /Feelings check/u,
       ]);
 
-      const workedExample = readMarkdownSection(playbookPath, "Worked Example");
-      assert.match(workedExample, /Illustrative example \(not evidence/u);
+      assertSectionPatterns(playbookPath, "Worked Examples", [
+        /Illustrative examples \(not evidence/u,
+      ]);
     }
   });
 
@@ -617,8 +725,8 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
   it("owns document-level structure diagnostics and protects parallel forms", () => {
     // Both structure guides must improve readability while preserving useful tables, lists, and plan grammar.
     for (const playbookPath of [
-      "workflow/skills/playbooks/writing-structure-diagnostics.md",
-      ".goat-flow/skill-docs/playbooks/writing-structure-diagnostics.md",
+      "workflow/skills/playbooks/writing-diagnostics.md",
+      ".goat-flow/skill-docs/playbooks/writing-diagnostics.md",
     ]) {
       const structure = readMarkdownSection(playbookPath, "Structure");
       // Each structure problem needs named guidance so an agent can diagnose the reader’s actual difficulty.
@@ -643,17 +751,6 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       );
       assert.match(guards, /Tables and code are intentionally parallel/u);
       assert.match(guards, /Plan uniformity is control grammar/u);
-
-      const workedExamples = readMarkdownSection(
-        playbookPath,
-        "Worked Structural Examples",
-      );
-      assert.match(workedExamples, /Illustrative examples \(not evidence/u);
-      assert.doesNotMatch(
-        readProjectFile(playbookPath),
-        /\u2014/u,
-        playbookPath,
-      );
     }
   });
 
@@ -714,8 +811,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
 
       assertSectionPatterns(playbookPath, "Prose Routing", [
         /writing-human-facing-prose\.md[\s\S]+core prose pass/u,
-        /writing-structure-diagnostics\.md[\s\S]+assembly defect/u,
-        /writing-sentence-diagnostics\.md[\s\S]+sentence-level reader cost/u,
+        /writing-diagnostics\.md[\s\S]+assembly defect[\s\S]+sentence-level reader cost/u,
         /structure first/u,
         /never[^\n]+change version attribution[^\n]+expand the write scope/u,
       ]);
@@ -747,7 +843,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       );
       assert.match(
         lengthFallback,
-        /exact heading of the section being edited/u,
+        /lists the long bullets in one section/u,
         playbookPath,
       );
       assert.doesNotMatch(
@@ -804,8 +900,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
 
       assertSectionPatterns(playbookPath, "Prose Routing", [
         /writing-human-facing-prose\.md[\s\S]+core prose pass/u,
-        /writing-structure-diagnostics\.md[\s\S]+assembly defect/u,
-        /writing-sentence-diagnostics\.md[\s\S]+sentence-level reader cost/u,
+        /writing-diagnostics\.md[\s\S]+assembly defect[\s\S]+sentence-level reader cost/u,
         /structure first/u,
         /never[^\n]+add or remove release facts[^\n]+expand the write scope/u,
       ]);
@@ -858,11 +953,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       );
       assert.match(
         readme,
-        /writing-sentence-diagnostics\.md[^\n]+sentence-level reader cost/u,
-      );
-      assert.match(
-        readme,
-        /writing-structure-diagnostics\.md[^\n]+document-level assembly/u,
+        /writing-diagnostics\.md[^\n]+document-level assembly[^\n]+sentence-level reader cost/u,
       );
     }
   });
@@ -882,6 +973,12 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       assert.match(
         referenceGuidance,
         /are report-only by default/,
+        referencePath,
+      );
+      // One request can ask goat-critique for the review and the fixes, so its exception must be stated where the ban is.
+      assert.match(
+        referenceGuidance,
+        /without a separate apply, edit, update, fix, or implement instruction, except fixes `\/goat-critique` permits in the same request/,
         referencePath,
       );
       assert.match(
@@ -963,7 +1060,7 @@ describe("skill hardening contracts: shared surfaces (2/3)", () => {
       );
       assert.match(
         auditMode,
-        /Search all tests, documented runs, and exported-symbol references\. No assertion or documented run → coverage `NONE`; note unexecuted plans separately/u,
+        /No applicable active test or documented run → coverage `NONE`; import or construction alone is STRUCTURAL; skipped tests earn no credit; note unexecuted plans separately/u,
         skillPath,
       );
       assert.match(

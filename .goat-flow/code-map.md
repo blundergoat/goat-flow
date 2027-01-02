@@ -192,15 +192,13 @@ src/hooks/
 ├── deny-dangerous.mts           = native policy entrypoint
 ├── deny-git-mutations.mts       = native policy entrypoint
 ├── post-turn-safety.mts         = native Stop scanner entrypoint
-├── post-turn/                  = native Stop context, neutral-result, controller, scanner-recovery, scanner and credential-assignment modules
+├── post-turn/                  = native Stop context, neutral-result, controller, scanner-recovery, scanner, binary-check and credential-assignment modules
 │   ├── assignments.mts         = literal credential assignments in config-shaped and Docker files
+│   ├── binary.mts              = secret checks on the bytes of one binary file and the stability of its working copy
 │   ├── context.mts             = bounded Stop input, scanner state paths and neutral results
 │   ├── controller.mts          = configured-root validation, shared child deadline and aggregate result for a non-Git controller
 │   ├── recovery.mts            = scanner-owned exact-repeat state and early Git-root failure handling
 │   └── scanner.mts             = committable change inventory, whole-file gates, token, assignment and conflict detection, coverage and budget
-├── milestone-timing.mts         = context-only pre-tool timing evaluator
-├── milestone-timing-advice.ts   = reminder-episode selection and once-per-episode advice state
-├── milestone-timing-state.mts   = checkout/session selections, receipt parsing and episode markers
 ├── gruff-code-quality.mts       = native Gruff entrypoint
 ├── gruff/                       = per-file ownership, changed ranges, native analyzers and feedback
 │   ├── antigravity.mts         = deferred Antigravity edit queue, active claim leases, and expiry notices
@@ -221,7 +219,7 @@ src/hooks/
 ├── policy-segments.mts            = command segmentation, native blocks/launches, tracked Git context and the prepared segment context
 ├── policy-substitutions.mts     = command, arithmetic and process substitution interiors checked before the outer command
 ├── policy-evaluation.mts        = complete native policy decisions: request routing, segment preparation, rule dispatch and provider responses
-├── policy-corpus.mts            = native self-test: materializes shipped corpus rows and compares each outcome with the parity rule
+├── policy-corpus.mts            = native self-test: materializes smoke or full corpus rows and compares each outcome with the parity rule
 ├── deny-dangerous/patterns-writes.mts = native Git publication, alias and argument primitives
 ├── deny-dangerous/git-command.mts = Git command context, saved aliases, write-policy reasons and Git-hosted command discovery
 ├── deny-dangerous/github-command.mts = GitHub write rules and direct GraphQL classification
@@ -298,11 +296,11 @@ workflow/                        = packaged template source copied into target p
 │   ├── goat-review/SKILL.md     = code review and audit skill template
 │   ├── goat-critique/SKILL.md   = multi-perspective critique skill template
 │   ├── goat-security/SKILL.md   = security assessment skill template
-│   ├── goat-qa/SKILL.md         = testing-gap analysis skill template
-│   ├── goat-qa/references/       = progressive output templates loaded only when rendering QA results
+│   ├── goat-qa/SKILL.md         = testing-gap analysis and existing-check execution skill template
+│   ├── goat-qa/references/       = output-templates.md (read when rendering a report), execution.md (before a check, browser run, fix replay or screenshot), manual-testing.md (before a browser check or steps for a person), scenario-files.md (when asked for manual scenarios to approve)
 │   ├── goat-clarity/SKILL.md    = bounded comment, naming, and private-placement remediation template
 │   ├── reference/               = skill-preamble.md and skill-conventions.md templates
-│   └── playbooks/               = ai-image-creation, answering-review-comments, browser-use, changelog, code-comments, github-bug-issues, ticket-notes, gruff-code-quality, hook-policy-testing, naming-and-placement, observability, manual-test-gif, page-capture, release-notes, semgrep, gitleaks, security-regression-testing, passive-runtime-evidence, dependabot, vulnerability-report-triage, security-incident-handoff, actionlint, skill-playbook-authoring-sync, test-selection, agent-instruction-files, writing-agent-facing-instructions, writing-fidelity-audit, writing-human-facing-prose, writing-sentence-diagnostics, writing-structure-diagnostics
+│   └── playbooks/               = ai-image-creation, answering-review-comments, browser-use, changelog, code-comments, github-bug-issues, ticket-notes, gruff-code-quality, hook-policy-testing, naming-and-placement, observability, manual-test-gif, page-capture, cypress, release-notes, semgrep, gitleaks, security-regression-testing, passive-runtime-evidence, dependabot, vulnerability-report-triage, security-incident-handoff, actionlint, test-selection, ui-ux-design, agent-instruction-files, writing-agent-facing-instructions, writing-fidelity-audit, writing-human-facing-prose, writing-diagnostics
 │
 ├── security/semgrep/            = packaged Semgrep rules and their provenance; read by the CLI and never installed into a project
 │
@@ -327,12 +325,10 @@ workflow/                        = packaged template source copied into target p
 │   ├── hook-provider-adapters.mjs = per-provider payload and response adaptation for hook launches
 │   ├── deny-dangerous.mjs       = generated native policy entrypoint
 │   ├── deny-git-mutations.mjs   = generated native policy entrypoint
-│   ├── milestone-timing.mjs     = generated optional PreToolUse timing entrypoint
-│   ├── milestone-timing-state.mjs = bundled selection and receipt reader
 │   ├── gruff-code-quality.mjs   = generated native Gruff entrypoint
 │   ├── gruff/                  = generated scope.mjs, ranges.mjs, analyzer.mjs, feedback.mjs and antigravity.mjs for native Gruff evaluation and deferred edits
 │   ├── post-turn-safety.mjs     = generated native Stop scanner entrypoint
-│   ├── post-turn/              = generated assignments.mjs, context.mjs, controller.mjs, recovery.mjs and scanner.mjs for Stop input, configured-root scans, recovery and changed-content scanning
+│   ├── post-turn/              = generated assignments.mjs, binary.mjs, context.mjs, controller.mjs, recovery.mjs and scanner.mjs for Stop input, configured-root scans, recovery and changed-content scanning
 │   ├── gh-graphql-read.cjs      = admits one literal GitHub GraphQL query for the Git policy without executing command text
 │   ├── hook-policy-state.cjs    = dependency-free reader of saved hook choices for launchers and installers
 │   ├── hook-policy-state.d.cts  = type declarations for the shared hook-choice reader
@@ -355,10 +351,11 @@ scripts/                         = development, release, test, and maintenance s
 ├── build-dashboard-assets.mjs   = copies dashboard assets/views/vendor files into dist
 ├── bump-version.sh              = version sync across package/config/skills/docs
 ├── capture-command.mjs         = bounded asynchronous tool output with live byte limits and a deadline
+├── check-browser-pins.mjs      = preflight warning when the browser-use or Playwright pins in browser_tools.py trail PyPI or have a security advisory
 ├── check-gruff-warning-ratchet.mjs = reviewed Gruff warning-debt ratchet: launches the analyzer, prints the verdict
 ├── gruff-warning-ratchet-checks.mjs = ratchet comparison rules: manifest load/validate, scan shape, debt diff
 ├── ratchet-failure-report.mjs   = bounded per-category failure collector shared by the ratchet modules
-├── check-hook-parity.mjs        = policy parity CLI (`--stage=candidate|installed`), shipped corpus validation, mirror and pack checks
+├── check-hook-parity.mjs        = policy parity CLI (`--stage=candidate|installed`), full corpus validation, `--write-smoke` projection, mirror and pack checks
 ├── check-hook-parity-candidate.mjs = runs the canonical or installed Node policy entrypoints against corpus expectations
 ├── check-instruction-parity.mjs = instruction-file section/order parity
 ├── check-touched.mjs            = read-only checks selected from working-tree changes, including deletion and rename triggers
@@ -415,7 +412,7 @@ test/
 
 `.github/workflows/ci.yml` owns native Linux/macOS/Windows floor/LTS controls and a separately identified WSL2 route; both run the installed policy stage and the owning hook suites on Node 20.12.0 and 24.21.0.
 
-The shipped corpus lives at `workflow/hooks/deny-dangerous/corpus.json`, mirrored to `.goat-flow/hooks/deny-dangerous/corpus.json`, and is the only policy oracle. `workflow/manifest.json` declares ownership and required delivery; the Node installer copies it as data.
+`workflow/hooks/deny-dangerous/corpus.json` is the full policy reference and stays in the framework checkout. `node scripts/check-hook-parity.mjs --write-smoke` derives `workflow/hooks/deny-dangerous/corpus.smoke.json` and the installed `.goat-flow/hooks/deny-dangerous/corpus.json`. The installer, Sync and selected-agent audit use the source declared in `workflow/manifest.json`.
 
 ## docs/ -- Documentation
 
@@ -432,7 +429,7 @@ docs/                            = user and maintainer documentation
 ├── harness-quality.md           = harness quality assessment guidance
 ├── skill-authoring.md           = skill creation/evaluation workflow
 ├── skill-quality-config.md      = project overrides for skill-quality scoring
-├── coding-standards/            = code review, conventions, frontend, git commit docs
+├── coding-standards/            = code review, conventions, frontend, git commit, testing and playbook authoring docs
 │   ├── code-review.md           = review expectations and finding standards
 │   ├── conventions.md           = general repo conventions and command expectations
 │   ├── frontend.md              = TypeScript/frontend conventions
@@ -477,12 +474,10 @@ docs/                            = user and maintainer documentation
 │   ├── hook-provider-adapters.mjs = per-provider payload and response adaptation for hook launches
 │   ├── deny-dangerous.mjs       = generated native policy entrypoint
 │   ├── deny-git-mutations.mjs   = generated native policy entrypoint
-│   ├── milestone-timing.mjs     = generated optional PreToolUse timing entrypoint
-│   ├── milestone-timing-state.mjs = bundled selection and receipt reader
 │   ├── gruff-code-quality.mjs   = generated native Gruff entrypoint
 │   ├── gruff/                  = generated scope.mjs, ranges.mjs, analyzer.mjs, feedback.mjs and antigravity.mjs for native Gruff evaluation and deferred edits
 │   ├── post-turn-safety.mjs     = generated native Stop scanner entrypoint
-│   ├── post-turn/              = generated assignments.mjs, context.mjs, controller.mjs, recovery.mjs and scanner.mjs for Stop input, configured-root scans, recovery and changed-content scanning
+│   ├── post-turn/              = generated assignments.mjs, binary.mjs, context.mjs, controller.mjs, recovery.mjs and scanner.mjs for Stop input, configured-root scans, recovery and changed-content scanning
 │   ├── gh-graphql-read.cjs      = admits one literal GitHub GraphQL query for the Git policy without executing command text
 │   ├── hook-policy-state.cjs    = dependency-free reader of saved hook choices for launchers and installers
 │   ├── deny-dangerous/          = policy rule modules, Git and GitHub command classifiers and the shared policy corpus
@@ -506,12 +501,14 @@ docs/                            = user and maintainer documentation
 │       ├── ticket-notes.md      = Ticket notes and review summaries
 │       ├── answering-review-comments.md = Verify and respond to automated PR comments as the author
 │       ├── gruff-code-quality.md = gruff analyzer triage/fix/verification loop
-│       ├── hook-policy-testing.md = deny-hook policy, mirror, and registration verification
+│       ├── hook-policy-testing.md = checking the deny hooks and finding out why a command was blocked
 │       ├── naming-and-placement.md = responsibility-first placement, truthful naming, and verification
 │       ├── observability.md     = logs, metrics, spans, and sensitive-data instrumentation rules
 │       ├── manual-test-gif.md   = Record an authorized browser journey as a GIF on request
 │       ├── manual-test-gif-capture.py = recorder script that manual-test-gif.md runs
 │       ├── page-capture.md      = Playwright/browser page-capture usage tiers
+│       ├── manual-test-screenshot.py = script that numbers goat-qa screenshot evidence for page-capture.md
+│       ├── cypress.md           = Cypress Cloud investigations, local runs and spec reviews
 │       ├── release-notes.md     = per-release narrative surfaces derived from changelog
 │       ├── semgrep.md           = local Semgrep scans, imported reports and lead review
 │       ├── gitleaks.md          = local Gitleaks secret scans of files and history, imported reports and lead review
@@ -521,13 +518,12 @@ docs/                            = user and maintainer documentation
 │       ├── vulnerability-report-triage.md = confidential review of external reports, claim tracking and private reply drafts
 │       ├── security-incident-handoff.md = private incident handoff, containment evidence and recovery decisions
 │       ├── actionlint.md        = checking GitHub Actions workflow files with optional actionlint, or by hand without it
-│       ├── skill-playbook-authoring-sync.md = built-in playbook enrollment and verification contract
 │       ├── test-selection.md    = value-led test placement, dispositions, and safe mutation handoff
-│       ├── agent-instruction-files.md = Review and improve AGENTS.md and CLAUDE.md
+│       ├── ui-ux-design.md      = web UI design, simplification, review and verification
+│       ├── agent-instruction-files.md = Review and improve CLAUDE.md, AGENTS.md and other agent instruction files
 │       ├── writing-agent-facing-instructions.md = agent-read authoring: skills, playbooks, shared preamble/conventions, instruction files, hook messages, README discovery rows
 │       ├── writing-fidelity-audit.md     = source-visible meaning review for substantive recomposition or derivation with distinct claims, or unresolved fidelity
-│       ├── writing-sentence-diagnostics.md = sentence-level reader-cost diagnostics after the writing core
-│       ├── writing-structure-diagnostics.md = document-level assembly diagnostics before sentence work
+│       ├── writing-diagnostics.md = document and sentence problems that remain after the writing core
 │       └── writing-human-facing-prose.md     = compact correctness router for human-read prose; agent-read control text exempt
 ├── logs/                        = local session, quality, events, critique, review, security, upload history
 ├── plans/                       = local milestone/plan files; gitignored except anchors

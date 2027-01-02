@@ -11,11 +11,18 @@ import { extname, join } from "node:path";
  * @param code - stable finding code used by the result consumer
  * @param message - reader-facing explanation
  * @param target - relative path or named scan target
+ * @param isFirst - true puts the finding ahead of earlier ones, so a full list cannot drop it
  * @returns nothing; adds the finding in managed mode when there is room
  */
-export function recordPostTurnResultFinding(context, code, message, target) {
-    if (context.managedResultMode && context.findings.length < 20)
-        context.findings.push({ code, message, target });
+export function recordPostTurnResultFinding(context, code, message, target, isFirst = false) {
+    if (!context.managedResultMode)
+        return;
+    const finding = { code, message, target };
+    if (isFirst)
+        context.findings.unshift(finding);
+    else
+        context.findings.push(finding);
+    context.findings.splice(20);
 }
 /**
  * Invariant: extensions label diagnostics only. They never decide which bytes get checked.
@@ -50,6 +57,36 @@ export function recordBinaryChecks(context, paths) {
 export function binaryCheckWarning(count) {
     return `${count} binary file${count === 1 ? "" : "s"} checked for embedded secrets. No findings. Full text coverage unavailable. No action required.`;
 }
+export const findingOwnershipAdvice = "Fix findings you introduced. If the change predates your work, belongs to someone else or appears intentional, preserve it and ask the user how to proceed.";
+export const rotationAdvice = "If genuine, revoke or rotate it immediately. Do not share its value.";
+/**
+ * Build the reply that shows Claude's owner a credential warning. Claude sends stderr to the model only.
+ *
+ * @param credentials - first affected file and the number of files, already safe to display
+ * @returns one line of JSON for stdout
+ */
+export function ownerCredentialReply({ target, files, }) {
+    const others = files > 1 ? ` and ${files - 1} other file${files === 2 ? "" : "s"}` : "";
+    const systemMessage = `Possible credential in ${target}${others}. ${rotationAdvice}`;
+    return `${JSON.stringify({ systemMessage })}\n`;
+}
+/** Summarize Git's unfinished merges in one Stop warning.
+ * @param count - distinct unmerged paths across the checked repositories
+ * @returns the notice that lets the user keep the merge in progress
+ */
+export function unmergedFileWarning(count) {
+    return `Git reports ${count} unmerged file${count === 1 ? "" : "s"}. Leave the conflict markers for the user to resolve.`;
+}
+/** Keep a completed binary check and its merge notice in one provider reply.
+ * @param findings - standard result findings. The first binary diagnostic keeps its extension breakdown on the first line.
+ * @param count - distinct unmerged paths to report once across the workspace
+ * @returns nothing. Appends the notice to the binary diagnostic when present.
+ */
+export function addMergeNoticeToBinaryFinding(findings, count) {
+    const first = findings[0];
+    if (first?.code === "binary-checked")
+        first.message += `\n${unmergedFileWarning(count)}`;
+}
 /**
  * Translate the scanner status and recovery flags into provider-visible coverage and disposition.
  *
@@ -63,9 +100,10 @@ function resolvePostTurnOutcome(context, scannerStatus) {
     let coverageStatus = "none";
     let detail = context.detail;
     if (context.recordError) {
-        outcome = context.detectedFindings > 0 ? "block" : "unavailable";
-        reasonCode =
-            context.detectedFindings > 0 ? "policy-blocked" : "hook-unavailable";
+        [outcome, reasonCode] =
+            context.detectedFindings > 0
+                ? ["block", "policy-blocked"]
+                : ["unavailable", "hook-unavailable"];
         detail = "Hook result details could not be retained for provider delivery";
     }
     else if (context.detectedFindings > 0) {
@@ -83,8 +121,10 @@ function resolvePostTurnOutcome(context, scannerStatus) {
         reasonCode = "binary-checks-completed";
     }
     else if (scannerStatus === 0) {
-        outcome = "pass";
-        reasonCode = "completed-clean";
+        [outcome, reasonCode] =
+            context.unmergedFiles === undefined
+                ? ["pass", "completed-clean"]
+                : ["advisory", "findings-reported"];
         coverageStatus = "complete";
     }
     const completedUnits = Number(coverageStatus === "complete");
@@ -111,6 +151,25 @@ function postTurnExecution(context) {
             : {}),
     };
 }
+// Controller children pass their merge and credential counts to the parent. A provider receives the finished notice in one standard finding.
+function postTurnFindingDetails(context, outcome, reasonCode, detail) {
+    const findings = context.findings.slice(0, 20);
+    const isControllerChild = context.environment.GOAT_FLOW_POST_TURN_CONTROLLER_CHILD === "1";
+    if (isControllerChild && context.credentials)
+        return { findings, credentials: context.credentials };
+    if (context.unmergedFiles !== undefined) {
+        if (isControllerChild)
+            return { findings, unmergedFiles: context.unmergedFiles };
+        addMergeNoticeToBinaryFinding(findings, context.unmergedFiles);
+    }
+    if (outcome !== "pass" && findings.length === 0)
+        findings.push({
+            code: reasonCode,
+            message: detail || "The changed-content safety scan did not complete",
+            target: "project",
+        });
+    return { findings };
+}
 /**
  * Emit the existing neutral Stop contract without promoting missing coverage to a clean result.
  *
@@ -122,12 +181,7 @@ export async function emitPostTurnHookResult(context, scannerStatus) {
     const state = resolvePostTurnOutcome(context, scannerStatus);
     const { outcome, coverageStatus, completedUnits } = state;
     const reasonCode = context.reasonOverride || state.reasonCode;
-    let detail = state.detail;
-    if (detail === "" && outcome !== "pass")
-        detail = "The changed-content safety scan did not complete";
-    const findings = context.findings.slice(0, 20);
-    if (outcome !== "pass" && findings.length === 0)
-        findings.push({ code: reasonCode, message: detail, target: "project" });
+    const details = postTurnFindingDetails(context, outcome, reasonCode, state.detail);
     const event = context.environment.GOAT_FLOW_HOOK_EVENT ?? "turn-stop";
     const runtime = (await import(new URL("../hook-launch-runtime.mjs", import.meta.url).href));
     const result = {
@@ -142,15 +196,15 @@ export async function emitPostTurnHookResult(context, scannerStatus) {
             skippedUnits: completedUnits === 1 ? 0 : 1,
         },
         reasonCode,
+        ...details,
         ...(reasonCode === "binary-checks-completed"
             ? { binaryFilesChecked: context.binaryFilesChecked }
             : {}),
-        findings,
         ...(context.detectedFindings > 0
             ? {
                 summary: {
-                    detectedFindings: Math.max(context.detectedFindings, findings.length),
-                    envelopeOmittedFindings: Math.max(0, context.detectedFindings - findings.length),
+                    detectedFindings: Math.max(context.detectedFindings, details.findings.length),
+                    envelopeOmittedFindings: Math.max(0, context.detectedFindings - details.findings.length),
                     presentationOmittedFindings: 0,
                 },
             }
@@ -231,9 +285,10 @@ function isStopPayload(candidatePayload) {
  *
  * @param context - Stop state that will receive the validated session facts or a safe failure reason
  * @param input - provider stream, defaulting to the hook's stdin
+ * @param onStopFields - optional receiver for the three fields the launcher checks on a startup failure
  * @returns true for valid input or a direct invocation with no payload; false for invalid or oversized input
  */
-export async function readStopContext(context, input = process.stdin) {
+export async function readStopContext(context, input = process.stdin, onStopFields) {
     try {
         const payload = await readStopPayload(input);
         if (payload === "")
@@ -248,6 +303,10 @@ export async function readStopContext(context, input = process.stdin) {
             .update(parsedPayload.session_id)
             .digest("hex");
         context.stopHookActive = parsedPayload.stop_hook_active;
+        if (onStopFields && parsedPayload.hook_event_name === "Stop") {
+            const { session_id, hook_event_name, stop_hook_active } = parsedPayload;
+            onStopFields({ session_id, hook_event_name, stop_hook_active });
+        }
         return true;
     }
     catch (error) {

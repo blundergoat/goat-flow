@@ -16,10 +16,13 @@ import {
 } from "../managed-setup-preview.js";
 import { readManagedInstallStateFacade } from "../managed-setup-state.js";
 import { hashFile } from "../managed-setup-write-set.js";
-import { getTemplatePath } from "../paths.js";
 import type { AgentId, AgentProfile } from "../types.js";
 import { projectIsAheadOfCli } from "../version-compare.js";
-import { listHookSpecs, type HookSpec } from "./hooks-registry.js";
+import {
+  hookTemplatePath,
+  listHookSpecs,
+  type HookSpec,
+} from "./hooks-registry.js";
 import type { PreparedHookChange } from "./hook-operation.js";
 
 /** These files must understand explicit off before a retained policy can be disabled. */
@@ -34,6 +37,16 @@ const POLICY_CHOICE_FILES = new Set([
   "hook-policy-state.cjs",
   "vendor/js-yaml.cjs",
 ]);
+
+/**
+ * Retained policy registrations still need the launcher to read a saved off switch.
+ *
+ * @param scriptName - registry path relative to the installed hooks directory
+ * @returns true when Sync refreshes this dependency even if every hook is disabled
+ */
+export function isPolicyChoiceFile(scriptName: string): boolean {
+  return POLICY_CHOICE_FILES.has(scriptName);
+}
 
 /**
  * Compare trusted launch dependencies with the bundle before treating retained registration as disabled.
@@ -348,7 +361,7 @@ function managedHookFileContracts(
   // Every registry script must match the bundled bytes before the UI reports current.
   return hookSpec.scriptFiles.map((hookScriptName) => ({
     installedPath: installedHookTarget(projectPath, agent, hookScriptName),
-    templatePath: getTemplatePath(`workflow/hooks/${hookScriptName}`),
+    templatePath: hookTemplatePath(hookScriptName),
   }));
 }
 
@@ -719,10 +732,7 @@ function removeLegacyAgentHookScripts(
 
 /** Read the running CLI's bundled hook bytes; Sync never downloads or upgrades a package. */
 function hookScriptContent(hookScriptName: string): string {
-  return readFileSync(
-    getTemplatePath(`workflow/hooks/${hookScriptName}`),
-    "utf-8",
-  );
+  return readFileSync(hookTemplatePath(hookScriptName), "utf-8");
 }
 
 /**
@@ -814,7 +824,7 @@ function copyDeclaredHookScripts(
       hookScriptContent(scriptName),
       hookIds,
       shouldOverwriteExisting ||
-        (change.intent.kind === "sync" && POLICY_CHOICE_FILES.has(scriptName)),
+        (change.intent.kind === "sync" && isPolicyChoiceFile(scriptName)),
     );
   }
 }
@@ -872,6 +882,7 @@ export function removeHookScripts(
 ): void {
   // A provider without a current hook directory may still have legacy copies in the known former locations.
   if (agent.hooksDir)
-    change.removeOwned(`${agent.hooksDir}/${hookSpec.primaryScript}`);
+    for (const name of hookSpec.scriptFiles)
+      change.removeOwned(`${agent.hooksDir}/${name}`);
   removeLegacyAgentHookScripts(change, hookSpec);
 }

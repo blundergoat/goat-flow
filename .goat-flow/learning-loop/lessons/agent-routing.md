@@ -1,6 +1,6 @@
 ---
 category: agent-routing
-last_reviewed: 2026-12-06
+last_reviewed: 2026-12-27
 ---
 
 **Scope:** Turning a request into the right action - distinguishing context from approval, writing a plan versus executing it, holding a position under contradiction, and not inflating a clear request. What an explicit skill invocation obliges is [skill-invocation.md](skill-invocation.md); tool and environment habits are [agent-tooling.md](agent-tooling.md).
@@ -73,7 +73,8 @@ last_reviewed: 2026-12-06
 
 **Status:** active | **Created:** 2026-04-22
 **Severity:** INTEGRATION
-**Incident count:** 2 | **Latest occurrence:** 2026-07-17
+**Incident count:** 3 | **Latest occurrence:** 2026-12-27
+**Decision changed:** For a worktree review with “no edits,” save a fresh report and the required redacted receipts under `.goat-flow/logs/review/`. The edit restriction applies to the files under review. Use chat-only delivery when the user requests it or forbids new files.
 
 **Prevention:** Before reporting a missing plan, log or scratchpad file, check whether the skill treats it as local session state and how it handles absence. A reporting skill may write the gitignored artifacts its contract calls for. An explicit no-file instruction also covers gitignored files. For a plan reconciliation under that constraint, use the read-only mode in `workflow/skills/goat-plan/SKILL.md` (search: `No-file guard`).
 
@@ -82,6 +83,8 @@ last_reviewed: 2026-12-06
 **Root cause:** Generic quality-report assumptions were applied without first checking goat-flow's persistence tiers, so stale local pointers and gitignored continuity writes were judged as defects instead of prompting the question of whether the skill handles them gracefully.
 
 **Recurrence 2026-07-17:** The shared preamble required `goat-flow index` whenever an index was stale, even during reporting-only work, although `generateIndexes` writes tracked `INDEX.md` files. The preamble now defers regeneration in reporting-only, read-only, no-write, and no-implementation modes. `.goat-flow/skill-docs/skill-preamble.md` (search: `If stale, emit`), `test/contract/skill-hardening-shared-1.test.ts` (search: `defers stale-index regeneration when committed writes are forbidden`).
+
+**Recurrence 2026-12-27:** The agent delayed saving a worktree review to ask whether “no edits” prohibited creating the report. The user clarified that the restriction covered existing files and that the agent could create the report. `workflow/skills/reference/skill-preamble.md` (search: `Report-Only Skill Contract`).
 
 ---
 

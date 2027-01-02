@@ -273,11 +273,23 @@ describe("contextual CLI help", () => {
     assert.equal(hooksHelp.status, 0, `stderr: ${hooksHelp.stderr}`);
     assert.match(hooksHelp.stdout, /^Subcommands:$/mu);
     assert.match(hooksHelp.stdout, /^  list\s+/mu);
+    assert.match(hooksHelp.stdout, /^  check\s+Preview both packaged guards/mu);
+    assert.match(hooksHelp.stdout, /exits 0 even for BLOCK/u);
+    assert.match(
+      hooksHelp.stdout,
+      /goat-flow hooks check "git status" --format text/u,
+    );
     assert.match(hooksHelp.stdout, /^  enable\s+/mu);
     assert.match(hooksHelp.stdout, /^  disable\s+/mu);
     assert.match(hooksHelp.stdout, /^  sync\s+/mu);
     assert.match(hooksHelp.stdout, /^  verify\s+/mu);
     assert.match(hooksHelp.stdout, /^  --scenario <name>\s+/mu);
+    assert.match(hooksHelp.stdout, /^Gruff feedback setup:$/mu);
+    assert.match(
+      hooksHelp.stdout,
+      /^  Analyzer\s+.*install it in the project/mu,
+    );
+    assert.match(hooksHelp.stdout, /^  Config\s+.*\.gruff-<lang>\.yaml/mu);
     assert.doesNotMatch(hooksHelp.stdout, /--harness/u);
   });
 

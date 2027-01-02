@@ -77,7 +77,12 @@
       </ul>
     </div>
 
-    <p role="status" x-show="upgradeResult" x-text="upgradeResult"></p>
+    <p
+      role="status"
+      class="gf-hooks-result"
+      x-show="upgradeResult"
+      x-text="upgradeResult"
+    ></p>
     <template x-if="upgradeReview">
       <section class="gf-hooks-panel" aria-labelledby="upgrade-title">
         <h2 id="upgrade-title">Review project upgrade</h2>
@@ -151,10 +156,11 @@
       <template x-if="hooksReplacement?.policyReview">
         <div>
           <p>
-            After this change, <strong>Deny Git and GitHub writes</strong>
+            After this change, <strong>Block Git and GitHub writes</strong>
             controls GitHub write checks. Earlier versions used
-            <strong>Deny dangerous commands</strong>. The installed policy files
-            differ, so saved switches alone cannot confirm current protection.
+            <strong>Block dangerous commands</strong>. The installed policy
+            files differ, so saved switches alone cannot confirm current
+            protection.
           </p>
           <table>
             <thead>
@@ -166,7 +172,7 @@
             </thead>
             <tbody>
               <tr>
-                <th>Deny dangerous commands</th>
+                <th>Block dangerous commands</th>
                 <td
                   x-text="hooksReplacement.policyReview.original['deny-dangerous'] ? 'On' : 'Off'"
                 ></td>
@@ -175,7 +181,7 @@
                 ></td>
               </tr>
               <tr>
-                <th>Deny Git and GitHub writes</th>
+                <th>Block Git and GitHub writes</th>
                 <td
                   x-text="hooksReplacement.policyReview.original['deny-git-mutations'] ? 'On' : 'Off'"
                 ></td>
@@ -372,7 +378,6 @@
     <template
       x-for="section in [
         { id: 'safety', label: 'Safety', tone: 'danger' },
-        { id: 'workflow', label: 'Workflow', tone: 'workflow' },
         { id: 'quality', label: 'Quality', tone: 'neutral' }
       ]"
       :key="section.id"
@@ -412,8 +417,25 @@
               <div class="gf-hook-main">
                 <div class="gf-hook-title-row">
                   <h2 x-text="hook.name"></h2>
+                  <code x-text="hook.id"></code>
                 </div>
                 <p class="gf-hook-description" x-text="hook.description"></p>
+                <template x-if="hook.id === 'gruff-code-quality'">
+                  <p class="gf-hook-description gf-hook-needs">
+                    <strong>Needs:</strong> a Gruff analyzer for each language
+                    you want checked, such as <code>gruff-ts</code>, which you
+                    can install in the project. It also needs a
+                    <code>.gruff-&lt;lang&gt;.yaml</code> or
+                    <code>.gruff-&lt;lang&gt;.yml</code> file in the project.
+                    <a
+                      href="https://github.com/blundergoat/goat-flow/blob/main/docs/cli.md#setting-up-gruff-feedback"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="gf-link"
+                      >Setup guide</a
+                    >
+                  </p>
+                </template>
 
                 <div
                   class="gf-hook-coverage"
@@ -435,31 +457,12 @@
                     Agent details
                   </summary>
                   <div class="gf-hook-meta">
-                    <code x-text="hook.id"></code>
                     <span
                       x-text="hook.defaultEnabled ? 'On by default' : 'Off by default'"
                     ></span>
                     <span x-show="hook.requiresConfirmDialog"
                       >Confirmation required to disable</span
                     >
-                  </div>
-                  <div
-                    class="gf-hook-diagnostic"
-                    x-show="hook.id === 'milestone-timing'"
-                  >
-                    <strong>Select a milestone for this session</strong>
-                    <code
-                      >goat-flow plans time select &lt;milestone-file&gt;
-                      --agent &lt;codex|claude|antigravity&gt; --session-id
-                      &lt;id&gt;</code
-                    >
-                    <p>
-                      Use the agent’s session ID. For Antigravity, use the
-                      conversation ID in the resume command shown when you exit
-                      AGY. Resume that conversation to receive reminders.
-                      Disabling reminders clears saved selections for this
-                      checkout.
-                    </p>
                   </div>
                   <template x-for="row in hookDiagnostics(hook)" :key="row.id">
                     <div class="gf-hook-diagnostic">
@@ -472,29 +475,6 @@
                       <code x-show="row.command" x-text="row.command"></code>
                     </div>
                   </template>
-                  <details
-                    class="gf-hook-evidence"
-                    x-show="hookDeliveryEvidence(hook).length"
-                  >
-                    <summary
-                      :aria-label="'Maintainer diagnostics for ' + hook.name"
-                    >
-                      Maintainer diagnostics
-                    </summary>
-                    <template
-                      x-for="entry in hookDeliveryEvidence(hook)"
-                      :key="entry.id"
-                    >
-                      <div class="gf-hook-diagnostic">
-                        <strong x-text="agentName(entry.id)"></strong>
-                        <span
-                          :class="'gf-hook-status-' + entry.severity"
-                          x-text="entry.label"
-                        ></span>
-                        <p x-show="entry.detail" x-text="entry.detail"></p>
-                      </div>
-                    </template>
-                  </details>
                 </details>
               </div>
               <div class="gf-hook-controls">

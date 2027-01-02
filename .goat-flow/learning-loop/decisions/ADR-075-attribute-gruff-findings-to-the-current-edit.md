@@ -2,6 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-06
+**Updated:** 2027-01-02 - the hook sends the lines with its first call, before it knows what the analyzer supports. It trusts the result only when the reply names the analyzer and reports `changed-ranges` mode, or when the analyzer advertises support.
 
 ## Context
 
@@ -9,7 +10,7 @@ A Git diff can include several edits to the same file. In one Claude session sam
 
 ## Decision
 
-For a single Claude Edit or Write, pass the new-side ranges to a contract analyzer that advertises support. The analyzer decides which findings belong to the edit, including findings at a declaration outside those lines. A structured patch identifies added or replaced lines, including disjoint replacements. A new file covers every line. Without a patch, an ordinary Edit can identify its range from a unique occurrence of the replacement text.
+For a single Claude Edit or Write, pass the new-side ranges to a contract analyzer whose reply or advertisement confirms support. The analyzer decides which findings belong to the edit, including findings at a declaration outside those lines. A structured patch identifies added or replaced lines, including disjoint replacements. A new file covers every line. Without a patch, an ordinary Edit can identify its range from a unique occurrence of the replacement text.
 
 When attribution is ambiguous, use the edited file's Git scope under ADR-066. Existing patch and explicit range inputs retain precedence and the existing hook-side filter. The same filter applies to Git-derived ranges. Its whole-file contract call preserves existing feedback for other providers.
 

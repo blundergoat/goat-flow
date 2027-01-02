@@ -5,6 +5,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -17,9 +18,13 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { parseCLIArgs } from "../../src/cli/cli-parser.js";
 import { AUDIT_VERSION } from "../../src/cli/constants.js";
+import { handleInstallCommand } from "../../src/cli/install-command.js";
 
+import type { ManagedSetupPreview } from "../../src/cli/managed-setup-preview.js";
+import { renderManagedSetupPreviewText } from "../../src/cli/managed-setup-preview-summary.js";
 import {
   canonicalManagedInstallStateBytes,
   createManagedInstallStateRow,
@@ -613,7 +618,7 @@ describe("managed setup preview", () => {
       readFileSync(configPath, "utf-8"),
       userConfig.replace(
         "ui:\n",
-        "  deny-git-mutations:\n    enabled: false\n  milestone-timing:\n    enabled: false\nui:\n",
+        "  deny-git-mutations:\n    enabled: false\nui:\n",
       ),
     );
     assert.equal(readFileSync(activePlanPath, "utf-8"), userActivePlan);
@@ -671,6 +676,214 @@ describe("managed setup preview", () => {
       "preview-only local edit\n",
     );
     assert.equal(readFileSync(statePath, "utf-8"), stateBefore);
+  });
+
+  // The fixture writes team files and a recorded leftover from an older release. Only the listed Markdown references should disappear.
+  it("lists every unlisted skill reference that install deletes, and no other file", () => {
+    const projectPath = installedClaudeGitProject();
+    const review = ".claude/skills/goat-review";
+    const leftover = ".claude/skills/goat-security/references/auth-authz.md";
+    const deleted = [
+      `${review}/references/our-rules.md`,
+      `${review}/references/team/naming.md`,
+      leftover,
+    ];
+    const planted = [
+      ...deleted,
+      `${review}/our-rules.md`,
+      `${review}/references/our-rules.txt`,
+    ];
+    const content = "# Team rules\n";
+    for (const path of planted) {
+      mkdirSync(dirname(join(projectPath, path)), { recursive: true });
+      writeFileSync(join(projectPath, path), content);
+    }
+    mutateManagedInstallState(projectPath, (state) => {
+      state.files.push(
+        createManagedInstallStateRow({
+          path: leftover,
+          expectedSha256: createHash("sha256").update(content).digest("hex"),
+          provenance: { kind: "verified-install", goatFlowVersion: "1.16.0" },
+        }),
+      );
+    });
+    /** List the planted files that are gone from disk. */
+    const missing = () =>
+      planted.filter((path) => !existsSync(join(projectPath, path)));
+
+    const dryRun = runCliInstaller(
+      projectPath,
+      "--agent",
+      "claude",
+      "--dry-run",
+      "--format",
+      "json",
+    );
+    assert.equal(dryRun.status, 0, dryRun.stderr || dryRun.stdout);
+    const report = JSON.parse(dryRun.stdout) as ManagedSetupPreview;
+    const removals = report.files.filter((file) => file.action === "remove");
+    assert.deepEqual(
+      removals.map((file) => file.path),
+      deleted,
+    );
+    // Each row must say how to save the file, because the next install deletes it.
+    for (const file of removals)
+      assert.match(file.reason, /docs\/coding-standards\//u, file.path);
+    assert.equal(report.verdict, "warning");
+    // The rows are easy to miss in a long report, so the summary and the text header name the same files.
+    assert.deepEqual(report.summary.skillReferenceRemovals, deleted);
+    const header = renderManagedSetupPreviewText(report).split("\n\n")[0] ?? "";
+    for (const path of deleted) assert.ok(header.includes(path), path);
+    assert.deepEqual(missing(), []);
+
+    const install = runCliInstaller(projectPath, "--agent", "claude");
+    assert.equal(install.status, 0, install.stderr || install.stdout);
+    assert.deepEqual(missing(), deleted);
+    assert.match(install.stdout, /, 3 removed;/u);
+  });
+
+  // The fixture writes an unchanged file alongside the edits to prove that preserving concurrent edits does not disable cleanup.
+  it("keeps references created or edited after install revalidates its preview", async (context) => {
+    const project = installedClaudeGitProject();
+    const folder = join(project, ".claude/skills/goat-review/references");
+    const edited = join(folder, "edited.md");
+    const added = join(folder, "added.md");
+    const unchanged = join(folder, "unchanged.md");
+    writeFileSync(edited, "# Before\n");
+    writeFileSync(unchanged, "# Stale\n");
+
+    // The installer announces itself after admission, before copying skills. Simulate another editor at that point without a timer.
+    context.mock.method(console, "log", (message: string) => {
+      if (!message.startsWith("goat-flow install:")) return;
+      writeFileSync(edited, "# Updated\n");
+      writeFileSync(added, "# New\n");
+    });
+    await handleInstallCommand(
+      parseCLIArgs(["install", project, "--agent", "claude"]),
+    );
+
+    assert.equal(readFileSync(edited, "utf8"), "# Updated\n");
+    assert.equal(readFileSync(added, "utf8"), "# New\n");
+    assert.equal(existsSync(unchanged), false);
+  });
+
+  /** Run the preview and the installer against the same disposable project. Force must leave the unsafe path protected in both. */
+  function assertBlockedReference(project: string, path: string): void {
+    const args = ["--agent", "claude", "--force-managed"];
+    const dryRun = runCliInstaller(
+      project,
+      ...args,
+      "--dry-run",
+      "--format",
+      "json",
+    );
+    assert.equal(dryRun.status, 1, dryRun.stderr || path);
+    const report = JSON.parse(dryRun.stdout) as ManagedSetupPreview;
+    assert.equal(report.verdict, "blocked");
+    assert.equal(
+      report.files.find((row) => row.path === path)?.action,
+      "protect",
+    );
+    assert.deepEqual(report.summary.skillReferenceRemovals, []);
+    const install = runCliInstaller(project, ...args);
+    assert.equal(install.status, 1, install.stdout);
+    assert.match(install.stderr, /blocked before changes/u);
+    assert.ok(install.stderr.includes(path), install.stderr);
+  }
+
+  // The fixture writes a team file and links it into the skill. Neither name may disappear during cleanup.
+  it("protects a hard-linked skill reference even with --force-managed", () => {
+    const project = installedClaudeGitProject();
+    const file = ".claude/skills/goat-review/references/linked.md";
+    const original = join(project, "team.md");
+    writeFileSync(original, "# Team rules\n");
+    linkSync(original, join(project, file));
+
+    assertBlockedReference(project, file);
+    assert.equal(lstatSync(original).nlink, 2);
+  });
+
+  // This fixture writes a team file whose name install refuses. The preview must block instead of promising to delete it.
+  it("blocks a skill reference whose name contains a backslash", (context) => {
+    if (process.platform === "win32")
+      return context.skip("Windows file names cannot contain a backslash");
+    const project = installedClaudeGitProject();
+    const file = ".claude/skills/goat-review/references/team\\notes.md";
+    writeFileSync(join(project, file), "# Team rules\n");
+
+    const args = ["--agent", "claude"];
+    const dryRun = runCliInstaller(
+      project,
+      ...args,
+      "--dry-run",
+      "--format",
+      "json",
+    );
+    assert.equal(dryRun.status, 1, dryRun.stderr || dryRun.stdout);
+    const report = JSON.parse(dryRun.stdout) as ManagedSetupPreview;
+    const row = report.files.find((entry) => entry.path === file);
+    assert.equal(row?.action, "protect");
+    assert.match(row.reason, /backslash\. Rename it/u);
+    assert.equal(runCliInstaller(project, ...args).status, 1);
+    assert.ok(existsSync(join(project, file)));
+  });
+
+  // The goat skill ships no references, so no template path beneath this folder would expose the obstruction.
+  for (const kind of ["file", "symlink"]) {
+    it(`blocks a ${kind} at the goat references root before any writes`, (context) => {
+      const project = makeTempProject();
+      const folder = ".claude/skills/goat/references";
+      const target = join(project, folder);
+      mkdirSync(dirname(target), { recursive: true });
+      if (kind === "file") writeFileSync(target, "# Keep\n");
+      else if (!symlinkDirectoryOrSkip(context, makeTempProject(), target))
+        return;
+
+      assertBlockedReference(project, folder);
+      assert.equal(existsSync(join(project, ".goat-flow")), false);
+      assert.equal(
+        existsSync(join(project, ".claude/skills/goat/SKILL.md")),
+        false,
+      );
+    });
+  }
+
+  // This fixture writes a reference and locks its folder. The dry run must still report why install cannot proceed.
+  it("reports a skill folder it cannot open as blocked", (context) => {
+    if (process.platform === "win32" || process.getuid?.() === 0)
+      return context.skip("this account can open a locked folder");
+    for (const folder of [
+      ".claude/skills/goat-review",
+      ".claude/skills/goat-review/references/team",
+    ]) {
+      const projectPath = installedClaudeGitProject();
+      const locked = join(projectPath, folder);
+      mkdirSync(locked, { recursive: true });
+      writeFileSync(join(locked, "naming.md"), "# Team rules\n");
+      chmodSync(locked, 0o000);
+      try {
+        const dryRun = runCliInstaller(
+          projectPath,
+          "--agent",
+          "claude",
+          "--dry-run",
+          "--format",
+          "json",
+        );
+        assert.equal(dryRun.status, 1, dryRun.stderr || dryRun.stdout);
+        const report = JSON.parse(dryRun.stdout) as ManagedSetupPreview;
+        assert.equal(report.verdict, "blocked");
+        assert.equal(report.summary.actions.remove, 0);
+
+        const install = runCliInstaller(projectPath, "--agent", "claude");
+        assert.equal(install.status, 1, install.stdout);
+        assert.match(install.stderr, /blocked before changes/u);
+        assert.ok(install.stderr.includes(folder), install.stderr);
+      } finally {
+        chmodSync(locked, 0o755);
+      }
+      assert.ok(existsSync(join(locked, "naming.md")), folder);
+    }
   });
 
   /**

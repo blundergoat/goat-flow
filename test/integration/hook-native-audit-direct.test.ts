@@ -24,7 +24,7 @@ const AUDIT_MODULE = pathToFileURL(
 ).href;
 const PROVIDERS = ["claude", "codex", "copilot", "antigravity"] as const;
 
-/** Writes an owned native evaluator and runner, then invokes the real audit fallback under process restrictions. */
+/** Writes temporary evaluators and spawns direct hook verification under process restrictions. The test supplies each hook path explicitly. */
 function runNativeAuditScenario(caseKind: "responses" | "failures") {
   const parent = realpathSync(
     mkdtempSync(join(tmpdir(), "goat-native-audit-")),
@@ -44,14 +44,15 @@ function runNativeAuditScenario(caseKind: "responses" | "failures") {
       const command=parsed.tool_input?.command??parsed.toolArgs?.command??parsed.toolCall?.args?.CommandLine;
       const expected=argv[1].endsWith("deny-git-mutations.mjs")?"git push origin main":"rm -rf /";
       assert.equal(command,expected);
+      const reason=command==="rm -rf /"?"Policy destructive: native fixture":"Policy repository: native fixture";
       const provider=env.GOAT_AUDIT_FIXTURE_PROVIDER;
       const expectedPayload=provider==="copilot"?{toolName:"bash",toolArgs:{command:expected}}:provider==="antigravity"?{hookEventName:"PreToolUse",toolCall:{name:"run_command",args:{CommandLine:expected}}}:{tool_name:"Bash",tool_input:{command:expected}};
       assert.deepEqual(parsed,expectedPayload);
       appendFileSync(${JSON.stringify(observedPath)},JSON.stringify({input,command})+"\\n");
       if(${JSON.stringify(caseKind)}==="failures")process.exitCode=1;
-      else if(provider==="copilot")process.stdout.write(JSON.stringify({permissionDecision:"deny",permissionDecisionReason:"Policy repository: native fixture"})+"\\n");
-      else if(provider==="antigravity")process.stdout.write(JSON.stringify({decision:"deny",reason:"Policy repository: native fixture"})+"\\n");
-      else {process.stderr.write("BLOCKED: Policy repository: native fixture\\n");process.exitCode=2;}
+      else if(provider==="copilot")process.stdout.write(JSON.stringify({permissionDecision:"deny",permissionDecisionReason:reason})+"\\n");
+      else if(provider==="antigravity")process.stdout.write(JSON.stringify({decision:"deny",reason})+"\\n");
+      else {process.stderr.write("BLOCKED: "+reason+"\\n");process.exitCode=2;}
     `;
     for (const hook of ["deny-dangerous", "deny-git-mutations"]) {
       writeFileSync(join(hooks, hook + ".mjs"), evaluator);

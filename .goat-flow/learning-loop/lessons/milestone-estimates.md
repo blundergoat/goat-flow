@@ -1,9 +1,9 @@
 ---
 category: milestone-estimates
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-28
 ---
 
-**Scope:** Milestone effort estimates - counting work units instead of writing durations, phase totals that must derive from their breakdowns, and task sections that hold only estimated work the parser can read. Milestone state and gates are [milestone-accounting.md](milestone-accounting.md). Timing receipt evidence and lifecycle are in [milestone-timing.md](milestone-timing.md).
+**Scope:** Milestone effort estimates - counting work units instead of writing durations, running a new check once before sizing its fixes, phase totals that must derive from their breakdowns, and task sections that hold only estimated work the parser can read. Milestone state and gates are [milestone-accounting.md](milestone-accounting.md). Timing receipt evidence and lifecycle are in [milestone-timing.md](milestone-timing.md).
 
 ## Lesson: Estimates written as durations inflate several-fold; estimates counted from work units do not
 
@@ -103,3 +103,19 @@ Evidence anchors: `src/cli/plans-effort.ts` (search: `export function countAgent
 **Recurrence 2026-12-07:** A clarity-pass summary, written as a plain paragraph and bullets after the last proof checkbox, became part of that item. Strict validation counted 9 proof minutes against 10, one unestimated testing-gate item and 20 work units against 21. Moving the unchanged summary under the Exit criterion it reports on restored exit 0. Proof sections follow the same rule as Tasks. Evidence: `src/cli/plans-export.ts` (search: `function readChecklistItems`) and `src/cli/plans-check.ts` (search: `const unestimatedTestingItems =`).
 
 **Recurrence 2026-12-12:** A top-level note about running P1 after an estimated task in `1.21.0/M03-cli-upgrade-apply.md` left 25 counted product minutes against 26 declared. Indenting the note under the task restored the count without changing the estimate. See `src/cli/plans-effort.ts` (search: `TASK_ESTIMATE_PATTERN`). The first entry placed this recurrence before the prevention advice. The entry-order check caught it, so keep recurrence notes after the advice and evidence.
+
+---
+
+## Lesson: Run a new check once before estimating the work to pass it
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Count what a new type or lint check finds before writing an estimate for adding it.
+**Trigger phase:** SCOPE
+
+**Prevention:** Before estimating work that points a check at code it has never covered, run it once with a temporary config outside the repository. Write the count in the plan. Look at the biggest rule first, because one setting may clear most of the findings. If one milestone can't fix what remains, plan to freeze today's count and block new findings, as `scripts/check-gruff-warning-ratchet.mjs` does for Gruff warnings.
+
+**What happened:** A release plan allowed one minute to add type and lint checks to `test/` and fix what they found. It recorded no count. On 2026-12-28, the settings used for `src/` gave 1,073 type errors in 169 of the 368 TypeScript files under `test/`, and 5,581 lint errors. One rule caused 4,844 of the lint errors: `no-floating-promises` treats `node:test` calls such as `it()` as forgotten promises. Its `allowForKnownSafeCalls` option cleared those and left 737. Work hadn't started, so only the estimate was wrong.
+
+**Root cause:** The size of the fix depended on a number nobody had measured.
+
+**Evidence:** `eslint.config.mjs` (search: `Files under test/ are not linted`), `CLAUDE.md` (search: `are excluded from lint and typecheck`) and `scripts/check-gruff-warning-ratchet.mjs` (search: `stops reviewed Gruff warning debt from growing`).

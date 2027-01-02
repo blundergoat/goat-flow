@@ -65,6 +65,8 @@ export function installPostTurnHook(root: string, nodeChildCode = ""): void {
   );
   writeFileSync(scannerEntrypoint, instrumented);
 }
+// A minimal GLB header: its NUL bytes make Git and the scanner treat the file as binary.
+export const BINARY_GLB_HEADER = Buffer.from([103, 108, 84, 70, 2, 0, 0, 0]);
 export const TEST_AWS_ACCESS_KEY = `AKIA${"1234567890ABCDEF"}`;
 export const TEST_GITHUB_TOKEN = `ghp_${"abcdefghijklmnopqrsttestuvwxyzABCD"}`;
 export const TEST_FINE_GRAINED_GITHUB_TOKEN = `github_pat_${"a".repeat(20)}`;
@@ -244,6 +246,36 @@ export function runGit(root: string, args: string[]): string {
   return result.stdout.trim();
 }
 
+/** Model an unfinished merge without another branch or commit.
+ * Side effects: replaces the tracked path's index entry with three conflict stages and writes its working copy.
+ * @param root - disposable Git repository with a commit
+ * @param path - tracked file from that commit
+ * @param content - working text the Stop hook should inspect
+ * @returns nothing. The index stays unmerged until the test stages its resolution.
+ */
+export function writeUnmergedFile(
+  root: string,
+  path: string,
+  content: string,
+): void {
+  const blob = runGit(root, ["rev-parse", `HEAD:${path}`]);
+  const entries = [
+    `0 ${"0".repeat(blob.length)}\t${path}`,
+    ...[1, 2, 3].map((stage) => `100644 ${blob} ${stage}\t${path}`),
+  ];
+  const index = spawnSync("git", ["update-index", "-z", "--index-info"], {
+    cwd: root,
+    encoding: "utf8",
+    input: entries.join("\0") + "\0",
+  });
+  assert.equal(index.status, 0, index.stderr);
+  assert.equal(
+    runGit(root, ["ls-files", "--unmerged", "--", path]).split("\n").length,
+    3,
+  );
+  writeFile(root, path, content);
+}
+
 /** Commit the complete fixture state so later edits are visible as changed repository content.
  *
  * @param root - non-empty fixture root whose complete user state is committed
@@ -417,6 +449,91 @@ export function buildStopPayload(
   });
 }
 
+/** Run one Stop through the installed launcher with the host's registration mode and input.
+ * Side effects: starts a local Node subprocess in the fixture repository.
+ *
+ * @param root - disposable repository containing the installed hook tree
+ * @param provider - host whose warning or decision the test will inspect
+ * @param active - true for a continuation requested by an earlier Stop
+ * @param turn - Codex turn identity. Reuse it for a replay.
+ * @returns the provider-facing exit status, stdout and stderr
+ */
+export function launchRegisteredStop(
+  root: string,
+  provider: "claude" | "codex" | "antigravity",
+  active = false,
+  turn = "turn",
+) {
+  const mode =
+    provider === "claude"
+      ? "post-turn"
+      : `${provider}:post-turn:goat-flow.hook-result.v1:turn-stop:1:75000`;
+  const payload =
+    provider === "antigravity"
+      ? {
+          hookEventName: "Stop",
+          conversationId: mode,
+          executionNum: Number(active),
+          continuationActive: active,
+          terminationReason: "NO_TOOL_CALL",
+        }
+      : {
+          session_id: mode,
+          turn_id: turn,
+          hook_event_name: "Stop",
+          stop_hook_active: active,
+        };
+  // Inherited hook settings can select another mode and mask a registration error.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !key.startsWith("GOAT_FLOW_"),
+    ),
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(root, ".goat-flow/hooks/run-hook.mjs"),
+      ".goat-flow/hooks/post-turn-safety.mjs",
+      mode,
+    ],
+    { cwd: root, encoding: "utf8", input: JSON.stringify(payload), env },
+  );
+  assert.equal(result.error, undefined, String(result.error));
+  return result;
+}
+
+/**
+ * Run one Stop for the shared fixture session, as if the agent ended its turn.
+ *
+ * @param root - fixture repository the agent worked in
+ * @param isReplay - true means the provider is retrying after the previous Stop blocked
+ * @param env - extra hook environment; empty runs the default scanner
+ * @returns hook process result; status 2 means the turn stays blocked
+ */
+export function runBinaryStop(
+  root: string,
+  isReplay: boolean,
+  env: Record<string, string> = {},
+) {
+  return runHook(root, env, buildStopPayload("binary-secret", isReplay));
+}
+
+/**
+ * Resolve the host-specific private staging root inside an isolated temporary directory.
+ *
+ * @param scratchRoot - temporary directory the hook is told to use
+ * @returns path of the staging folder the hook would use there; the folder may not exist
+ */
+export function expectedPrivateStagingRoot(scratchRoot: string): string {
+  const uid = process.getuid?.();
+  // Platforms without a numeric user ID share the unsuffixed staging folder name.
+  const folderName =
+    uid === undefined
+      ? "goat-flow-post-turn-staged-v1"
+      : `goat-flow-post-turn-staged-v1-${String(uid)}`;
+  return join(scratchRoot, folderName);
+}
+
 /** A command fault names one absolute executable and its observable failure. */
 export interface CommandFault {
   when?: {
@@ -462,6 +579,109 @@ if (fault.stdout) process.stdout.write(fault.stdout);
 if (fault.stderr) process.stderr.write(fault.stderr.replaceAll("{{cwd}}", process.cwd()).replaceAll("{{absolute}}", absolute ?? ""));
 process.exit(fault.status ?? 2);
 `;
+}
+
+/**
+ * Run the shipped scanner with a monotonic clock that advances 10 ms per Git call.
+ * Writes the clock and trace under .git so the scanner never counts its own output.
+ * Only the restage cases update the fixture index during the scan.
+ *
+ * @param root - disposable repository holding the changes
+ * @param fault - Git call or file operation to interrupt, or an empty string for a complete scan
+ * @param seconds - configured scan budget
+ * @param env - optional managed provider settings
+ * @returns scanner response, Git timings and any tracked file probes recorded by the clock
+ */
+export function runWithGitClock(
+  root: string,
+  fault = "",
+  seconds = 60,
+  env: Record<string, string> = {},
+) {
+  writeFile(
+    root,
+    ".git/scan-clock.cjs",
+    `
+const cp = require("node:child_process");
+const fs = require("node:fs");
+const trace = [];
+const probes = [];
+const fault = process.env.SCAN_FAULT;
+let now = 0;
+let batch = 0;
+Object.defineProperty(performance, "now", { value: () => now });
+if (fault === "expire-before-copy" || fault === "expire-during-probe") {
+  const open = fs.openSync;
+  fs.openSync = (file, flags, mode) => {
+    const fd = open(file, flags, mode);
+    if (fault === "expire-before-copy" && flags === "wx+" && require("node:path").basename(file) === "blob") now = 60000;
+    if (fault === "expire-during-probe" && (file === "first.txt" || file === "second.txt")) {
+      probes.push(file);
+      now = 60000;
+    }
+    return fd;
+  };
+}
+for (const method of ["spawnSync", "spawn"]) {
+  const run = cp[method];
+  cp[method] = (command, args, options) => {
+    if (command !== "git" || args.includes("--show-toplevel")) return run(command, args, options);
+    const index = args.includes("ls-files") && args.includes("-s");
+    const name = index ? "index-" + (++batch) : args.includes("--others") ? "untracked" :
+      args.includes("--numstat") ? "numstat" : args[0];
+    trace.push({ name, now, timeout: options.timeout, paths: index ? args.length - args.indexOf("--") - 1 : 0 });
+    now += 10;
+    if (fault === "timeout-" + name) {
+      return { status: null, error: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) };
+    }
+    if ((fault === "restage" || fault === "restage-unreadable") && name === "index-2") {
+      if (fault === "restage-unreadable") fs.chmodSync("scene.glb", 0o600);
+      cp.execFileSync("git", ["add", "--", "scene.glb"]);
+      if (fault === "restage-unreadable") fs.chmodSync("scene.glb", 0);
+    }
+    const result = run(command, args, options);
+    if (fault === "expire-" + name) now = 60000;
+    return result;
+  };
+}
+require("node:module").syncBuiltinESMExports();
+process.on("exit", () => fs.writeFileSync(".git/scan-trace.json", JSON.stringify({ trace, probes })));
+`,
+  );
+  const result = runHook(
+    root,
+    {
+      ...env,
+      NODE_OPTIONS: [
+        process.env.NODE_OPTIONS,
+        "--require=./.git/scan-clock.cjs",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      GOAT_FLOW_POST_TURN_SAFETY_MAX_SECONDS: String(seconds),
+      SCAN_FAULT: fault,
+    },
+    buildStopPayload("git-clock", false),
+  );
+  const {
+    trace,
+    probes,
+  }: {
+    trace: { name: string; now: number; timeout: number; paths: number }[];
+    probes: string[];
+  } = JSON.parse(readFileSync(join(root, ".git/scan-trace.json"), "utf8"));
+  return { result, trace, probes };
+}
+
+/**
+ * Write 65 binary files and stage one so Git reads a blob and splits each index pass into two batches.
+ * @param root - disposable repository for the scan
+ */
+export function makeBinaryBatches(root: string) {
+  writeFile(root, "scene.glb", Buffer.from([0, 1]));
+  runGit(root, ["add", "scene.glb"]);
+  for (let i = 0; i < 64; i++)
+    writeFile(root, "part-" + i + ".glb", Buffer.from([0, 2]));
 }
 
 /**
@@ -612,7 +832,7 @@ export function assertHookIncomplete(
   assert.match(result.stderr, /post-turn-safety: .*scan incomplete/iu);
   assert.doesNotMatch(
     result.stderr,
-    /fix or remove the flagged changed content/u,
+    /fix or remove the flagged changed content|Fix findings you introduced\./u,
   );
   assert.equal(
     result.stderr.includes(root),

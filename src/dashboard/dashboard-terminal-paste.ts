@@ -61,6 +61,27 @@ function dashboardHasTerminalRetryPrompt(
   );
 }
 
+/**
+ * Tell a failed launch from a running session that only prints the same words.
+ * The failure overlay hides the terminal and offers a Retry that ends the session, so it must never cover running work.
+ *
+ * @param refs - the pane's stored launch details; undefined when nothing was launched from this page
+ * @param tail - recent runner output
+ * @param runner - runner whose startup errors to look for
+ * @returns true only for a launch from this page that printed a startup error before it received any input
+ */
+function dashboardLaunchFailedAtStartup(
+  refs: TerminalRefs | undefined,
+  tail: string,
+  runner: RunnerId,
+): boolean {
+  // A session opened from the server list was launched earlier. Its own text shows any failure.
+  if (typeof refs?.retryPrompt !== "string") return false;
+  // While the launch prompt is still waiting, keys the user pressed early do not prove that the runner started.
+  if (refs.inputSent && !refs.launchPrompt) return false;
+  return dashboardOutputLooksRunnerStartupFailure(tail, runner);
+}
+
 // Move one session through the terminal loading-overlay state machine.
 function dashboardSetTerminalLoadingPhase(
   ctx: DashboardTerminalContext,
@@ -417,6 +438,7 @@ function dashboardSendBracketedPaste(
   // A missing or closed socket cannot deliver this paste; no input is sent.
   if (!refs?.ws || refs.ws.readyState !== WebSocket.OPEN) return;
   refs.ws.send(JSON.stringify({ type: "input", data: paste.data }));
+  refs.inputSent = true;
   // The runner needs a moment before Enter, so the submit is armed on a timer instead of sent now.
   if (paste.shouldDelaySubmit) {
     const target = ctx.sessions.find((session) => session.id === sessionId);

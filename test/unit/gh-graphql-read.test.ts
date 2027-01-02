@@ -131,6 +131,18 @@ describe("literal request and field selection", () => {
       0,
     );
   });
+  it("allows simple double-quoted variables only in a matching REST path", () => {
+    const raw = 'gh api "repos/${org}/$repo/pulls"';
+    const path = "repos/${org}/$repo/pulls";
+    assert.equal(classify(raw, [path]), 3);
+    assert.equal(classify(raw, ["repos/$other/pulls"]), 2);
+    assert.equal(classify("gh api " + path, [path]), 2);
+    assert.equal(classify('gh api "repos/$(whoami)"', ["repos/$(whoami)"]), 2);
+    assert.equal(
+      classify(raw + " -XGET -F id=1", [path, "-XGET", "-F", "id=1"]),
+      2,
+    );
+  });
   it("rejects malformed caller inputs", () => {
     assert.equal(classify(null, []), 2);
     assert.equal(classify("gh api", [null]), 2);

@@ -111,6 +111,12 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
         /a fix implemented from this skill's approved D3 plan is verified at D4/u,
         skillPath,
       );
+      // A symptom-only report must not stall on answers the project can supply.
+      assert.match(
+        intake,
+        /A symptom is enough to start\.[^\n]*already tried with its outcome\.[^\n]*keep investigating/u,
+        skillPath,
+      );
       assert.match(
         intake,
         /Valid explicit depth wins within governing policy/u,
@@ -155,11 +161,14 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
         .split(/\r?\n/u)
         .filter((line) => line.includes("Footgun retrieval:"));
 
-      assert.equal(retrievalLines.length, 2, skillPath);
-      assert.match(retrievalLines[0] ?? "", /hit.*miss/u, skillPath);
+      // One definition: a second copy in the output template could drift from it.
+      assert.equal(retrievalLines.length, 1, skillPath);
+      assert.match(
+        retrievalLines[0] ?? "",
+        /hit.*miss.*index-stale/u,
+        skillPath,
+      );
       assert.doesNotMatch(retrievalLines[0] ?? "", /\bskip\b/u, skillPath);
-      assert.match(retrievalLines[1] ?? "", /hit.*miss/u, skillPath);
-      assert.doesNotMatch(retrievalLines[1] ?? "", /\bskip\b/u, skillPath);
     });
   });
 
@@ -285,6 +294,59 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
         /Incomplete cleanup blocks a fixed claim/u,
         skillPath,
       );
+      // Two of three trial agents skipped the supplied `npm test` because it appended to a log, so the permission must be explicit.
+      // Naming a command permits one run with its network and keys, never repeated runs or changes to existing data.
+      assert.match(
+        skillGuidance,
+        /Check side effects first\. Run existing tests and supplied reproductions in place only when writes stay within disposable test output\./u,
+        skillPath,
+      );
+      assert.match(
+        skillGuidance,
+        /Ask before slow, networked or credentialed runs, except one disclosed run of a command the user named\. Always ask if existing data could change or effects are unclear\./u,
+        skillPath,
+      );
+      // Without this exception, the network entry in the stricter list would contradict the permission above.
+      assert.match(
+        skillGuidance,
+        /Apart from the named command's network\/credential use, experiments affecting source, configuration, local state, network, production, or sensitive data follow the stricter approval boundary/u,
+        skillPath,
+      );
+    });
+
+    // One of those agents searched this table for the approval rule before choosing a disposable copy.
+    assertForEachTarget(
+      canonicalSkillReferencePaths(
+        "goat-debug",
+        "references/diagnostic-techniques.md",
+      ),
+      (referencePath) => {
+        const techniques = readProjectFile(referencePath);
+        assert.match(
+          techniques,
+          /\| Safe local execution \| existing tests and supplied reproductions with only disposable output[^\n]*Ask before slow, networked or credentialed runs, except one disclosed run of a command the user named\. Always ask if existing data could change or effects are unclear\./u,
+          referencePath,
+        );
+        assert.match(
+          techniques,
+          /may run once with network or credential use if you say so; ask before repeating it\. Production actions and data changes still need approval\./u,
+          referencePath,
+        );
+      },
+    );
+  });
+
+  it("checks whether a recent change introduced a goat-debug fault", () => {
+    assertForEachTarget(canonicalSkillPaths("goat-debug"), (skillPath) => {
+      const diagnoseMode = readMarkdownSection(skillPath, "Diagnose Mode");
+      const historyIndex = diagnoseMode.indexOf(
+        "Check the affected files for uncommitted changes and recent commits",
+      );
+      assert.ok(historyIndex !== -1, `${skillPath}: history check missing`);
+      assert.ok(
+        historyIndex < diagnoseMode.indexOf("Write 2-3 hypotheses"),
+        `${skillPath}: history must inform the hypotheses`,
+      );
     });
   });
 
@@ -307,7 +369,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       }
       assert.match(
         skillGuidance,
-        /Omit D3, D4, UI, and diagnostic-mutation fields when they are not applicable\./u,
+        /Omit D3, D4, and UI sections when they are not applicable\./u,
         skillPath,
       );
       assert.match(
@@ -334,17 +396,17 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       );
       assert.match(
         constraints,
-        /Diagnose mode MUST write hypotheses AFTER initial read of the primary file/u,
+        /In Diagnose mode, write hypotheses after the initial read of the primary file/u,
         skillPath,
       );
       assert.match(
         constraints,
-        /Diagnose mode MUST include at least 2 hypothesis categories/u,
+        /In Diagnose mode, include at least 2 hypothesis categories/u,
         skillPath,
       );
       assert.match(
         constraints,
-        /Diagnose mode MUST run D1\.5 reduction before D2 or evidence a minimal, not-applicable, or unsafe disposition/u,
+        /In Diagnose mode, run D1\.5 reduction before D2 or evidence a minimal, not-applicable, or unsafe disposition/u,
         skillPath,
       );
       assert.doesNotMatch(
@@ -354,7 +416,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       );
       assert.doesNotMatch(
         constraints,
-        /^- MUST (?:write hypotheses|include at least 2 hypothesis categories|run D1\.5 reduction)/mu,
+        /^- (?:Write hypotheses|Include at least 2 hypothesis categories|Run D1\.5 reduction)/mu,
         skillPath,
       );
     });
@@ -371,7 +433,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       // UNRESOLVED includes untested and inconclusive hypotheses, so assessed totals cannot determine executed-check counts.
       assert.match(
         skillGuidance,
-        /Hypotheses assessed:\*\* count \(CONFIRMED \+ ADJUSTED \+ ELIMINATED \+ UNRESOLVED\)/u,
+        /Hypotheses assessed:\*\* count, split as CONFIRMED \/ ADJUSTED \/ ELIMINATED \/ UNRESOLVED/u,
         skillPath,
       );
       assert.match(skillGuidance, /Checks executed:\*\* count/u, skillPath);
@@ -380,20 +442,10 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
         /Hypotheses tested:\*\* count/u,
         skillPath,
       );
-      assert.match(
-        skillGuidance,
-        /CONFIRMED: \[n\] \/ ADJUSTED: \[n\] \/ ELIMINATED: \[n\] \/ UNRESOLVED: \[n\]/u,
-        skillPath,
-      );
-      // The definition demands a named human-owned check, so the template cannot reduce it to a bare count.
+      // A human-owned check needs its name and owner, not only a count.
       assert.match(
         skillGuidance,
         /HUMAN-PENDING: each human-owned check with its owner or role/u,
-        skillPath,
-      );
-      assert.match(
-        skillGuidance,
-        /HUMAN-PENDING=\[n\]: \[check - owner\]/u,
         skillPath,
       );
     });
@@ -599,7 +651,7 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
       const skillGuidance = readProjectFile(skillPath);
       assert.match(
         skillGuidance,
-        /the Candidate Disproval Pass, then present gap analysis, [^.\n]*Refuted Candidates, and Verification Integrity/u,
+        /Headless runs get the full Phase 2 report/u,
         skillPath,
       );
       assert.match(
@@ -623,6 +675,14 @@ describe("skill hardening contracts: debug, qa, critique, security, dispatcher (
           referencePath,
         );
         assert.match(outputTemplates, /Evidence limit:/, referencePath);
+        // Learning entries and findings cite text that survives edits, so killed claims do too (ADR-024).
+        assert.equal(
+          outputTemplates.match(
+            /^\| Claim \| Why Excluded \| File \| Semantic Anchor \|/gmu,
+          )?.length,
+          GOAT_QA_FINAL_OUTPUT_VARIANT_COUNT,
+          referencePath,
+        );
       },
     );
   });

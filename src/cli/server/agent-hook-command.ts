@@ -5,11 +5,12 @@
  * It owns launch commands, root discovery, matchers, and timeouts; config writers own reading and changing the user's files.
  */
 import { PROFILES } from "../detect/agents.js";
+import { commandsReferenceScriptToken } from "../hook-script-path.js";
 import type { AgentId, AgentProfile } from "../types.js";
 import type { HookSpec } from "./hooks-registry.js";
 
 const HOOK_LAUNCH_MODE_PART_COUNT = 6; // Contract: host, response, result, event, adapter, deadline.
-type HookResponseKind = "policy" | "gruff" | "post-turn" | "timing";
+type HookResponseKind = "policy" | "gruff" | "post-turn";
 
 /** Provider-neutral event names embedded in versioned launcher identities. */
 const CANONICAL_HOOK_EVENTS: Record<HookSpec["event"], string> = {
@@ -84,9 +85,6 @@ function unavailableHookResponseProgram(hookResponseMode: string): string {
   const responseKind = hasNamespacedResponseMode
     ? responseModeParts[1]
     : hookResponseMode;
-  // Optional timing advice exits silently when its launcher cannot start, so the agent's tool call proceeds.
-  if (responseKind === "timing-codex" || responseKind === "timing-claude")
-    return "const reportUnavailable=()=>process.exit(0);";
   // Optional Gruff feedback fails soft so a missing analyzer shell never blocks the user's edit.
   if (responseKind === "gruff") {
     return "const reportUnavailable=(reason)=>{process.stderr.write('gruff-code-quality: hook unavailable: '+reason+'; skipped.'+lineBreak);process.exit(0);};";
@@ -150,8 +148,7 @@ function bootstrapPreludeFragments(
   ];
 }
 
-// ADR-053 freezes deferred provider registrations until exact delivery is captured.
-// Keep this recognizer byte-identical to the legacy registration contract.
+// The bootstrap checks for both script paths in the project's shell commands. Keep the emitted text stable to preserve Codex trust.
 const LEGACY_REGISTRATION_RECOGNITION_FRAGMENT =
   "const registrationNamesOperands=(value)=>{if(Array.isArray(value))return value.some(registrationNamesOperands);if(!isPlainObject(value))return false;for(const [key,nested] of Object.entries(value)){if((key==='command'||key==='bash'||key==='powershell')&&typeof nested==='string'&&commandNamesOperands(nested))return true;if((Array.isArray(nested)||isPlainObject(nested))&&registrationNamesOperands(nested))return true;}return false;};";
 
@@ -227,17 +224,17 @@ function rootDiscoveryFragments(
   ];
 }
 
-// Deferred providers keep launching the validated hook through a second Node process.
-const LEGACY_SPAWN_TAIL_FRAGMENTS = [
+// Codex skips a hook whose registered text changed until the user trusts it again, so its guards would be off in between.
+// Keep its bootstrap byte-identical and start the launcher as a second Node process.
+const CODEX_SPAWN_TAIL_FRAGMENTS = [
   "const hookResult=childProcess.spawnSync(process.execPath,[bashLauncherPath,hookScriptPath,responseMode],{cwd:projectRoot,stdio:'inherit'});",
   "/* A startup error or absent status means the user's hook never produced a trustworthy result. */",
   "if(hookResult.error||!Number.isInteger(hookResult.status))reportUnavailable('managed launcher could not start');",
   "process.exit(hookResult.status);",
 ];
 
-// The structured bootstrap loads the shipped launcher in-process; missing, corrupt,
-// or API-invalid downstream code becomes the provider's unavailable response.
-const STRUCTURED_IMPORT_TAIL_FRAGMENTS = [
+// Other agents import the launcher so the bootstrap can report a missing file, failed import or missing entry point to the host.
+const LAUNCHER_IMPORT_TAIL_FRAGMENTS = [
   "import(require('node:url').pathToFileURL(bashLauncherPath).href).then((launcherModule)=>{",
   "/* Downstream code without the launcher API cannot be trusted to guard the user's command. */",
   "if(typeof launcherModule.runHookNative!=='function')reportUnavailable('managed launcher API mismatch');",
@@ -254,16 +251,20 @@ const STRUCTURED_IMPORT_TAIL_FRAGMENTS = [
  * Use in generated agent configs so PowerShell, cmd, and POSIX shells share one launch path.
  *
  * @param hookResponseMode - host response selected for this hook; empty uses fail-closed policy behavior
+ * @param launcherTail - how the bootstrap runs the launcher it found; Codex alone keeps the separate process
  * @returns portable `node -e` source; never empty because it becomes the registered hook command
  */
-function hookLaunchBootstrap(hookResponseMode: string): string {
+function hookLaunchBootstrap(
+  hookResponseMode: string,
+  launcherTail: string[] = LAUNCHER_IMPORT_TAIL_FRAGMENTS,
+): string {
   const unavailableResponseProgram =
     unavailableHookResponseProgram(hookResponseMode);
   return [
     ...bootstrapPreludeFragments(unavailableResponseProgram),
     LEGACY_REGISTRATION_RECOGNITION_FRAGMENT,
     ...rootDiscoveryFragments(),
-    ...LEGACY_SPAWN_TAIL_FRAGMENTS,
+    ...launcherTail,
   ].join("");
 }
 
@@ -279,7 +280,9 @@ export function antigravityHookBootstrapSource(): string {
     "const reportUnavailable=(reason)=>{",
     [
       "const reportUnavailable=(reason)=>{",
-      "if(responseMode==='timing-antigravity'||responseMode.startsWith('antigravity:gruff:')){process.stderr.write(reason+lineBreak);process.stdout.write('{}'+lineBreak);process.exit(0);}",
+      // A cached PreInvocation can arrive after Sync removed its definition and files.
+      "if(responseMode==='timing-antigravity'&&hookScriptPath==='.goat-flow/hooks/milestone-timing.mjs')process.exit(0);",
+      "if(responseMode.startsWith('antigravity:gruff:')){process.stderr.write(reason+lineBreak);process.stdout.write('{}'+lineBreak);process.exit(0);}",
       "if(responseMode.startsWith('antigravity:post-turn:')){process.stderr.write('post-turn-safety: hook unavailable: '+reason+'. No clean scan was recorded.'+lineBreak);process.exit(2);}",
     ].join(""),
   );
@@ -315,7 +318,7 @@ function structuredHookLaunchBootstrap(hookResponseMode: string): string {
     ...bootstrapPreludeFragments(unavailableResponseProgram),
     ...STRUCTURED_REGISTRATION_RECOGNITION_FRAGMENTS,
     ...rootDiscoveryFragments(rootRule),
-    ...STRUCTURED_IMPORT_TAIL_FRAGMENTS,
+    ...LAUNCHER_IMPORT_TAIL_FRAGMENTS,
   ];
   // A Claude startup refusal waits for bounded Stop input; return from the bootstrap instead of continuing root discovery.
   if (hookResponseMode === "post-turn") {
@@ -341,11 +344,9 @@ function structuredHookLaunchBootstrap(hookResponseMode: string): string {
  * Use before provider protocol selection so optional feedback stays non-blocking.
  *
  * @param spec - hook being registered; an unknown id uses fail-closed policy behavior
- * @returns policy, timing, Gruff, or post-turn category; never empty
+ * @returns policy, Gruff, or post-turn category; never empty
  */
 function hookResponseKind(spec: HookSpec): HookResponseKind {
-  // Milestone timing is optional advice, so an unavailable launcher exits quietly instead of blocking the tool call.
-  if (spec.id === "milestone-timing") return "timing";
   // Gruff is optional feedback, so unavailable execution is shown as a non-blocking skip.
   if (spec.id === "gruff-code-quality") return "gruff";
   // Post-turn safety must return a failing scan outcome instead of a permission payload.
@@ -365,8 +366,6 @@ function legacyHookLaunchMode(
   agentId: AgentId,
   responseKind: HookResponseKind,
 ): string {
-  // Timing advice names its provider; the launcher and unavailable response recognize the registered timing modes.
-  if (responseKind === "timing") return "timing-" + agentId;
   // Feedback and Stop hooks keep their category-specific unavailable message on every host.
   if (responseKind !== "policy") return responseKind;
   // Antigravity requires its decision JSON shape for legacy command admission.
@@ -502,7 +501,7 @@ export { agentHookSpawnDescriptor } from "../hook-spawn-descriptor.js";
  * Build the handler descriptor written into the selected agent's configuration.
  *
  * Use during install, sync, and audit so every consumer derives one launch contract.
- * Claude uses the ADR-053 argv form. Codex and Copilot retain that deferred command for non-Windows hosts and add a PowerShell-safe Windows override.
+ * Claude uses the ADR-053 argv form. Codex and Copilot register one quoted command for other hosts and a PowerShell-safe Windows override.
  *
  * @param agentId - agent receiving the handler; empty is impossible after setup validation
  * @param hooksDirectory - project hook folder; empty would produce an invalid managed path
@@ -568,7 +567,10 @@ export function buildAgentHookDescriptor(
     };
   }
   const bootstrapSource =
-    scanLimitDefaultsSource + hookLaunchBootstrap(hookResponseMode);
+    scanLimitDefaultsSource +
+    (agentId === "codex"
+      ? hookLaunchBootstrap(hookResponseMode, CODEX_SPAWN_TAIL_FRAGMENTS)
+      : hookLaunchBootstrap(hookResponseMode));
   const shellDescriptor: AgentHookHandlerDescriptor = {
     form: "shell",
     command: [
@@ -616,8 +618,7 @@ export function managedAgentHookDescriptor(
 }
 
 /**
- * Build the single-string hook command for providers still on the deferred shell form.
- * Use only where a provider config field stores one command string.
+ * Build the command for providers that store a single shell string. Windows overrides are available on the full descriptor.
  *
  * @param agentId - agent receiving the command; empty is impossible after setup validation
  * @param hooksDirectory - project hook folder; empty would produce an invalid managed path
@@ -661,29 +662,6 @@ export function managedAgentHookCommand(
 }
 
 /**
- * Identify an exact managed script token without claiming similar user hook names.
- *
- * Use before setup adds, replaces, or removes a registration.
- * For example, `custom-post-turn-safety.sh` remains user-owned.
- *
- * @param commands - runnable fields joined by newlines; empty means this entry runs nothing and cannot be managed
- * @param script - managed script filename to look for, such as `post-turn-safety.sh`
- * @returns true for a managed script launch; false preserves the entry as the user's own hook
- */
-function commandsReferenceScriptToken(
-  commands: string,
-  script: string,
-): boolean {
-  const escapedScript = script.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // The name must start at a path or word boundary and end at one, so `custom-<name>` never matches.
-  const scriptTokenPattern = new RegExp(
-    `(?:^|[\\s"'\`=/\\\\])${escapedScript}(?=$|[\\s"'\`;|&),])`,
-    "mu",
-  );
-  return scriptTokenPattern.test(commands);
-}
-
-/**
  * Flatten every runnable text field one config entry exposes for token scanning.
  * Use so string commands and structured argv operands share one recognition path.
  *
@@ -713,7 +691,7 @@ function entryCommandSearchText(entry: AgentHookJsonObject): string {
  *
  * @param entry - an event row from the provider's hook configuration
  * @param script - script filename whose registration the caller needs to distinguish from its replacement
- * @returns true when a runnable field names this script
+ * @returns true when a runnable field names this script in a managed hook directory
  */
 export function entryReferencesScript(entry: unknown, script: string): boolean {
   if (!isAgentHookJsonObject(entry)) return false;
@@ -988,7 +966,7 @@ export function matcherForAgent(agent: AgentProfile, spec: HookSpec): string {
 }
 
 /**
- * Select provider tool names that replace the registry matcher for policy checks and Codex timing advice.
+ * Select provider tool names that replace the registry matcher.
  * Use before general matcher translation; null means this hook/provider pair has no override.
  *
  * @param agentId - provider whose tool names appear in the registration
@@ -999,17 +977,14 @@ function toolMatcherOverride(agentId: AgentId, hookId: string): string | null {
   // Match the individual GitHub tool name when Codex delivers it, including calls from code mode.
   if (agentId === "codex" && hookId === "deny-git-mutations")
     return "^Bash$|^mcp__codex_apps__github_.*$";
-  // Codex timing advice uses the shell and apply_patch tool names Codex reports, in place of the registry's Claude tool names.
-  if (agentId === "codex" && hookId === "milestone-timing")
-    return "Bash|^apply_patch$";
   // Claude policy checks cover its shell and monitor tools before those actions can affect the user's project.
   if (
     agentId === "claude" &&
     ["deny-dangerous", "deny-git-mutations"].includes(hookId)
   )
     return "Bash|PowerShell|Monitor";
-  // Copilot content protection also checks direct file tools the user's agent may invoke.
-  if (agentId === "copilot" && hookId === "deny-dangerous")
-    return "bash|powershell|view|edit|create|grep|rg|str_replace_editor";
+  // Copilot matches the whole tool name. Include each supported edit tool so a read or shell command does not start Gruff.
+  if (agentId === "copilot" && hookId === "gruff-code-quality")
+    return "apply_patch|create|edit|str_replace_editor";
   return null;
 }

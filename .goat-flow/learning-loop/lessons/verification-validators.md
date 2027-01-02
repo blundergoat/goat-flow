@@ -1,6 +1,6 @@
 ---
 category: verification-validators
-last_reviewed: 2026-10-27
+last_reviewed: 2027-01-01
 ---
 
 **Scope:** Getting a checker itself right - regex and wildcard construction, path resolution inside guards, what a validator must inventory, and counting contracts between a check and what it reports. Whether a claim was verified at all is [verification.md](verification.md).
@@ -89,7 +89,7 @@ last_reviewed: 2026-10-27
 
 **Status:** active | **Created:** 2026-05-04
 **Severity:** INTEGRATION
-**Incident count:** 9 | **Latest occurrence:** 2026-10-27
+**Incident count:** 10 | **Latest occurrence:** 2027-01-01
 
 **Prevention:** Before the first focused run, grep implementation and adjacent tests for old flags, phrases, counts, routes, and errors; include install/round-trip suites when generated config shape changes. For every replaced sentence, grep its opening fragment as well as its changed terms, because an assertion may parse a sentence by its opener without naming the words being changed. Update those assertions with the behavior. Evidence anchors: `src/cli/server/terminal.ts` (search: `initialInput`), `test/integration/audit-drift.test.ts` (search: `expectedDeprecatedHookComparisons`), `test/contract/skill-hardening-shared-1.test.ts` (search: `carries explicit build intent through planning into ordinary ACT`), `test/unit/evidence-envelope.test.ts` (search: `keeps append failures non-fatal`).
 
@@ -103,7 +103,7 @@ last_reviewed: 2026-10-27
 
 **Latest recurrence (2026-08-01):** the first RED used heading helpers at the wrong Markdown levels, and a later GREEN assertion treated `same-file` capitalization as semantic. Re-reading the helper contract produced the genuine four-failure RED; matching prose case-insensitively removed the false GREEN failure. Validate assertion machinery before accepting RED, and copy exact source text unless case is intentionally irrelevant.
 
-**Latest recurrence (2026-08-03):** The active Timing Receipt regression correctly failed strict validation, but its new assertion guessed `duplicate segment id` instead of copying the parser's emitted `timing receipt segment ids must be unique`. The focused run stopped at 62/63 despite correct product behaviour. Run the reproduction once or inspect the parser warning before pinning diagnostic text; do not invent a more specific contract than the implementation emits.
+**Recurrence (2026-08-03):** A new assertion guessed `duplicate segment id`, but the parser emits `timing receipt segment ids must be unique`. Copy the emitted text before pinning it.
 
 **Latest recurrence (2026-08-06):** Replacing Copilot's `Get-Command bash` fallback with the shared Node launcher cleared the focused registrar and drift suites, but the full installer matrix still required the retired PowerShell marker in two cases. The corrected assertion now requires `run-with-bash.mjs` and rejects `Get-Command bash`. Evidence anchors: `test/integration/setup-install-agent-matrix.test.ts` (search: `must use the managed Node launcher`) and `src/cli/server/agent-hook-writer.ts` (search: `function copilotEntry`).
 
@@ -114,6 +114,8 @@ A relocation also destroys its own evidence: once the inline list was deleted, t
 **Recurrence 2026-09-07:** The change rewrote the security root's inventory sentence and grepped both security contract suites for the changed nouns (`attackers`, `completeness proof`, `descriptor-anchored`). That found every affected assertion except one: `test/contract/skill-hardening-security-2.test.ts` (search: `current exhaustive baseline must retain 12 inventory kinds`) parsed the kind list from the sentence opener `Every authoritative assessment-driving inventory—` and failed the first GREEN run at 16 of 17 while the four intentionally revised cases passed. The assertion now parses the reconciled list and the declared pair separately, so the same 12-kind baseline holds.
 
 **Recurrence 2026-10-27:** Antigravity's move to a managed bootstrap left audit fixtures rejecting its provider shell and replaying from the old directories; three focused tests failed. Copilot's fixture also read `commandWindows` instead of its saved `powershell` field. A fresh Bash install then omitted the bootstrap even though the TypeScript installer copied it. Before verifying a transport change, check fixture process permissions, cwd, saved platform fields and every supported installer. Select the Bash installer explicitly in its regression: the shared installer helper defaults to TypeScript. Evidence: `test/integration/hook-native-audit-configured.test.ts` (search: `probeCwds`), `test/integration/hook-native-audit-discovery.test.ts` (search: `rows.length`), and `test/integration/setup-install.test.ts` (search: `public Antigravity install runs both saved policy hooks`).
+
+**Recurrence 2027-01-01:** Install stopped copying inherited hook settings, but its preview still said it would. Only the slow suite noticed: `test/integration/setup-install-upgrade-1150.test.ts` (search: `names only the real edits`). Check what each caller of a changed function tells the user.
 
 ---
 
@@ -241,3 +243,26 @@ The follow-up review reproduced false removal messages for permission-shaped TOM
 **What happened:** A release plan's retired-consumer proof ran `rg --hidden -n 'deny-dangerous\.sh\|deny-git-mutations\.sh\|...'` across the hook consumers. Run verbatim with ripgrep 14.1.0, it printed nothing and exited 1 while every named file still existed; the same pattern with `|` matched 1,208 lines outside local worktrees. The plan's earlier audit had recorded its command references as validated without running them.
 
 **Root cause:** I treated a referenced command as a checked command and a zero-hit search as proof of absence. Ripgrep's Rust regex syntax differs from GNU basic regex exactly at the escaped pipe, and nothing executed the row before it became a proof gate.
+
+---
+
+## Lesson: A check that matches words must reject denials that reuse them
+
+**Status:** active | **Created:** 2026-12-29
+**Trigger phase:** ACT | **Caught at:** VERIFY
+**Incident count:** 5 | **Latest occurrence:** 2026-12-30
+**Decision changed:** For each word a check accepts as evidence, write a sentence that uses the word to say the opposite, and make the check reject it.
+
+**Prevention:** Take the check's own accepted words and turn each into a denial, such as "needs a test" into "needs no further tests". Add those to the rejected cases before writing the pattern. Then replay any saved real answers, because invented sentences are tidier than real ones. Keep a reading step for meaning the words cannot settle.
+
+**What happened:** A scorer for test-coverage reports accepted words such as "needs", "missing" and "untested" as proof that a report named a gap. Thirteen wrong reports were rejected and every saved reply scored as expected. A later probe found that "HALF needs no further tests", "nothing is missing" and "not untested" still earned credit.
+
+**Root cause:** The rejected cases came from wrong conclusions, such as "HALF is covered". None came from the pattern's own vocabulary.
+
+**Recurrence 2026-12-29:** A review found the scorer still accepted "HALF is covered but mixed case is untested" and rejected "The tests do not cover HALF". A rewrite judged 28 invented reports correctly, then rejected 7 of 9 saved real ones, because their tables mention other behaviours in passing. Only the replay showed it. The scorer now judges each clause.
+
+**Recurrence 2026-12-30:** Teaching the scorer "protected by an existing test" first credited "no longer protected", and "exercised" matched a saved reply about a run. Review then found it failed the correct "covered, but HALF is not". That fix failed a saved reply that had passed only because an unrelated cell said "Lowercase". Test short denials. When a saved answer changes result, find out why it passed before.
+
+**Recurrence 2026-12-30:** A review found the scorer still credited "The HALF gap is closed". The fix first counted "HALF should be verified by a new test" as coverage, and "the gap is resolved by adding one assertion" as closed. Tests and saved replies passed both times. Scoring invented reports with the old and new scorers showed it. Also try each new word in a sentence that asks for the test.
+
+**Evidence:** `evals/lib/case.mjs` (search: `Denials that reuse a gap word`), `test/unit/evals-cases.test.ts` (search: `"HALF needs no test"`, `"a recommended test that mentions rounding"`, `"a test that should verify HALF"`).

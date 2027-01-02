@@ -34,6 +34,88 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
     );
   });
 
+  it("ends planning with saved paths and the next authorized action", () => {
+    const delivery = readMarkdownSection(
+      "workflow/skills/goat-plan/SKILL.md",
+      "Phase 2 - Deliver Milestones",
+    );
+    assert.match(
+      delivery,
+      /\*\*CHECKPOINT:\*\* "Saved: \[paths\]\. Next: \[authorized action or blocker\]\."/u,
+    );
+    assert.match(delivery, /Plan-only stops/u);
+    // Saying this after a plan-only request would invite building work the user never authorized.
+    assert.doesNotMatch(delivery, /Ready to start implementation/u);
+  });
+
+  // Every approval pause costs the owner a reply, so only decisions that change what gets delivered may ask for one.
+  it("asks once for each lifecycle decision and never to report a blocker", () => {
+    const skillPath = "workflow/skills/goat-plan/SKILL.md";
+    const lifecycle = readMarkdownSection(
+      skillPath,
+      "Phase 3 - Between Milestones",
+    );
+    assert.match(
+      lifecycle,
+      /stop timing, set `blocked` with its Status reason, report why and stop; no approval needed/u,
+    );
+    // A question marked as a blocker would cost the owner a second reply just to resume.
+    assert.match(lifecycle, /An unanswered question only stops timing/u);
+    assert.match(lifecycle, /Unstarted dependency waits stay `not-started`/u);
+    assert.match(
+      lifecycle,
+      /explicit resume request is approval: recheck blocker, scope, permissions, lane and capacity before reactivating and restarting timing/u,
+    );
+    assert.match(
+      lifecycle,
+      /sets `human-verification-pending` with only human items open, without another prompt/u,
+    );
+    assert.match(
+      readMarkdownSection(skillPath, "Constraints"),
+      /MUST obtain approval before amendments, reopening, completion, abandonment, supersession or deferral/u,
+    );
+    const timing = readMarkdownSection(
+      "workflow/skills/goat-plan/references/milestone-examples.md",
+      "Timing receipts",
+    );
+    assert.match(timing, /Stop before setting `blocked`/u);
+    assert.match(timing, /obtain approval unless the human asked for them/u);
+  });
+
+  it("lets an accepted no-change result close without crediting skipped work", () => {
+    // Without this rule a valid "leave it alone" decision leaves a checklist that can never close (lesson: milestone-accounting.md).
+    assert.match(
+      readMarkdownSection(
+        "workflow/skills/goat-plan/SKILL.md",
+        "Phase 1 - Milestone Breakdown",
+      ),
+      new RegExp(
+        "check that Tasks, Proof and Exit can close on it\\. Never credit skipped work\\. " +
+          "Amending conditional work needs approval: keep issued estimates, reforecast, and reconcile dependencies",
+        "u",
+      ),
+    );
+  });
+
+  it("limits milestone length by lines and headings, not by words or the generated receipt", () => {
+    const examples = readProjectFile(
+      "workflow/skills/goat-plan/references/milestone-examples.md",
+    );
+    assert.match(
+      examples,
+      /at most 40 nonblank lines, excluding the generated Timing Receipt/u,
+    );
+    assert.match(
+      examples,
+      /at most ten H2 headings, excluding the generated Timing Receipt, unless a named risk requires more/u,
+    );
+    assert.match(
+      examples,
+      /With neither, `plans check` prints two nonblocking advisories; with only one, `--strict` fails/u,
+    );
+    assert.doesNotMatch(examples, /[59]00 words/u);
+  });
+
   it("requires attributable milestone review before the human gate", () => {
     assertForEachTarget(canonicalSkillPaths("goat-plan"), (skillPath) => {
       const lifecycle = readMarkdownSection(
@@ -46,6 +128,14 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
         /Capture starting bytes and record written paths before the first milestone edit/u,
         skillPath,
       );
+      assert.match(lifecycle, /each promised file['’]s contents/iu, skillPath);
+      assert.match(
+        lifecycle,
+        /creation from absence.*updates against starting bytes/iu,
+        skillPath,
+      );
+      assert.match(lifecycle, /verification alone needs no edit/iu, skillPath);
+      assert.match(lifecycle, /missing proof blocks handoff/iu, skillPath);
       assert.match(lifecycle, /both passes|two-pass/iu, skillPath);
       assert.match(lifecycle, /starting (?:state|bytes)/iu, skillPath);
       assert.match(lifecycle, /untracked.*ignored/iu, skillPath);
@@ -110,8 +200,7 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
         );
         assert.ok(
           headingIndexes.every(
-            (index, position) =>
-              position === 0 || headingIndexes[position - 1] < index,
+            (index, position) => (headingIndexes[position - 1] ?? -1) < index,
           ),
           `${issuePath}: mixed-audience ISSUE headings are out of order`,
         );
@@ -254,8 +343,8 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
         // Two worked pairs, not one: an external agent given a single security-flavoured pair on 2026-08-16 read it as a
         // special case and wrote fourteen benefit lines describing what ships. The second pair is that corrected failure.
         assert.ok(
-          examples.match(/^- BAD: /gmu)?.length >= 2 &&
-            examples.match(/^- GOOD: /gmu)?.length >= 2,
+          (examples.match(/^- BAD: /gmu)?.length ?? 0) >= 2 &&
+            (examples.match(/^- GOOD: /gmu)?.length ?? 0) >= 2,
           `${examplesPath}: needs both worked BAD/GOOD pairs`,
         );
 
@@ -465,6 +554,53 @@ describe("skill hardening contracts: goat-plan (2/2)", () => {
         conventionsPath,
       );
     }
+  });
+
+  it("links verified project guidance only where a milestone needs it", () => {
+    const root = `${CANONICAL_SKILL_ROOT}/goat-plan`;
+    const examples = `${root}/references/milestone-examples.md`;
+    const breakdown = readMarkdownSection(
+      `${root}/SKILL.md`,
+      "Phase 1 - Milestone Breakdown",
+    );
+    assert.match(
+      breakdown,
+      /standards and playbooks.*`references\/milestone-examples\.md` → Project guidance/u,
+    );
+    assert.match(
+      readMarkdownSection(`${root}/SKILL.md`, "Phase 2 - Deliver Milestones"),
+      /Transition out:.*inline links relative to each milestone/u,
+    );
+
+    const guidance = readMarkdownSection(examples, "Project guidance");
+    for (const directory of [
+      "docs/coding-standards/",
+      "docs/playbooks/",
+      ".goat-flow/skill-docs/playbooks/README.md",
+    ]) {
+      assert.ok(guidance.includes(directory), directory);
+    }
+    assert.match(guidance, /project instructions/iu);
+    assert.match(guidance, /handbook.*(?:task|symptom)/iu);
+    assert.match(guidance, /project-owned `playbooks\/`.*any depth/iu);
+    assert.match(guidance, /unindexed/iu);
+    assert.match(guidance, /tasks and affected files/iu);
+    assert.match(guidance, /verify .*path.*(?:heading|anchor)/iu);
+    assert.match(guidance, /link directly to .*sections/iu);
+    assert.match(guidance, /Read first[^.\n]*why it matters/iu);
+    assert.match(guidance, /relative to the milestone/iu);
+    assert.match(guidance, /skip .*missing.*irrelevant/iu);
+
+    const small = readMarkdownSection(examples, "Compact Small rendering");
+    const standard = readMarkdownSection(
+      examples,
+      "Handoff-grade milestone template",
+    );
+    assert.match(small, /Read first[^.\n]*only for matches/iu);
+    assert.match(
+      standard,
+      /## Context\n- Read first: .*\[.+\]\(.+\).*<semantic anchor>/u,
+    );
   });
 
   // A user handing work to a fresh agent needs the same drift-safe plan in every runner.

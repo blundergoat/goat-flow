@@ -1,6 +1,6 @@
 ---
 category: verification-preflight
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-25
 ---
 
 **Scope:** Adding, tuning, and trusting a repo-wide gate - dependency-audit baselines, count locks and provenance dates, what a PASS line does and does not prove, and the shell mechanics of the commands a gate runs. Formatter and lint debt is [verification-formatting.md](verification-formatting.md); an ad-hoc search that corrupts a file is [verification-scanners.md](verification-scanners.md); ordering edits and gate runs during a change, including a transient failure inside preflight, is [verification-gate-runs.md](verification-gate-runs.md).
@@ -95,7 +95,7 @@ last_reviewed: 2026-12-12
 **Decision changed:** Update fixture assumptions and exact diagnostics with a hook contract, then use the edit tool's native patch grammar before mirror fanout.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 10 | **Latest occurrence:** 2026-09-19
+**Incident count:** 11 | **Latest occurrence:** 2026-12-27
 
 **Prevention:** A hook contract change is verified only after the slow integration suite runs (`npm run test:full` or `npm run publish:check`); preflight and `npm test` omit the installer and dashboard files that hold most of these fixtures. In Bash regex helpers, copy `BASH_REMATCH[n]` into locals before any recursive call or nested regex operation that can overwrite it. When a hook contract changes root eligibility or user-visible wording, grep adjacent fixtures and exact-message assertions before the first focused run, and classify each fixture by contract intent: positive registration fixtures must be eligible, while negative and migration fixtures must reject an ineligible managed row. Apply mirror edits with the edit tool's accepted patch grammar, anchor repeated heredoc edits with their owning function or contract comment, and prove each source and mirror pair with `diff -u`. Do not stop at the hook's own `--self-test=full`: rerun the repo-wide ShellCheck command over `scripts/`, `workflow/hooks/`, and `.goat-flow/hooks/` and the full `bash scripts/preflight-checks.sh`, because fixture clones exercise stricter paths than isolated hook runs.
 
@@ -117,6 +117,8 @@ last_reviewed: 2026-12-12
 
 **Recurrence 2026-09-19:** Release verification found 19 slow-suite failures left by the managed policy-state contract: fixtures without the new policy reader, disabled-hook assertions expecting removed registrations, a row picked by position, and refusals and reviews that now arrive earlier. Preflight and the fast suite had passed because neither runs those files. `test/integration/setup-install-migrations.test.ts` (search: `hook-policy-state.cjs`), `test/integration/hook-effective-state.test.ts` (search: `function denyDangerousEntry`).
 
+**Recurrence 2026-12-27:** Claude refusals changed from exit 2 to exit 0 with a JSON denial. Preflight, the fast suite and the chosen hook suites passed, and the slow suite was not run. CI then failed five upgrade tests that still expected exit 2. The same file also read any exit 0 as an allowed command, so a refused `git status` would have passed. When a reply format changes, search the tests for the old exit code and check what each one now proves. `test/integration/setup-install-migrations.test.ts` (search: `function guardRefused`).
+
 **Further verification (2026-09-05):** Whole-tree checks also exposed stale version/scenario fixtures, generated bootstrap copies, five complexity findings and a four-space YAML migration failure. Run ESLint and TypeScript typecheck before citing transpiled test results; the first classifier extraction and its follow-up punctuation fix failed, so that extraction was rewound before using explicit registration predicates. `src/cli/audit/harness/check-constraints.ts` (search: `hasRegisteredPolicyHooks`) and `src/cli/config/writer.ts` (search: `hookChildIndent`) preserve the corrected contracts. The existing installer test `test/integration/setup-install.test.ts` (search: `leaves an enabled existing hook without a binaries override`) reproduced the indentation bug; it and the focused writer test both passed after preserving the sibling indent. The next complete warning-ratchet run exposed an eighth positional parameter in the launcher after the exact generated-payload exception was repaired. Grouping the failure details preserved launcher outcomes and returned the ratchet to zero warning identities. `src/hooks/hook-launch.mts` (search: `reportNativeLauncherUnavailable`) owns that boundary; run the complete gate again after clearing its first blocker. The harness audit then rejected a shortened helper path in the architecture table; cite the complete repository-relative file even when adjacent table columns supply context. `.goat-flow/architecture.md` (search: `Hook scripts`) and `src/cli/audit/harness/check-context.ts` (search: `doc-paths-resolve`) own the repaired reference and its check.
 
 ---
@@ -127,7 +129,7 @@ last_reviewed: 2026-12-12
 **Severity:** INTEGRATION
 **Decision changed:** Before accepting a file or symbol rename, grep durable references and ignored working plans for the old name, then run `stats --check`.
 **Trigger phase:** VERIFY
-**Incident count:** 7 | **Latest occurrence:** 2026-09-04
+**Incident count:** 8 | **Latest occurrence:** 2026-12-27
 
 **Prevention:** After a file or code-symbol rename, run full preflight and treat drift failures as part of the rename, not documentation cleanup. Use the milestone's exact tracked-file grep, run `stats --check`, then run the required ignored-state search for active plans and local artifacts. Scope zero-hit assertions to the migrated surface and classify remaining hits against explicit downstream ownership. Evidence anchors: `scripts/preflight-checks.sh` (search: `Learning-loop schema`), `scripts/preflight-checks.sh` (search: `Dashboard view names drift`), `.github/copilot-instructions.md` (search: `deny-dangerous.mjs --self-test=smoke`).
 
@@ -141,6 +143,7 @@ last_reviewed: 2026-12-12
 **Recurrence 2026-08-22:** An optional private rename from `isMainModule` to `isDirectCliLaunch` passed focused help, drift, typecheck, and Gruff checks, but `stats --check` found the ESM-launch footgun still using the old symbol as its durable anchor; restoring the stable symbol fixed the reference without widening scope. `src/cli/cli.ts` (search: `function isMainModule`), `.goat-flow/learning-loop/footguns/cli.md` (search: `isMainModule`).
 **Recurrence 2026-08-27:** The preview-state migration replaced a v1 preview-fixture helper and preview reader with v2 successors; focused tests and typecheck passed, but `stats --check` found the fixture-comment lesson searching for the removed helper and the content audit found ADR-064 searching for the retired reader call. A closeout grep then over-scoped the retired call across all source and flagged consumers intentionally reserved for later tasks. `test/integration/setup-install-preview.test.ts` (search: `downgradeManagedStateToSevenCodexSkills`), `src/cli/managed-setup-preview.ts` (search: `const baseline = readManagedSetupV2Baseline`), `.goat-flow/learning-loop/decisions/ADR-064-one-managed-path-one-baseline.md` (search: `# ADR-064: Give each managed path one install baseline`).
 **Recurrence 2026-09-04:** Replacing a direct `npm audit` shell substitution with the bounded command runner removed an exact source string cited by the lockfile-metadata lesson; shell and runner checks passed, but the installer fixture's embedded preflight rejected the stale anchor before reaching its drift assertion. `scripts/preflight-checks.sh` (search: `Dependency Audit`).
+**Recurrence 2026-12-27:** Claude's Gruff hook went from three registration rows to one. The search for readers of the old rows covered `src/` and a few phrases. Preflight then failed on a test that looked up the old `Bash` row and on a lesson that cited the removed splitter function. Moving the matcher later that day broke two lesson citations in the same way. Search `test/` and the learning loop for the old value as well as the old name. `test/integration/managed-divergence-messaging.helpers.ts` (search: `expected Claude's Gruff row`), `src/cli/server/hooks-registry.ts` (search: `matcher: "Edit|Write"`).
 
 ---
 
@@ -230,7 +233,7 @@ last_reviewed: 2026-12-12
 **Status:** active | **Created:** 2026-09-19
 **Decision changed:** Run `goat-flow index` and `stats --check` as the final step after any edit to an ADR, lesson, footgun or pattern, immediately before preflight.
 **Trigger phase:** VERIFY
-**Incident count:** 2 | **Latest occurrence:** 2026-12-12
+**Incident count:** 3 | **Latest occurrence:** 2026-12-25
 
 **Prevention:** The generated index carries text from each entry, so a later wording change makes it stale even when no entry was added or removed. Treat every edit to an entry as invalidating the index, and rerun both commands before the release gate.
 
@@ -239,3 +242,5 @@ last_reviewed: 2026-12-12
 **Root cause:** The index was treated as tied to entry creation. It is tied to entry content.
 
 **Recurrence 2026-12-12:** Changing the testing-round anchor in `.goat-flow/learning-loop/footguns/docs-and-crossrefs.md` (search: `^SCENARIOS_TESTED_r`) left the footgun index stale. The Stats step of `npm run check:touched` reported `index-stale`. Regenerate indexes before touched checks too.
+
+**Recurrence 2026-12-25:** A lesson gained a paragraph 21 minutes after the indexes were generated, and the stale lessons index was staged. No entry was added and no heading changed: only the size estimate in one index row was out of date. A review found it when `stats --check` exited 1.

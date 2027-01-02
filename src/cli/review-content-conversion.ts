@@ -4,17 +4,21 @@
  *
  * The capture is refused when:
  * - a selected file has a `filter` or `working-tree-encoding` attribute;
- * - a `text` or `eol` rule would change a live file, such as a CRLF save under `* text=auto eol=lf` (LF-only files still capture);
+ * - a `text` or `eol` rule would change a live file, such as a CRLF save under `* text=auto eol=lf`;
  * - the effective `core.autocrlf` is anything other than `false`.
+ *
+ * LF-only files still capture, and so does a file exactly as Git checked it out, such as an untouched `.ps1` under `text eol=crlf`.
  *
  * The message names the first converting file and attribute, or the `core.autocrlf` value, so the reviewer can pick `staged` or explicit paths.
  */
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
-import { nulRecords, readGit } from "./review-validate-anchors.js";
+import { liveState, nulRecords, readGit } from "./review-validate-anchors.js";
 import {
+  rawHash,
   requireAuthority,
   ReviewAuthorityError,
+  type FileState,
   type GitContext,
 } from "./review-validate-common.js";
 
@@ -24,12 +28,21 @@ const CONVERTING_ATTRS = ["filter", "working-tree-encoding", "text", "eol"];
 const LINE_ENDING_ATTRS = new Set(["text", "eol"]);
 
 /**
+ * Spots a name that Git's line-based path reader would change, so its hash could describe a different file.
+ * Git reads one name per line, unquotes a name that starts with `"` and drops a trailing CR.
+ * For example, a CRLF file named `"a"` beside an LF file named `a` would be hashed as `a`.
+ */
+function isUnhashable(path: string): boolean {
+  return path.includes("\n") || path.startsWith('"') || path.endsWith("\r");
+}
+
+/**
  * Finds the live files Git would rewrite under their `text` or `eol` rules, by asking Git rather than copying its rules.
  * For example, an LF-only file under `* text=auto eol=lf` passes, while the same file saved with CRLF endings is returned.
  *
  * @param context - repository the reviewer selected; its attributes and config decide the conversion
  * @param paths - tracked files whose only active converting attributes are `text` or `eol`
- * @returns files that would refuse the review; empty when every live file already matches what Git stores
+ * @returns files whose live bytes differ from what Git would store, plus any name Git cannot hash; empty when nothing would be rewritten
  * @throws ReviewAuthorityError when Git cannot hash the selected files
  */
 function pathsChangedByLineEndings(
@@ -40,10 +53,6 @@ function pathsChangedByLineEndings(
   const regularFiles = paths.filter((path) =>
     lstatSync(join(context.root, path), { throwIfNoEntry: false })?.isFile(),
   );
-  // Git reads one name per line, unquotes a name that starts with `"` and drops a trailing CR, so it would hash a different file.
-  // Such a file cannot be checked and refuses the review, for example a CRLF file named `"a"` beside an LF file named `a`.
-  const isUnhashable = (path: string) =>
-    path.includes("\n") || path.startsWith('"') || path.endsWith("\r");
   const unhashable = regularFiles.filter(isUnhashable);
   const hashable = regularFiles.filter((path) => !isUnhashable(path));
   // With nothing Git can hash, only the unhashable names can refuse; an empty list would also leave Git nothing to print.
@@ -97,26 +106,99 @@ function activeAttributeRecords(
 }
 
 /**
- * Picks the attribute the refusal message names, checking filters and encodings before any file is hashed.
+ * Accepts a file Git rewrites only when the live file is exactly what Git writes when it checks out the compared version.
+ * For example, an untouched CRLF `run.ps1` matches, while an edited, mixed-ending or newly executable copy does not.
  *
- * @param context - repository the reviewer selected, used to hash files under line-ending rules
- * @param records - active attribute records in Git's output order
- * @returns the record to name, such as `README.md` with `text=auto` for a CRLF save; undefined when no live file would change
+ * Callers must refuse `filter` attributes first, because this asks Git to apply the file's checkout conversion.
+ *
+ * @param context - repository the reviewer selected; its attributes decide the conversion
+ * @param path - tracked file whose line endings Git would change
+ * @param prior - the same file in the index or base commit; undefined when that side never held it
+ * @returns the state a checkout would leave on disk, or null when the live file is not proven to match it
+ * @throws ReviewAuthorityError when the live file cannot be read safely or changes while it is read
  */
-function firstConvertingRecord(
+function untouchedCheckout(
+  context: GitContext,
+  path: string,
+  prior: FileState | undefined,
+): FileState | null {
+  // A script staged for the first time has no earlier version to compare with, so it counts as an edit.
+  if (prior?.kind !== "file" || prior.blob === undefined) return null;
+  // Names Git cannot hash keep refusing, so this allowance never depends on which file Git actually read.
+  if (isUnhashable(path)) return null;
+  let checkoutBytes: Buffer;
+  try {
+    checkoutBytes = readGit(context.root, [
+      "cat-file",
+      "--filters",
+      `--path=${path}`,
+      prior.blob,
+    ]);
+  } catch (error) {
+    // Output past the read limit proves nothing about the file, so the reviewer gets the usual advice to pick another selection.
+    if (error instanceof ReviewAuthorityError) return null;
+    throw error;
+  }
+  const checkout: FileState = {
+    kind: "file",
+    from: "live",
+    mode: prior.mode,
+    sha256: rawHash(checkoutBytes),
+  };
+  const live = liveState(context.root, path);
+  return live.kind === "file" &&
+    live.mode === checkout.mode &&
+    live.sha256 === checkout.sha256
+    ? checkout
+    : null;
+}
+
+/**
+ * Refuses the review for the first file Git would really show differently, checking filters and encodings before any file is hashed.
+ *
+ * @param context - repository the reviewer selected, used to hash and convert files under line-ending rules
+ * @param records - active attribute records in Git's output order
+ * @param before - the side the review compares with, by path
+ * @returns checkout states of the files proven untouched, by path; empty when Git would rewrite no live file
+ * @throws ReviewAuthorityError naming the first file and attribute that convert, such as `README.md` with `text=auto` for a CRLF save;
+ *   also when Git or a live file cannot be read
+ */
+function requireUntouchedConversions(
   context: GitContext,
   records: [string, string, string][],
-): [string, string, string] | undefined {
+  before: Map<string, FileState>,
+): Map<string, FileState> {
+  // A filter or encoding can rewrite any file, so the first one refuses before Git is asked to convert anything.
   const filterOrEncoding = records.find(
     ([, attribute]) => !LINE_ENDING_ATTRS.has(attribute),
   );
-  // A filter or encoding can rewrite any file, so the first one refuses the review without hashing anything.
-  if (filterOrEncoding !== undefined) return filterOrEncoding;
-  // Otherwise only a line-ending rule that would change a live file refuses; an LF-only file under `* text=auto eol=lf` passes.
-  const changedFiles = pathsChangedByLineEndings(context, [
+  if (filterOrEncoding !== undefined) throw conversionRefusal(filterOrEncoding);
+  const rewritten = pathsChangedByLineEndings(context, [
     ...new Set(records.map(([path]) => path)),
   ]);
-  return records.find(([path]) => changedFiles.has(path));
+  const untouched = new Map<string, FileState>();
+  // Every rewritten file must prove itself, so an untouched script cannot hide a real edit later in the list.
+  for (const record of records) {
+    const [path] = record;
+    // A file can carry both `text` and `eol`; its first record already settled it.
+    if (!rewritten.has(path) || untouched.has(path)) continue;
+    const checkout = untouchedCheckout(context, path, before.get(path));
+    if (checkout === null) throw conversionRefusal(record);
+    untouched.set(path, checkout);
+  }
+  return untouched;
+}
+
+/** Names the converting file and attribute, for example `README.md has text=auto`, and points at the selections that still work. */
+function conversionRefusal([path, attribute, value]: [
+  string,
+  string,
+  string,
+]): ReviewAuthorityError {
+  return new ReviewAuthorityError(
+    "authority-unsupported",
+    `live comparison requires unsupported content conversion: ${path} has ${attribute}=${value}; select staged or explicit raw paths`,
+  );
 }
 
 /**
@@ -125,35 +207,22 @@ function firstConvertingRecord(
  *
  * @param context - repository the reviewer selected; its attributes and config decide the conversion
  * @param paths - every tracked file in the review; empty means there are no bytes to convert
- * @returns nothing; a normal return means the review can compare the raw bytes on disk
- * @throws ReviewAuthorityError when a filter or encoding is set, a line-ending rule would change a live file, or `core.autocrlf` converts;
- *   the message names the file and attribute, or the `core.autocrlf` value, so the reviewer can choose `staged` or explicit paths
+ * @param before - the index or base commit the review compares with, by path
+ * @returns the on-disk state of each file that differs from its stored copy only because Git checked it out, by path;
+ *   compare these files with that state, and every other file with its raw stored bytes
+ * @throws ReviewAuthorityError when a filter or encoding is set, a line-ending rule would change an edited file, or `core.autocrlf` converts;
+ *   the message names the file and attribute, or the `core.autocrlf` value, so the reviewer can choose `staged` or explicit paths.
+ *   Also thrown when Git or a live file cannot be read
  */
 export function requireRawComparison(
   context: GitContext,
   paths: string[],
-): void {
+  before: Map<string, FileState>,
+): Map<string, FileState> {
   // A repository with nothing tracked yet, such as one reviewed before its first `git add`, has no bytes Git could convert.
-  if (paths.length === 0) return;
-  const convertingRecord = firstConvertingRecord(
-    context,
-    activeAttributeRecords(
-      nulRecords(
-        readGit(
-          context.root,
-          ["check-attr", "-z", "--stdin", ...CONVERTING_ATTRS],
-          `${paths.join("\0")}\0`,
-        ),
-      ),
-    ),
-  );
-  // For example, a CRLF save of `README.md` under `* text=auto` is reported as `README.md has text=auto`.
-  if (convertingRecord !== undefined)
-    throw new ReviewAuthorityError(
-      "authority-unsupported",
-      `live comparison requires unsupported content conversion: ${convertingRecord[0]} has ${convertingRecord[1]}=${convertingRecord[2]}; select staged or explicit raw paths`,
-    );
-  // Read the setting Git actually uses, so a local `false` wins over a global `true` the reviewer has already overridden.
+  if (paths.length === 0) return new Map();
+  // This setting refuses every live review, so check it before starting a Git process for each converted file.
+  // Read the value Git actually uses, so a local `false` wins over a global `true` the reviewer has already overridden.
   const autocrlf = readGit(context.root, [
     "config",
     "--default",
@@ -185,5 +254,18 @@ export function requireRawComparison(
         .trim() === "false",
     `live comparison requires unsupported content conversion: core.autocrlf=${autocrlf}; select staged or explicit raw paths`,
     "authority-unsupported",
+  );
+  return requireUntouchedConversions(
+    context,
+    activeAttributeRecords(
+      nulRecords(
+        readGit(
+          context.root,
+          ["check-attr", "-z", "--stdin", ...CONVERTING_ATTRS],
+          `${paths.join("\0")}\0`,
+        ),
+      ),
+    ),
+    before,
   );
 }

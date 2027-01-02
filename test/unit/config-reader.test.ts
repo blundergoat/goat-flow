@@ -901,7 +901,8 @@ describe("plans check: active cap input and project authority", () => {
         overridden.stdout,
         /error: plan: multiple active milestones: M18, M19/u,
       );
-      assert.doesNotMatch(overridden.stdout, /^active:|\(cap /mu);
+      assert.match(overridden.stdout, /^active: M18 \(in-progress\)$/mu);
+      assert.doesNotMatch(overridden.stdout, /\(cap /u);
       writeFileSync(config, "plans: {}\n");
       const omitted = runPlansCheck(plan, "--strict");
       assert.equal(omitted.status, overridden.status);

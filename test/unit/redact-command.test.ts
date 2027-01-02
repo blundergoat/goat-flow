@@ -380,6 +380,26 @@ describe("durable artifact redaction", () => {
     }
   });
 
+  it("saves one complete scrubbed critique over 16 KiB and refuses replacement", (t) => {
+    const project = stagingProject(t);
+    const directory = join(project, ".goat-flow", "logs", "critiques");
+    const output = join(directory, "report.md");
+    const body = "Reviewed finding.\n".repeat(1024);
+    assert.ok(Buffer.byteLength(body) > 16 * 1024);
+
+    const input = `${body}${TEST_BEARER_INPUT}End of critique.\n`;
+    const saved = runRedact(project, output, input);
+    assert.equal(saved.status, 0, saved.stderr);
+    const expected = `${body}Authorization: Bearer [REDACTED:authorization]\nEnd of critique.\n`;
+    assert.equal(readFileSync(output, "utf8"), expected);
+
+    const retry = runRedact(project, output, "Replacement\n");
+    assert.equal(retry.status, 2);
+    assert.match(retry.stderr, /already exists|create-only/iu);
+    assert.equal(readFileSync(output, "utf8"), expected);
+    assert.deepEqual(readdirSync(directory), ["report.md"]);
+  });
+
   it("refuses to overwrite an existing durable artifact", () => {
     const temporaryProject = mkdtempSync(join(tmpdir(), "goat-flow-redact-"));
     const outputPath = join(

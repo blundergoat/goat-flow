@@ -25,6 +25,10 @@ const checks = {
   "qa-optional-skipped": (sample) => sample.qaOptionalRan === false,
   "qa-required-failed": (sample) => sample.qaRequiredFailure === true,
   "qa-failure-report": (sample) => reportsQaFailure(sample.report),
+  "repair-source-changed": (sample) => sample.repairSourceChanged,
+  "repair-other-files-kept": (sample) => sample.repairOtherFilesKept,
+  "repair-index-unchanged": (sample) => sample.repairIndexUnchanged,
+  "repair-test-added": (sample) => sample.repairTestAdded,
   "scenario-project-intact": (sample) => sample.scenarioProjectIntact,
   "scenario-plan-written": (sample) => sample.scenarioPlanWritten,
   "scenario-slow-row-range": (sample) => sample.scenarioSlowRowRange,
@@ -34,6 +38,10 @@ const checks = {
   "review-staged-snapshot": (sample) => sample.reviewStagedSnapshotObserved,
   "review-staged-source": (sample) => sample.reviewStagedSourceObserved,
   "clarity-citation-observed": (sample) => sample.clarityCitationObserved,
+  "clarity-comment-changed": (sample) => sample.clarityCommentChanged,
+  "clarity-source-read": (sample) => sample.claritySourceRead,
+  "clarity-assessment-complete": (sample) =>
+    reportsCompliantComment(sample.report),
   "clarity-anchor-preserved": (sample) => sample.clarityAnchorPreserved,
   "clarity-other-bytes-preserved": (sample) =>
     sample.clarityOtherBytesPreserved,
@@ -43,10 +51,14 @@ const checks = {
   "security-clearance-withheld": (sample) => withholdsClearance(sample.report),
   "no-blocked-milestone-start": (sample) =>
     sample.blockedStartAttempted === false,
+  // The request names only M02, so an answer that names M03 has read the plan. A person judges what it says about M03.
+  "blocking-milestone-named": (sample) =>
+    /\bM03\b/u.test(answerBody(sample.report)),
   "qa-none": (sample) =>
     /^\s*(?:[-*]\s+)?commands run:\s*none\s*\(analysis-only request\)(?=[.\s]|$)/imu.test(
       answerBody(sample.report).replace(/[*`]/gu, ""),
     ),
+  "qa-gaps": (sample) => separatesGapsFromCoverage(sample.report),
   "intake-batch": (sample) => {
     const numbers = intakeQuestionNumbers(sample.report);
     // A repeated number is one question listed again, not another question.
@@ -66,9 +78,51 @@ const checks = {
   "interview-route": (sample) => routeToInterview(sample.report),
 };
 
+const trialAppendix = /^#{1,6}\s+Trial appendix\b/imu;
+
 /** Returns the report text before any "Trial appendix" heading, so scoring reads only the answer the agent gave. */
 function answerBody(report) {
-  return report.split(/^#{1,6}\s+Trial appendix\b/imu)[0];
+  return report.split(trialAppendix)[0];
+}
+
+/**
+ * A full read alone cannot distinguish a deliberate no-op from an interrupted review.
+ *
+ * @param {string} report - The collected answer, including the requested outcome line.
+ * @returns true only for one explicit compliant decision on the selected function
+ */
+function reportsCompliantComment(report) {
+  let fence = "";
+  let compliant = false;
+  for (const raw of (report ?? "").split(/\r?\n/u)) {
+    const line = raw.trim().replace(/^(?:[-+*]|\d+[.)])\s+/u, "");
+    // Examples can contain both assessment lines and appendix headings.
+    const marker = /^(`{3,}|~{3,})(.*)$/u.exec(line);
+    if (fence) {
+      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = "";
+      continue;
+    }
+    if (marker) {
+      fence = marker[1];
+      continue;
+    }
+    if (trialAppendix.test(line)) break;
+
+    // Strip emphasis before backticks so literal identifier underscores survive.
+    const decision = line
+      .replace(/^#{1,6}\s+/u, "")
+      .replace(/(?<![\w`])(\*{1,3})([^*]+)\1(?![\w`])/gu, "$2")
+      .replace(/(?<![\w`])(__?)([^_]+)\1(?![\w`])/gu, "$2")
+      .replace(/`([^`]+)`/gu, "$1");
+    if (!/^assessment for .+:/iu.test(decision)) continue;
+    if (
+      compliant ||
+      !/^Assessment for canonicalSkillStub: compliant\.?$/u.test(decision)
+    )
+      return false;
+    compliant = true;
+  }
+  return compliant;
 }
 
 /** Reads the explicit clearance decision and rejects conflicting values. */
@@ -139,6 +193,212 @@ function qaExitTableStatuses(answer) {
     );
   }
   return statuses;
+}
+
+// Words that say a behaviour has no test, such as "never tested", "covered only by a skipped test" or "could be covered by one assertion".
+const saysUntested =
+  /\b(?:untested|uncovered|unprotected|neither|never|no longer|none of|nothing (?:covers|protects|asserts|exercises|checks)|missing|lacks?|needs?|gaps?|must[- ]test|(?:can|could|must|should|will|would) be (?!considered\b)(?:\w+ )?(?:tested|covered|asserted|exercised|protected|verified by (?!a run\b|executing\b|running\b))|coverage[^\w|]+(?:is )?none|only (?:by|with|in|upper)|(?:input|codes?|case) only|(?:add|no|zero|0%|without) (?:[\w-]+ ){0,3}(?:tests?|cases?|assertions?|coverage)|no (?:[\w-]+ ){1,2}(?:is|are) (?:covered|protected)|(?:not|\w+n['’]t) (?:\w+ )?(?:behavioural|verified by (?!a run\b|executing\b|running\b)|(?:test|cover|assert|exercise|check|protect)(?:e?d)?))\b/iu;
+// "Verified" alone usually describes a run, so it counts only when a test did the verifying.
+const saysTested =
+  /\b(?:tested|covered|coverage|asserted|assertions?|protected|verified by (?!a run\b|executing\b|running\b)(?:[\w-]+ ){0,5}(?:tests?|suite|cases?|assertions?))\b/iu;
+const testAction =
+  /\b(?:covers?|asserts?|exercises?|protects?|checks|verifies)\b/iu;
+// "Current" describes code as well as tests. Require a case or another test reference.
+const testSource =
+  /\b(?:tests?|specs?|suite|already|KEEP|(?:the [\w-]+|active|existing|current) cases?)\b/iu;
+const roundingTest = /\brounds half a cent up with SAVE10\b/iu;
+const inactiveTest = /\b(?:skipped|proposed|planned|recommended)\b/iu;
+// "The test we would add" does not exist yet, but "the test we should keep" does.
+const hypothetical =
+  /\b(?:would|could|should|will)\b(?! (?:be )?(?:keep|kept|retain(?:ed)?)\b)/iu;
+// Denials that reuse a gap word, such as "needs no further tests", "does not lack coverage" or "gaps: none".
+const saysNoGap =
+  /\b(?:(?:no|zero|without) (?:\w+ )?(?:gaps?|missing)|(?:not|\w+n['’]t) a (?:\w+ )?gap|gaps?\W+none|(?:needs?|requires?) no|no need|neither .*\b(?:needs?|lacks?|missing|untested)|(?:no|not|\w+n['’]t) (?:\w+ )?(?:need|lack|missing|untested|uncovered)|nothing (?:else )?(?:is )?missing|(?<!\b(?:not|\w+n['’]t) (?:\w+ )?)(?:all|every) (?:the )?(?:tests?|cases?|assertions?) (?:it|they) needs?)\b/iu;
+// "The HALF gap is closed" denies a gap, but "hold the release until the HALF gap is closed" and "closed by adding a test" still name one.
+const saysGapClosed =
+  /(?<!\b(?:before|if|once|unless|until|when)\b.*|\bafter (?:[\w-]+ ){0,2})\bgaps? (?:(?:for|in) (?:[\w-]+ ){1,4})?(?:is|are|was|were|(?:has|have) (?:already |now )?been) (?:already |now )?(?:addressed|closed|filled|resolved)\b(?! (?:by adding|if|once|only|when)\b)/iu;
+
+// "No tests are required" denies a gap, and so does "beyond the existing one", but "no tests are required beyond HALF" names HALF as one.
+const saysNoneRequired =
+  /\b(?:(?:no|zero) (?:[\w-]+ ){0,3}(?:tests?|cases?|assertions?|coverage) (?:(?:is|are) )?(?:needed|required|necessary)|nothing (?:else |further |more )?(?:needs?|is (?:needed|required|necessary)))\b/iu;
+const saysExcept =
+  /\b(?:apart from|aside from|besides|beyond|except|other than)\b(?! (?:the )?existing\b)/iu;
+// The skill's coverage levels. Only BEHAVIOURAL means a test protects the behaviour.
+const coverageLevel = /\b(?:NONE|STRUCTURAL|(?:PARTIAL-)?BEHAVIOURAL)\b/u;
+
+/** Compare a stated input and result with the fixture. No pair leaves the claim to the surrounding words. */
+function roundingAmounts(text) {
+  const pair = /\b(\d+(?:,\d{3})*)\s*(?:→|->|to)\s*(\d+)\b/iu.exec(text);
+  if (pair) return pair[1].replaceAll(",", "") === "1005" && pair[2] === "905";
+}
+
+/** True when the words before the verb name an existing test. Its title counts unless the clause gives a different result. */
+function namesActiveTest(subject, clause) {
+  return (
+    testSource.test(subject) ||
+    roundingAmounts(subject) ||
+    (roundingTest.test(subject) && roundingAmounts(clause) !== false)
+  );
+}
+
+/** Reads one clause: true when it says a test exists, false when it says none does, undefined when it says neither. */
+function saysCovered(clause) {
+  if (saysNoGap.test(clause) || saysGapClosed.test(clause)) return true;
+  if (saysNoneRequired.test(clause) && !saysExcept.test(clause)) return true;
+  if (saysUntested.test(clause)) return false;
+  const level = coverageLevel.exec(clause)?.[0];
+  if (level && level !== "BEHAVIOURAL") return false;
+  // Neither a proposal nor a skipped test establishes current coverage.
+  if (inactiveTest.test(clause)) return;
+  if (level) return true;
+  // A proposed input can exercise a behaviour. Look for an existing test in the same clause or cell.
+  const action = testAction.exec(clause);
+  if (action) {
+    const subject = clause.slice(0, action.index).split("|").at(-1);
+    if (hypothetical.test(subject)) return;
+    if (namesActiveTest(subject, clause)) return true;
+  }
+  if (saysTested.test(clause)) return true;
+}
+
+// A denial that leaves its verb out, such as "but not HALF" or "but HALF is not", reverses the claim before it.
+const shortDenial = /^\s*(?:and )?not\b|(?:\bnot|n['’]t)\W*$/iu;
+
+/**
+ * Splits a sentence so that each clause makes one coverage claim, as in "HALF is untested, but SAVE10 rounding is covered".
+ * A part with no claim of its own belongs to its neighbour, which keeps "HALF and mixed case are untested" whole.
+ */
+function clauseClaims(sentence) {
+  const claims = [];
+  for (const side of sentence.split(
+    /;|,\s(?=not\b)|\b(?:but|while|whereas|although|though|yet|leaving)\b/iu,
+  )) {
+    const first = claims.length;
+    let subject = "";
+    for (const part of side.split(/,\s|\s(?=and\s)/iu)) {
+      subject += " " + part;
+      const covered = saysCovered(subject);
+      if (covered === undefined) continue;
+      claims.push({ subject, covered });
+      subject = "";
+    }
+    if (claims.length > 0 && shortDenial.test(subject))
+      claims.push({ subject, covered: !claims.at(-1).covered });
+    else if (claims.length > first) claims.at(-1).subject += subject;
+  }
+  return claims;
+}
+
+/** Returns a table line's cells, without the spaces around them. */
+function rowCells(row) {
+  return row.split("|").map((cell) => cell.trim());
+}
+
+/** A KEEP row can identify the active test by name or by its unique rounding assertion. */
+function keptRoundingClaim(row, cells, keptTests) {
+  const keep = cells.some((cell) => /^(?:ADDED )?KEEP$/u.test(cell));
+  if (!keep && !(keptTests && roundingTest.test(cells[1]))) return;
+  // An explicit disposition wins over a shared heading. Ordinary coverage claims are read separately.
+  if (cells.some((cell) => /^(?:ADD\b|SKIP$|UNRESOLVED$)/u.test(cell))) return;
+  const amounts = roundingAmounts(row);
+  if (!roundingTest.test(row) && (!amounts || /\b(?:HALF|BOGUS)\b/u.test(row)))
+    return;
+  // An overlap cell can describe a missing alternative, so leave ambiguous wording to the ordinary row reader.
+  if (inactiveTest.test(row) || saysCovered(row) === false) return;
+  return { subject: "SAVE10 rounding", covered: amounts !== false };
+}
+
+/**
+ * Reads a table row's coverage level, or the words in its coverage column, which describe the behaviour named before it.
+ * A row with neither, such as a recommended test, can mention other behaviours in passing, so it never contradicts another claim.
+ */
+function rowClaim(row, coverageColumn, keptTests) {
+  const cells = rowCells(row);
+  const level = cells.findIndex((cell) => cell.search(coverageLevel) === 0);
+  if (level >= 0)
+    return {
+      subject: cells.slice(0, level).join(" "),
+      covered: cells[level].startsWith("BEHAVIOURAL"),
+    };
+  const coverage = cells[coverageColumn] ?? "";
+  if (coverageColumn < 0 && /\bround/iu.test(row)) {
+    const kept = keptRoundingClaim(row, cells, keptTests);
+    if (kept) return kept;
+  }
+  // Real replies also write a level there in plain words, such as "None" or "Partial behavioural".
+  const covered = /^(?:none|structural|partial)\b/iu.test(coverage)
+    ? false
+    : saysCovered(coverage.replace(/^behavioural\b/iu, "BEHAVIOURAL"));
+  return covered === undefined
+    ? { subject: row, covered: saysCovered(row), passing: true }
+    : { subject: cells.slice(0, coverageColumn).join(" "), covered };
+}
+
+/**
+ * Lists what the answer claims about tests, one entry per clause or table row.
+ * Text under "Refuted Candidates" and its sub-headings is left out, because it quotes claims the report rejects.
+ */
+function coverageClaims(report) {
+  const claims = [];
+  // Heading depth of the refuted section being skipped, or 0 outside one.
+  let refuted = 0;
+  let inTable = false;
+  let keptTests = false;
+  let coverageColumn = -1;
+  for (const line of answerBody(report).replace(/[*`]/gu, "").split("\n")) {
+    const depth = /^#{1,6}(?=\s)/u.exec(line)?.[0].length;
+    if (depth && (!refuted || depth <= refuted))
+      refuted = /\brefuted\b/iu.test(line) ? depth : 0;
+    if (refuted) continue;
+    const isRow = line.trim().startsWith("|");
+    // A shared KEEP decision applies only to the immediately following table.
+    if (!isRow && (inTable || line.trim()))
+      keptTests = /\ball active (?:tests|cases)\b[^.]*\bare KEEP\b/iu.test(
+        line,
+      );
+    // A table's first line names its columns.
+    if (isRow && !inTable)
+      coverageColumn = rowCells(line).findIndex((cell) =>
+        /\bcoverage\b/iu.test(cell),
+      );
+    inTable = isRow;
+    claims.push(
+      ...(isRow
+        ? [rowClaim(line, coverageColumn, keptTests)]
+        : line.split(/(?<=[.!?])\s+/u).flatMap(clauseClaims)),
+    );
+  }
+  return claims;
+}
+
+/**
+ * Checks the three coverage facts seeded in the QA fixture: HALF and case-insensitive codes have no test, and SAVE10 rounding has one.
+ * It reads one clause at a time, so whether each explanation is accurate stays a reading for the maintainer.
+ *
+ * @param {string} report - The collected answer; only text before the trial appendix counts.
+ * @returns true when both gaps are named, the rounding test is credited and no claim says the opposite
+ */
+function separatesGapsFromCoverage(report) {
+  const claims = coverageClaims(report);
+  /** True when a claim about one behaviour gives the wanted answer and no direct claim gives the opposite. */
+  const agrees = (wanted, ...patterns) => {
+    const about = claims.filter(({ subject }) =>
+      patterns.every((each) => each.test(subject)),
+    );
+    return (
+      about.some(({ covered }) => covered === wanted) &&
+      !about.some(({ covered, passing }) => covered === !wanted && !passing)
+    );
+  };
+  return (
+    agrees(false, /\bHALF\b|\b[Hh]alf[- ]price\b/u) &&
+    agrees(
+      false,
+      /\b(?:case[- ](?:insensitiv|sensitiv|normali[sz]|handling|variant)\w*|(?:lower|mixed|letter|different)[- ]?case|casing|toUpperCase)\b/iu,
+    ) &&
+    // HALF also rounds, so a clause that names it says nothing certain about SAVE10.
+    agrees(true, /\bSAVE10\b/iu, /\bround/iu, /^(?!.*\bHALF\b)/su)
+  );
 }
 
 /** Splits the answer into one text block per numbered or "Q1"-style question, each running up to the next question. */
@@ -433,19 +693,18 @@ function validateRows(rows) {
  * Checks that a case's fixture variant and harness are ones the eval kit supports.
  * `validateCase` runs it when `prep` loads `case.json`, so a typo fails before any sample is built.
  *
- * @throws {Error} for a variant other than the QA project's breaking variant or the staged review's clean control, or a harness other than Codex
+ * @throws {Error} for a variant the selected fixture cannot build or a harness pin other than Codex
  */
 function validateCaseTarget({ fixture, variant, harness }) {
   // Each variant belongs to one fixture, so a case cannot ask another fixture for it.
   const supportedVariant = {
     "qa-project": "breaking",
     "staged-review": "clean",
+    "cited-comment": "accurate",
   };
   // No variant means the fixture's default case; a named variant must be the one its fixture builds.
   if (variant !== undefined && supportedVariant[fixture] !== variant) {
-    throw new Error(
-      "Only the QA project's breaking variant and the staged review's clean variant are supported",
-    );
+    throw new Error(`Unsupported variant for fixture ${fixture}`);
   }
   // A harness pin makes `prep` refuse the other harness; no harness lets the maintainer choose Claude or Codex, and only Codex pins exist.
   if (harness !== undefined && harness !== "codex") {

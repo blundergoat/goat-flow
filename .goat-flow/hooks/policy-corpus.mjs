@@ -193,13 +193,17 @@ async function evaluatePolicyRow(guard, request) {
  * @returns the exit status: 0 when every executed row matches, 1 otherwise
  */
 export async function runPolicySelfTest(guard, mode) {
-    if (mode !== "smoke" && mode !== "full") {
+    if (!["smoke", "full"].includes(mode)) {
         process.stderr.write(`FAIL: unsupported self-test mode: ${mode}\n`);
         return 1;
     }
     const corpus = loadPolicyCorpus();
     if (corpus.caseCount !== corpus.rows.length) {
         process.stderr.write("FAIL: policy corpus caseCount differs from the complete row count\n");
+        return 1;
+    }
+    if (corpus.subset === "smoke" && mode === "full") {
+        process.stderr.write(`FAIL: ${guard} has a smoke-only corpus. Use --self-test=smoke here. For full coverage, run node workflow/hooks/${guard}.mjs --self-test=full in a framework checkout.\n`);
         return 1;
     }
     const rows = corpus.rows.filter((row) => row.membership.includes(mode));

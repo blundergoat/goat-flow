@@ -3,11 +3,19 @@ goat-flow-reference-version: "1.22.0"
 ---
 # Milestone Formats
 
-Small preserves execution, proof and recovery; Standard adds cold-start context; high-risk adds protections for named failures.
+## Project guidance
+
+Follow project instructions and handbook indexes by task or symptom. Check `docs/coding-standards/`, `docs/playbooks/`, `.goat-flow/skill-docs/playbooks/README.md`, project-owned `playbooks/` directories at any depth and other named locations. Include unindexed playbooks.
+
+Match guidance to each milestone's tasks and affected files. Open candidates and verify each path and heading or unique search anchor. Skip missing, duplicate or irrelevant references.
+
+In Context, link directly to verified sections affecting implementation or proof. Add one `Read first` bullet per match explaining why it matters. Keep verified heading fragments. Omit empty sections. Use paths relative to the milestone file (project root for inline plans).
 
 ## Compact Small rendering
 
-Use one file per milestone (≤500 words, ≤40 nonblank lines). Match title IDs to filenames.
+Use one file per milestone: at most 40 nonblank lines, excluding the generated Timing Receipt. Match title IDs to filenames.
+
+Omit both plain-language summaries or add both. With neither, `plans check` prints two nonblocking advisories; with only one, `--strict` fails.
 
 ```markdown
 # M01: <Outcome>
@@ -33,11 +41,11 @@ Use one file per milestone (≤500 words, ≤40 nonblank lines). Match title IDs
 - Stop/rescope if <failed premise or boundary>.
 ```
 
-For two milestones, put `none` on the first and its ID on the second. Add only material assumptions, drift context, manual proof or rollback.
+For two milestones, set dependencies to `none` then the first ID. Add `Read first` under Context only for matches. Include assumptions, drift context, manual proof or rollback only when material.
 
 ## Handoff-grade milestone template
 
-Mode 4 uses Standard (≤900 words, ≤10 H2 headings unless a named risk requires more).
+Mode 4 uses Standard: at most ten H2 headings, excluding the generated Timing Receipt, unless a named risk requires more.
 
 ```markdown
 # M01: <outcome>
@@ -62,7 +70,7 @@ Mode 4 uses Standard (≤900 words, ≤10 H2 headings unless a named risk requir
 <One sentence, 70-120 characters: what you can now do.>
 
 ## Context
-- Read first: `<file>` (search: `<semantic anchor>`) - <non-obvious convention or reference>.
+- Read first: [<non-obvious convention or reference>](<file>) (search: `<semantic anchor>`).
 - Investigation: link relevant topic notes and semantic anchors; keep tasks/proof here. Read other notes only when needed.
 - Drift: `git diff --stat <sha> -- <paths>` and `git status --short -- <paths>`.
 
@@ -92,15 +100,15 @@ Mode 4 uses Standard (≤900 words, ≤10 H2 headings unless a named risk requir
 - Stop if <a premise fails, scope changes, or evidence conflicts>.
 ```
 
-Commands owns each invocation: a literal command appears once per milestone; other sections reference its purpose. The Objective is one plain sentence; ids/paths belong in Context/Scope. Done conditions state claims; cases belong in tests/Commands.
+In Commands, a literal command appears once per milestone. Elsewhere cite its purpose. The Objective is one plain sentence. Put IDs/paths in Context/Scope, claims in done conditions and cases in tests/Commands.
 
 ### Concise narrative and specific tasks
 
-Apply `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` to non-checkbox explanation. Keep the facts needed to act; remove repeated background and place supporting evidence in its named owner. Short paragraphs and flat lists help readers find scope, uncertainty and the next decision.
+Apply `.goat-flow/skill-docs/playbooks/writing-human-facing-prose.md` to non-checkbox explanations. Keep actionable facts in short paragraphs or flat lists. Leave evidence with its owner.
 
-Each task must name the operation, its technical target and an observable done condition. Use a verified file, function, command, field or behavior when it identifies the work. Verbs such as "fix", "update" or "verify" need that target and result. Split distinct deliverables into separate checkboxes; keep rationale and detailed cases beneath the task or in Commands. Preserve exact requirements and proof criteria when shortening prose.
+Give each deliverable one checkbox with an operation, verified target (file, function, command, field or behavior) and observable result. Keep rationale and cases beneath tasks or in Commands. Preserve exact requirements and proof criteria.
 
-Write from the incident in Context, not by shortening the Objective - that sentence is for the implementer. One sentence each. `goat-flow plans check --strict` enforces current-heading length and internal identifiers. Name commands with their tool; visible user surfaces are not internal. The problem sentence names who hits it. The benefit sentence names what they can now do, never what ships. Neither restates the other. A spike that ships nothing says so.
+Write each sentence from the incident in Context, not by shortening the Objective. `goat-flow plans check --strict` enforces current-heading length and internal identifiers. Name commands with their tool; visible user surfaces are not internal. The problem sentence names who hits it. The benefit sentence names what they can now do, never what ships. Neither restates the other. A spike that ships nothing says so.
 
 - BAD: "Runtime proof executing target-controlled launchers needs a trusted-target choice."
 - GOOD: "Reviewing a stranger's repository cannot run its code on your machine without your approval."
@@ -109,7 +117,7 @@ Write from the incident in Context, not by shortening the Objective - that sente
 
 ## Short task example
 
-Illustrative placeholders for shape only; paths and estimates are not repository evidence. Keep estimates before indented details so the parser counts the task. Each path supports its parent; it adds no work unit.
+Illustrative placeholders only, never evidence. Put estimates before indented details for counting. Supporting paths add no work units.
 
 ```markdown
 - [ ] [CORE] Validate assessment metadata when parsing reports. (est: 1 min product)
@@ -122,7 +130,7 @@ Illustrative placeholders for shape only; paths and estimates are not repository
   - `<test-file>`.
 ```
 
-Name observable checks in Proof and exact invocations once in Commands. Shared checks may cover several tasks; count each required execution without repeating it mechanically. For a bug, reproduce the failing observable before changing it. For new work, check prerequisites first.
+Name checks in Proof. Count each required execution once across tasks. Reproduce bugs before changes. Check prerequisites before new work.
 
 ## Status reason
 
@@ -188,20 +196,21 @@ High-risk detail has no safety-reducing cap; above 1,200 words, name the safety 
 
 Read `../SKILL.md`: Phase 2 Mode 0 owns cap provenance and session selection; Phase 3 owns activation, gates, writer ownership, and the final dependency join. Omitted or empty Lane means `default`; all three active statuses consume their lane and the global cap.
 
-### Downgrade recovery
+## Find the command
 
-Before using an older checker, stop every extra open receipt. Keep one milestone active; block the others with a `Status reason:` preserving prior state, downgrade pause, and cap-compatible resume condition. Rerun strict validation before downgrade. Restore each prior state only after lane-cap support returns; preserve every task and receipt history.
+For an untrusted project, look from a folder outside it. Always verify trusted paths and matching versions via `goat-flow --version` or `npx --no --offline -- @blundergoat/goat-flow@<goat-flow-skill-version> --version`. Use the matching command for every check and timer. If missing, offer one download with consent and recheck. Download with `--yes` in place of `--no --offline`. If unavailable, report checks unrun and block activation. Preserve checker failures. Never install globally.
+
+Before activating or resuming, require a strict pass. If only totals are wrong, correct and report them, then rerun. For any other error, change nothing and ask.
 
 ## Effort Estimates
 
 - Count positive Task/Proof/Mid-proof/admin entries. `[HUMAN]` and `[FIXED]` are excluded from agent work units.
 - For new forecasts or approved scope changes, copy rates and source from `plans check` → `advised rates:`. For an empty destination, check another milestone-bearing plan in this project, including archives. With none, use the cold-start prior `0.5-2.5-6 min/unit`. Keep issued bases until scope changes.
-- Units × rates: floor low (minimum one), round likely/headline, ceil high.
+- Paste the forecast lines `plans check` prints. Otherwise, units × rates: floor low (minimum one), round likely/headline, ceil high.
 - Agent-time excludes human waits; exact minutes inform calibration, never promises.
 - Tasks/Proof/Mid-implementation proof plus `Plan/admin overhead: n min other` must reproduce product/proof/other categories and headline.
 - Roughly 70/20/10 is diagnostic, never a quota/gate. Remove duplicate proof; never pad product; retain risk-justified deviations.
-- After completion, record Actual so future forecasts can use the receipt.
-- Run `goat-flow plans check .goat-flow/plans/<active> --strict` before implementation and after transitions.
+- Run `goat-flow plans check .goat-flow/plans/<active> --strict` before implementation and after transitions. Writable modes apply corrections and rerun; read-only modes only propose them. For saved work, follow Find the command.
 
 ### Forecast bases and ranges
 
@@ -214,7 +223,7 @@ A basis requires its derived range/headline in both modes. Legacy points and ran
 
 ### Count work before allocating minutes
 
-Split independently verifiable product changes into separate tasks. Count each required foreground proof execution, including baseline, post-change and repeated stability runs. Multiple commands beneath one proof checkbox still represent separate executions; give each a counted item. Reusing existing output adds no run. Record the admin item once, then derive the headline before distributing product/proof/other minutes. Planned allocations are not measured execution costs.
+Split independently verifiable product changes into separate tasks. Count each required foreground proof execution, including baseline, post-change and repeated stability runs. Multiple commands beneath one proof checkbox represent separate executions; give each a counted item. Reusing existing output adds no run. Record the admin item once, then derive the headline before distributing product/proof/other minutes.
 
 For foreground proof with evidence of repeatable duration, put `[FIXED]` immediately after the checkbox, before its proof ID. Use a positive `(est: N min proof)` in Proof or Mid-implementation proof. Supply a forecast basis counting ordinary items, then add the fixed minutes once to each rounded bound and include them in the proof split. For fixed-only work, use zero ordinary units and the fixed total for all three bounds. Marked milestones stay eligible for whole-milestone comparisons and are excluded from receipt-based work-unit rates.
 
@@ -232,26 +241,26 @@ If scope changes, reforecast all estimates before implementation resumes. Reconc
 
 ## Timing receipts
 
-Use absolute milestone paths under `.goat-flow/plans/`; retain repository cwd for source-loader resolution. CLI stamps UTC/epoch seconds.
+Use absolute paths under `.goat-flow/plans/` from repository cwd. CLI stamps UTC/epoch seconds.
 
 1. **Begin:** resolve authorization, prerequisites, lane and cap; set exactly one rendered Status to `in-progress` or `testing-gate`, then start and inspect the category receipt before work. Pending consumes capacity but cannot Start.
-2. **Change category:** tag each segment with its main work (product, proof or other). Switch when the main work changes. If edits and checks share a segment, keep the recorded allocation and note that the split is approximate.
-3. **Pause:** Stop for human input or approval, unrelated work, interruptions, inactive transitions and passive waits expected to exceed about five minutes. Keep timing short machine waits and foreground work. Restart before collecting or scoring results. Inactive: blocked, abandoned, deferred, superseded, human-verification-pending, complete.
-4. **Rejected Start:** preserve unchanged bytes/error; correct authorized state, retry prospectively. Never backfill or bypass gates.
+2. **Change category:** switch with the main activity. Keep recorded mixed allocations and explain approximate splits.
+3. **Pause:** Stop before setting `blocked`, and for human input or approval, unrelated work, interruptions, inactive transitions and passive waits expected to exceed about five minutes. Keep timing short machine waits and foreground work. Restart before collecting or scoring results. Inactive: blocked, abandoned, deferred, superseded, human-verification-pending, complete.
+4. **Rejected Start:** stop work, preserve bytes/error, correct authorized state and retry prospectively. Never backfill or bypass gates.
 5. **Handoff:** finish Tasks/agent proof and verification; finalize timing and inspect truthful Actual before `human-verification-pending`. Only leading zero-minute `[HUMAN]` proof stays open; acceptance never reopens timing.
-6. **Requested changes:** obtain approval, invalidate affected proof, restore execution state, start a fresh segment. Reuse only current evidence.
+6. **Requested changes:** obtain approval unless the human asked for them, invalidate affected proof, restore execution state, start a fresh segment. Reuse only current evidence.
 7. **Authorized reset:** stop timing; fence exact historical receipts and Actual under `## Reset history`; remove their live representations. Reopen scoped Tasks/Proof/Mid-implementation proof/Exit checkboxes; clear current Actual and stale Status reason; set `not-started`; validate. Fenced history supplies no live metadata. Never erase inconvenient measurements.
 
 ```bash
 goat-flow plans time start <milestone-file> --category <product|proof|other>
-goat-flow plans time stop <milestone-file>             # pause; resume with another start
-goat-flow plans time status <milestone-file>           # inspect receipt totals
-goat-flow plans time stop <milestone-file> --finalize  # finalize after verification
+goat-flow plans time stop <milestone-file>
+goat-flow plans time status <milestone-file>
+goat-flow plans time stop <milestone-file> --finalize
 ```
 
-For an open span over two hours, verify its duration before repeating `stop` with `--confirm-long-span`. Use `stop --discard-open` by itself when the duration is unknown.
+Over two hours, verify duration before repeating `stop` with `--confirm-long-span`. For unknown duration use `stop --discard-open` alone.
 
-Each milestone owns its receipt; separate valid lanes can hold simultaneous spans. Manual pauses miss suspend and forgotten waits. `stop --discard-open` drops an unmeasurable open span, permanently marking the receipt incomplete; never invent its end. For long waits or delegated runs, add one plain `Waits:` line below Actual. State the kind of wait or run, its count and observed elapsed time. Keep delegated effort outside the owner's total.
+Separate lanes may run simultaneous milestone receipts. Manual pauses miss suspend and forgotten waits. `stop --discard-open` drops an unmeasurable span, permanently marking the receipt incomplete. Never invent its end. For long waits or delegated runs, add one plain `Waits:` line below Actual with kind, count and observed elapsed time. Exclude delegated effort from owner totals.
 
 ### Actual states
 
@@ -270,8 +279,6 @@ At the gate, give effort in one line: budget with range, minutes taken and the d
 
 `work-unit calibration:` describes the selected plan. `advised rates:` uses up to the newest 40 eligible receipts from the owning project, including archives. A receipt qualifies after human acceptance with a reconciled measured Actual and matching unit count. Below three samples, outside a project, or with an unusable published band, copy the default. When the likely is floored to 1.00, record the measured median in the basis source.
 
-Positive raw receipts remain valid when minutes round to zero; eligibility does not establish comparability.
-
 Retrospective self-reports cannot calibrate. One ratio cannot size later milestones.
 
 ## Deferred and Backlog Routing
@@ -282,7 +289,7 @@ Record each cut item and destination once; route to `backlog.md` under Next, Lat
 
 ## Assumption Tracking
 
-Assumptions are beliefs, not tasks. Tick each with evidence; an invalidated assumption stops dependent work and preserves the failure for human review.
+Tick each assumption with evidence; an invalidated assumption stops dependent work and preserves the failure for human review.
 
 ```markdown
 ## Assumptions
@@ -320,14 +327,15 @@ Approve M01 completion and the proposed amendment, or adjust?
 
 The agent stops. After the human approves, it applies the M02 amendment before changing statuses, sets M01 complete, starts the selected M02 only when dependencies and lane capacity allow, preserves other lanes, and reruns strict validation.
 
-## Kill-criteria stop
+## Stop / rescope
 
 ```markdown
-KILL CRITERION TRIGGERED - M01 (BLOCKING)
+STOP / RESCOPE - M01 (BLOCKING)
 
+State: timing stopped; M01 set to `blocked`.
 Evidence: the provider returned the same token after refresh, invalidating the rotation premise.
 Impact: dependent rotation work remains blocked; the requirement is not silently weakened.
 Options: change provider, rescope with explicit approval, or abandon while preserving evidence.
 ```
 
-`/goat-plan` never runs `/goat-critique` automatically. A requested critique remains separate report-only work until the user asks to apply it.
+`/goat-plan` never runs `/goat-critique` automatically.

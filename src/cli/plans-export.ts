@@ -91,6 +91,10 @@ interface MarkdownSection {
   body: string;
 }
 
+/** Warning for a checklist item in the Timing Receipt section, which runs to the next `## ` heading; `--strict` fails on it. */
+export const CHECKLIST_IN_TIMING_SECTION =
+  'checklist item sits in the timing table section and is not checked; put it under its own "##" heading';
+
 /** Checkbox prefix used to find every possible task before retaining only the shallowest task level. */
 const CHECKLIST_ITEM_PATTERN = /^([ \t]*)-\s+\[([ xX])\]\s+/gmu;
 
@@ -752,6 +756,10 @@ export function parseMilestoneMarkdown(
     timingReceiptMarkdown,
     warnings,
   );
+  // Example: the owner adds one more Exit item at the end of the file, below the table, where no check would ever count it.
+  if (readChecklistItems(timingReceiptMarkdown, [], "receipt item").length) {
+    warnings.push(CHECKLIST_IN_TIMING_SECTION);
+  }
   const verificationMarkdown = readProofMarkdown(sections, warnings);
   const midProofMarkdown = readSingleSectionMarkdown(
     sections,

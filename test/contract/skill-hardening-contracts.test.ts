@@ -213,15 +213,10 @@ describe("ADR-023 word budget tiers", () => {
         maximum: 2000,
       },
       {
-        filename: "writing-sentence-diagnostics.md",
-        minimum: 900,
-        // The cap leaves room for the reader-cost codes and the cadence rule's count of three or more sibling items.
-        maximum: 1150,
-      },
-      {
-        filename: "writing-structure-diagnostics.md",
-        minimum: 650,
-        maximum: 900,
+        // One guide replaced two whose caps added up to 2,050 words, so this range must stay below that total.
+        filename: "writing-diagnostics.md",
+        minimum: 1400,
+        maximum: 1750,
       },
     ] as const;
 

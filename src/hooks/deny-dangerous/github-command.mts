@@ -23,6 +23,8 @@ const graphql = createRequire(import.meta.url)("../gh-graphql-read.cjs") as {
    * @returns 0 for a proven query, 2 to deny, or 3 to defer to REST policy
    */
   classify(rawStage: string, args: readonly string[]): number;
+  /** Read the endpoint for refusal advice. An ambiguous argument list has no single endpoint. */
+  apiRequest(args: readonly string[]): { endpoint: string } | null;
 }; // -- The existing CommonJS classifier exports this synchronous contract.
 
 const codexGitHubPrefix = "mcp__codex_apps__github_";
@@ -154,6 +156,11 @@ export function isGhApiWrite(
 ): boolean {
   const classification = graphql.classify(rawStage, words.slice(start));
   if (classification !== 3) return classification !== 0;
+  return restRequestWrites(words, start);
+}
+
+/** Tell whether the REST method or a request body makes this call a write. */
+function restRequestWrites(words: readonly string[], start: number): boolean {
   let method = "";
   let hasBody = false;
   for (let index = start; index < words.length; index++) {
@@ -327,6 +334,8 @@ const nestedWrites = new Set([
 interface GhOperation {
   write: boolean;
   uninspectable: boolean;
+  /** An API call that shows no sign of a write, but could not be read as a safe query. Only the message uses it. */
+  unclearRead?: boolean;
 }
 
 /**
@@ -429,6 +438,28 @@ function ghNamedWrite(
   );
 }
 
+/** Only standalone API help can skip the endpoint check. */
+function classifyGhApi(
+  words: readonly string[],
+  topicIndex: number,
+  rawStage: string,
+): GhOperation {
+  const standaloneHelp =
+    topicIndex === 1 &&
+    words.length === 3 &&
+    (words[2] === "--help" || words[2] === "-h");
+  const write =
+    !standaloneHelp && isGhApiWrite(words, topicIndex + 1, rawStage);
+  if (!write) return { write, uninspectable: false };
+  // An option such as --input graphql names a file. Only the endpoint selects GraphQL advice.
+  const request = graphql.apiRequest(words.slice(topicIndex + 1));
+  const showsWrite =
+    request?.endpoint === "graphql"
+      ? /\bmutation\b/iu.test(rawStage)
+      : restRequestWrites(words, topicIndex + 1);
+  return { write, uninspectable: false, unclearRead: !showsWrite };
+}
+
 /** Keep topic matching case-sensitive while subcommands retain the reference's ASCII folding. */
 function classifyGhWords(
   words: readonly string[],
@@ -439,11 +470,7 @@ function classifyGhWords(
   if (/^(?:$|-)/u.test(rawTopic)) return { write: false, uninspectable: false };
   const topic = topicAliases.get(rawTopic) ?? rawTopic;
   if (!isGhBuiltinTopic(topic)) return { write: true, uninspectable: true };
-  if (topic === "api")
-    return {
-      write: isGhApiWrite(words, topicIndex + 1, rawStage),
-      uninspectable: false,
-    };
+  if (topic === "api") return classifyGhApi(words, topicIndex, rawStage);
   const commandIndex = ghSkipOptionsIndex(words, topicIndex + 1);
   const subcommand = asciiLowerCase(words[commandIndex] ?? "");
   const nestedIndex = ghSkipOptionsIndex(words, commandIndex + 1);
@@ -489,6 +516,11 @@ export function isGhWriteOperation(command: string): boolean {
   return inspectGhWriteOperation(command).write;
 }
 
+/** Shown for an API call that looks like a read; both recommended forms are allowed. */
+const unclearGhReadRefusal =
+  'Cannot confirm that this gh api call only reads. Put the path in double quotes, start it with literal text and use named variables (not $1), e.g. gh api "repos/o/r/issues/$n". ' +
+  "For GraphQL, write the query in single quotes with literal values. If the call changes GitHub, draft it for the user.";
+
 /**
  * Inspect every GitHub pipeline stage under the repository-write switch, splitting with the inline shell host's grammar.
  *
@@ -509,6 +541,7 @@ export function checkRepositorySegment(
   for (const stage of stages.segments) {
     const operation = inspectGhWriteOperation(stage);
     if (!operation.write) continue;
+    if (operation.unclearRead) return unclearGhReadRefusal;
     return operation.uninspectable
       ? "Cannot inspect a gh alias or extension. Run the built-in gh command instead, or ask the user to run it manually."
       : "GitHub write via gh is blocked by Deny Git and GitHub writes. Draft the change for the user to perform; conversational approval does not bypass this hook.";

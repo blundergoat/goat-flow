@@ -1,6 +1,6 @@
 ---
 category: verification
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-20
 ---
 
 ## Pattern: Cross-runner quality-report triage by convergence
@@ -78,6 +78,8 @@ The hook tests exercised the new behavior, but ESLint measured complexity 11 aga
 - `src/hooks/post-turn/controller.mts` in `resolveScanUnit`
 - `src/hooks/post-turn/scanner.mts` in `checkBinaryFiles`
 - `src/hooks/gruff/antigravity.mts` in `serializeBoundedClaim` and `consumeAbandonedClaim`
+
+**Evidence (OBSERVED, 2026-12-20):** When adding an operand to a CLI namespace, return its value or `null` from every parser branch. For `hooks check`, adding a fallback in `src/cli/cli-parser.ts` (search: `function parseCLIArgs`) raised complexity to 11 and left the non-hook branch without the field. Returning `hookCheckCommand` explicitly from every branch cleared ESLint and TypeScript. The process tests alone passed before that correction.
 
 ## Pattern: Refactors need typecheck before preflight
 

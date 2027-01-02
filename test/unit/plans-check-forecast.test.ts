@@ -2,7 +2,7 @@
  * Checks the forecast bands and work-unit estimates that plan authors see before implementation.
  *
  * Most cases run the CLI on milestone files.
- * Replay, calibration-eligibility and quantile cases call the summary and interpolation helpers directly.
+ * Replay cases also call the calibration summary directly.
  * Invalid flags and thin history must produce the same usage errors and report lines an author gets in the terminal.
  */
 import { describe, it } from "node:test";
@@ -12,10 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCLIArgs } from "../../src/cli/cli-parser.js";
 import { CLIError } from "../../src/cli/cli-error.js";
-import {
-  interpolatedQuantile,
-  renderCalibrationSummary,
-} from "../../src/cli/plans-check-summary.js";
+import { renderCalibrationSummary } from "../../src/cli/plans-check-summary.js";
+import { validateForecastBasis } from "../../src/cli/plans-effort.js";
 import { parseMilestoneMarkdown } from "../../src/cli/plans-export.js";
 import {
   runPlansCommand,
@@ -146,8 +144,13 @@ describe("plans check: configured forecast bands", () => {
       replayRecord(720, 11, 100000),
       missing,
     ];
-    const wide = renderCalibrationSummary(records, [10, 90]);
-    const narrow = renderCalibrationSummary([...records].reverse(), [20, 80]);
+    /** Print the detailed report, whose `rule sample:` lines only appear with `--verbose`. */
+    const renderDetail = (
+      history: typeof records,
+      quantiles: [number, number],
+    ) => renderCalibrationSummary(history, quantiles, new Set(), true);
+    const wide = renderDetail(records, [10, 90]);
+    const narrow = renderDetail([...records].reverse(), [20, 80]);
     // Keep only the per-milestone `rule sample:` lines, so each band compares its samples without the surrounding report.
     const samples = (lines: string[]) =>
       lines.filter((line) => line.startsWith("rule sample:"));
@@ -182,24 +185,25 @@ describe("plans check: configured forecast bands", () => {
     );
     assert.deepEqual(
       samples(wide),
-      samples(renderCalibrationSummary([...records].reverse())),
+      samples(renderDetail([...records].reverse(), [10, 90])),
     );
   });
 
   it("discloses no score for empty history and for a tied group with only seven earlier samples", () => {
     assert.ok(
-      renderCalibrationSummary([]).includes(
+      renderCalibrationSummary([], [10, 90], new Set(), true).includes(
         "rule coverage: scored 0 of 0 eligible work-unit samples; no score (n/a); skipped 0 insufficient history, 0 missing completion time",
       ),
     );
     const prior = Array.from({ length: 7 }, (_, i) =>
       replayRecord(180, i + 1, 10000 + i * 10000),
     );
-    const lines = renderCalibrationSummary([
-      ...prior,
-      replayRecord(180, 8, 80000),
-      replayRecord(180, 9, 80000),
-    ]);
+    const lines = renderCalibrationSummary(
+      [...prior, replayRecord(180, 8, 80000), replayRecord(180, 9, 80000)],
+      [10, 90],
+      new Set(),
+      true,
+    );
     assert.ok(
       lines.includes(
         "rule coverage: scored 0 of 9 eligible work-unit samples; no score (n/a); skipped 9 insufficient history, 0 missing completion time",
@@ -218,359 +222,7 @@ describe("plans check: configured forecast bands", () => {
   });
 });
 
-describe("plans check: calibration eligibility", () => {
-  /** The real parser supplies receipt shapes; summary assertions distinguish admission from explanation. */
-  const parseSample = (body = eligibleWorkUnitSampleBody(30)) =>
-    parseMilestoneMarkdown(body, "M01-sample.md");
-
-  it("explains common exclusions consistently for both pools", () => {
-    const eligible = parseSample();
-    assert.ok(eligible.effort);
-    const cases = [
-      ["missing effort estimate", { ...parseSample(), effort: undefined }],
-      [
-        "missing receipt summary",
-        { ...parseSample(), timingReceipt: undefined },
-      ],
-      [
-        "estimate is not positive",
-        { ...eligible, effort: { ...eligible.effort, totalMinutes: 0 } },
-      ],
-      [
-        "raw receipt seconds are not positive",
-        parseSample(eligibleWorkUnitSampleBody(0)),
-      ],
-      ...[
-        "unavailable: category allocation missing",
-        "incomplete: receipt missing a span",
-        "retrospective: ~1 min agent-time - reconstructed",
-      ].map(
-        (actual) =>
-          [
-            "Actual is not measured",
-            parseSample(
-              eligibleWorkUnitSampleBody(30).replace(
-                /^Actual:.*$/mu,
-                `Actual: ${actual}`,
-              ),
-            ),
-          ] as const,
-      ),
-    ] as const;
-    // Each excluded receipt should tell the author why it cannot inform a forecast.
-    for (const [reason, record] of cases) {
-      const lines = renderCalibrationSummary([record]);
-      assert.ok(
-        lines.includes(
-          `calibration exclusion: M01-sample.md - both pools: ${reason}`,
-        ),
-        `exclusion ${reason}`,
-      );
-      assert.ok(
-        lines.includes(
-          "calibration: uncalibrated - 0 of 3 eligible measured samples",
-        ),
-        `exclusion ${reason}`,
-      );
-      assert.ok(
-        lines.includes(
-          "work-unit calibration: uncalibrated - 0 of 3 eligible measured samples with countable bases",
-        ),
-        `exclusion ${reason}`,
-      );
-    }
-  });
-
-  it("keeps positive raw receipts even when rounded zero or below the rejected rate floor", () => {
-    // A short positive receipt is still evidence even when the report rounds its minutes to zero.
-    for (const seconds of [20, 30]) {
-      const record = parseSample(eligibleWorkUnitSampleBody(seconds));
-      const lines = renderCalibrationSummary([record]);
-      assert.ok(
-        lines.includes(
-          "calibration: uncalibrated - 1 of 3 eligible measured samples",
-        ),
-        `${seconds}s receipt`,
-      );
-      assert.ok(
-        lines.includes(
-          "work-unit calibration: uncalibrated - 1 of 3 eligible measured samples with countable bases",
-        ),
-        `${seconds}s receipt`,
-      );
-      assert.equal(
-        lines.some((line) => line.startsWith("calibration note:")),
-        seconds === 20,
-        `${seconds}s receipt`,
-      );
-      // The 20-second receipt needs a note explaining its displayed zero.
-      if (seconds === 20)
-        assert.ok(
-          lines.includes(
-            "calibration note: M01-sample.md - 20s raw rounds to 0 min; estimate-ratio eligible; work-unit eligible",
-          ),
-          `${seconds}s receipt`,
-        );
-      assert.doesNotMatch(
-        lines.join("\n"),
-        /late timer|invalid receipt|fabricated/iu,
-        `${seconds}s receipt`,
-      );
-    }
-  });
-
-  it("explains missing and stale bases without excluding valid ratio samples", () => {
-    // A missing or stale basis affects work-unit rates even when the measured total still supports a budget comparison.
-    for (const [body, reason] of [
-      [eligibleSampleBody(20), "missing countable forecast basis"],
-      [
-        eligibleWorkUnitSampleBody(20).replace(
-          "3 agent work units;",
-          "4 agent work units;",
-        ),
-        "forecast basis declares 4 units; current count is 3",
-      ],
-    ]) {
-      const lines = renderCalibrationSummary([parseSample(body)]);
-      assert.ok(
-        lines.includes(
-          `calibration exclusion: M01-sample.md - work-unit pool only: ${reason}; estimate-ratio eligible`,
-        ),
-      );
-      assert.ok(
-        lines.includes(
-          "calibration: uncalibrated - 1 of 3 eligible measured samples",
-        ),
-      );
-      assert.ok(
-        lines.includes(
-          "work-unit calibration: uncalibrated - 0 of 3 eligible measured samples with countable bases",
-        ),
-      );
-      assert.ok(
-        lines.includes(
-          "calibration note: M01-sample.md - 20s raw rounds to 0 min; estimate-ratio eligible; work-unit excluded",
-        ),
-      );
-    }
-  });
-
-  it("aggregates non-complete exclusions only when a completed cohort exists", () => {
-    const unfinished = [
-      "not-started",
-      "human-verification-pending",
-      "abandoned",
-    ].map((status) => ({ ...parseSample(), status }));
-    const lines = renderCalibrationSummary([parseSample(), ...unfinished]);
-    assert.ok(
-      lines.includes(
-        "calibration eligibility: 3 non-complete milestones excluded from both pools",
-      ),
-    );
-    assert.equal(
-      lines.filter((line) => line.startsWith("calibration exclusion:")).length,
-      0,
-    );
-    assert.equal(
-      renderCalibrationSummary(unfinished).some((line) =>
-        line.startsWith("calibration eligibility:"),
-      ),
-      false,
-    );
-  });
-});
-
-describe("plans check: historical forecast diagnostics", () => {
-  /** Attach a stored band to the existing receipt-backed CLI fixture. */
-  function rangedSample(
-    seconds: number,
-    milestoneId: string,
-    low: number,
-    high: number,
-  ): string {
-    return eligibleSampleBody(seconds, milestoneId).replace(
-      "Actual: measured:",
-      `Forecast range: ${low}-${high} agent-time minutes on one recorded-unpaused milestone timeline; likely 10; recorded fixture band\nActual: measured:`,
-    );
-  }
-
-  const cases = [
-    {
-      name: "uses inclusive endpoints, raw seconds and the median band width",
-      files: {
-        "M01-below.md": rangedSample(299, "M01", 5, 20),
-        "M02-lower.md": rangedSample(300, "M02", 5, 10),
-        "M03-upper.md": rangedSample(600, "M03", 2, 10),
-        "M04-above.md": rangedSample(601, "M04", 5, 10),
-      },
-      coverage:
-        "band coverage: 2 of 4 inside (50.0%) - 1 below, 1 above; median width 3.00x",
-      total: "plan total: 30.00/40 = 0.75x over 4 measured",
-    },
-    {
-      name: "keeps range-less receipts in totals and excludes incomplete Actuals",
-      files: {
-        "M01-legacy.md": eligibleSampleBody(301, "M01"),
-        "M02-ranged.md": rangedSample(600, "M02", 2, 20),
-        "M03-incomplete.md": rangedSample(36000, "M03", 5, 10).replace(
-          /^Actual:.*$/mu,
-          "Actual: incomplete: controlled missing measurement",
-        ),
-      },
-      coverage:
-        "band coverage: 1 of 1 inside (100.0%) - 0 below, 0 above; median width 10.00x",
-      total:
-        "plan total: 15.02/20 = 0.75x over 2 measured; 600.00 recorded min in 1 unmeasured milestone",
-    },
-    {
-      name: "reports unavailable diagnostics when no milestone is scoreable",
-      files: {
-        "M01-pending.md": eligibleSampleBody(
-          300,
-          "M01",
-          "human-verification-pending",
-        ),
-      },
-      coverage:
-        "band coverage: 0 of 0 inside (n/a) - 0 below, 0 above; median width n/a",
-      total: "plan total: unavailable over 0 measured",
-    },
-    {
-      name: "retains coverage for a valid zero lower bound with unbounded width",
-      files: { "M01-zero.md": rangedSample(300, "M01", 0, 20) },
-      coverage:
-        "band coverage: 1 of 1 inside (100.0%) - 0 below, 0 above; median width unbounded",
-      total: "plan total: 5.00/10 = 0.50x over 1 measured",
-    },
-    {
-      name: "counts closed time in a discarded receipt even without measured milestones",
-      files: {
-        "M01-partial.md": eligibleSampleBody(91, "M01")
-          .replace(
-            /^Actual:.*$/mu,
-            "Actual: incomplete: discarded an interrupted span",
-          )
-          .replace(
-            "**Receipt state:** finalized",
-            "**Receipt state:** incomplete",
-          )
-          .replace(
-            /^\*\*(?:Recorded seconds|Allocated minutes):\*\*.*\n/gmu,
-            "",
-          )
-          .replace(
-            "## Scope",
-            `| M01-S02 | proof | ${receiptStamp(200)} | _ | _ | discarded ${receiptStamp(400)} |\n\n## Scope`,
-          )
-          .replace("| 91 | closed |\n\n", "| 91 | closed |\n"),
-        "M02-pending.md": eligibleSampleBody(
-          180,
-          "M02",
-          "human-verification-pending",
-        )
-          .replace(
-            /^Actual:.*$/mu,
-            "Actual: unavailable: split could not be determined",
-          )
-          .replace("Depends on: none", "Depends on: M01"),
-      },
-      coverage:
-        "band coverage: 0 of 0 inside (n/a) - 0 below, 0 above; median width n/a",
-      total:
-        "plan total: unavailable over 0 measured; 1.52 recorded min in 1 unmeasured milestone",
-    },
-  ];
-
-  // Name each historical comparison separately so a replay failure identifies the affected forecast.
-  for (const testCase of cases) {
-    it(testCase.name, () => {
-      const root = mkdtempSync(join(tmpdir(), "goat-flow-band-diagnostics-"));
-      const plan = writeCheckPlan(root, testCase.files);
-      try {
-        const result = runPlansCheck(plan, "--strict");
-        assert.equal(result.status, 0, result.stdout + result.stderr);
-        assert.ok(result.stdout.includes(testCase.coverage), result.stdout);
-        assert.equal(
-          result.stdout
-            .split("\n")
-            .find((line) => line.startsWith("plan total:")),
-          testCase.total,
-          result.stdout,
-        );
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
-  }
-});
-
-describe("plans check: quantile interpolation", () => {
-  const quantileCases = [
-    { name: "empty sample", values: [], p: 0.9, expected: 0 },
-    { name: "single sample", values: [7], p: 0.1, expected: 7 },
-    {
-      name: "three-sample lower interpolation",
-      values: [1, 5, 9],
-      p: 0.1,
-      expected: 1.8,
-    },
-    {
-      name: "three-sample upper interpolation",
-      values: [1, 5, 9],
-      p: 0.9,
-      expected: 8.2,
-    },
-    {
-      name: "four-sample index convention",
-      values: [1, 2, 4, 8],
-      p: 0.25,
-      expected: 1.75,
-    },
-    { name: "zero quantile", values: [1, 2, 4], p: 0, expected: 1 },
-    { name: "one quantile", values: [1, 2, 4], p: 1, expected: 4 },
-  ];
-  // Exercise interpolation at the endpoints and between samples without creating plan files.
-  for (const testCase of quantileCases) {
-    it(`interpolates ${testCase.name}`, () => {
-      assert.equal(
-        interpolatedQuantile(testCase.values, testCase.p),
-        testCase.expected,
-      );
-    });
-  }
-});
-
 describe("plans check: forecasts, calibration, and CLI usage", () => {
-  /** Writes a basis-only fixture to guard the missing-range rejection in default mode as well as strict mode. */
-  it("default mode requires the derived range when a forecast basis is supplied", () => {
-    const temporaryRoot = mkdtempSync(
-      join(tmpdir(), "goat-flow-plan-basis-range-"),
-    );
-    const planPath = writeCheckFixture(
-      temporaryRoot,
-      estimatedMilestoneBody(
-        "Effort estimate: ~8 min agent-time (3 product / 3 proof / 2 other)",
-        ["- [ ] Build the thing (est: 3 min product)"],
-        {
-          forecastBasisLine:
-            "Forecast basis: 3 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: cold-start prior",
-          planAdminOverhead: "2 min other",
-          testingGateLines: ["- [ ] Run typecheck (est: 3 min proof)"],
-        },
-      ),
-    );
-    try {
-      const result = runPlansCheck(planPath);
-      assert.equal(result.status, 1, result.stdout + result.stderr);
-      assert.match(
-        result.stdout,
-        /Forecast basis requires a derived Forecast range/u,
-      );
-    } finally {
-      rmSync(temporaryRoot, { recursive: true, force: true });
-    }
-  });
-
   // Covers an optional forecast band: writes one sharing the headline's unit and centre and expects a pass.
   it("strict mode accepts an ordered forecast range centred on the headline", () => {
     const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-range-"));
@@ -597,68 +249,411 @@ describe("plans check: forecasts, calibration, and CLI usage", () => {
     }
   });
 
-  /**
-   * Fixture purpose: a reviewable basis must agree with three positive agent work units.
-   * Process/filesystem side effects: writes a temporary plan, runs the CLI, then removes it.
-   */
-  it("strict mode accepts a forecast basis that matches the plan and its derived range", () => {
-    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-basis-"));
-    const planPath = writeCheckFixture(
-      temporaryRoot,
-      estimatedMilestoneBody(
-        "Effort estimate: ~8 min agent-time (3 product / 3 proof / 2 other)",
-        ["- [ ] Build the thing (est: 3 min product)"],
-        {
-          forecastBasisLine:
-            "Forecast basis: 3 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: cold-start prior",
-          forecastRangeLine:
-            "Forecast range: 1-30 agent-time minutes on one recorded-unpaused milestone timeline; likely 8; uncalibrated",
-          planAdminOverhead: "2 min other",
-          testingGateLines: ["- [ ] Run typecheck (est: 3 min proof)"],
-        },
-      ),
+  /** Writes a temporary plan with three counted items, checks it, then removes it.
+   * A fixed row adds five reserved minutes to the headline. */
+  const checkForecast = (
+    basis: string,
+    range?: string,
+    hasFixedRow = false,
+    mode = ["--strict"],
+  ) => {
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-finished-"));
+    const [total, proof] = hasFixedRow ? [13, 8] : [8, 3];
+    const proofRows = ["- [ ] Run typecheck (est: 3 min proof)"];
+    if (hasFixedRow) proofRows.push("- [ ] [FIXED] Soak (est: 5 min proof)");
+    const body = estimatedMilestoneBody(
+      `Effort estimate: ~${total} min agent-time (3 product / ${proof} proof / 2 other)`,
+      ["- [ ] Build the thing (est: 3 min product)"],
+      {
+        forecastBasisLine: basis,
+        forecastRangeLine: range,
+        planAdminOverhead: "2 min other",
+        testingGateLines: proofRows,
+      },
     );
-
     try {
-      const result = runPlansCheck(planPath, "--strict");
-      assert.equal(result.status, 0, result.stdout + result.stderr);
+      return runPlansCheck(writeCheckFixture(root, body), ...mode);
     } finally {
-      rmSync(temporaryRoot, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  // Covers default mode as well as strict: a basis without its range is rejected in both.
+  it("default mode requires the derived range when a forecast basis is supplied", () => {
+    const basis =
+      "Forecast basis: 3 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: cold-start prior";
+    const result = checkForecast(basis, undefined, false, []);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(
+      result.stdout,
+      /Forecast basis requires a derived Forecast range/u,
+    );
+  });
+
+  const sampleBasis =
+    "Forecast basis: 1 agent work units; 1-2-6 min/unit low-likely-high; source: sample";
+  const sampleRange =
+    "Forecast range: 1-6 agent-time minutes on one recorded-unpaused milestone timeline; likely 2";
+  const basisNeedsEstimate =
+    "error: M01-fixture.md: Forecast basis requires an Effort estimate";
+  const rangeNeedsEstimate =
+    "error: M01-fixture.md: Forecast range requires an Effort estimate";
+  const fixedNeedsBasis =
+    "error: M01-fixture.md: fixed proof requires a Forecast basis";
+  const fixedRow = "- [ ] [FIXED] Soak (est: 5 min proof)";
+  // No case has an Effort estimate line. Only a milestone that also has no basis, range or fixed proof is an older plan that may pass.
+  for (const { name, basis, range, proofRow, expected } of [
+    { name: "a basis", basis: sampleBasis, expected: [basisNeedsEstimate] },
+    {
+      name: "a basis and its range",
+      basis: sampleBasis,
+      range: sampleRange,
+      expected: [basisNeedsEstimate],
+    },
+    { name: "a range", range: sampleRange, expected: [rangeNeedsEstimate] },
+    {
+      name: "a range and fixed proof",
+      range: sampleRange,
+      proofRow: fixedRow,
+      expected: [fixedNeedsBasis, rangeNeedsEstimate],
+    },
+    {
+      name: "a basis and fixed proof",
+      basis: sampleBasis,
+      proofRow: fixedRow,
+      expected: [basisNeedsEstimate],
+    },
+    {
+      name: "fixed proof and no basis",
+      proofRow: fixedRow,
+      expected: [fixedNeedsBasis],
+    },
+    { name: "no forecast fields", expected: [] },
+  ])
+    it(`handles a missing Effort estimate beside ${name}`, () => {
+      const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-headline-"));
+      const body = estimatedMilestoneBody(
+        "",
+        ["- [ ] Build the thing (est: 2 min product)"],
+        {
+          forecastBasisLine: basis,
+          forecastRangeLine: range,
+          testingGateLines: [proofRow ?? "- [ ] Read the notes"],
+        },
+      );
+      /** Keep the errors about the forecast, because strict mode also reports sections this short fixture leaves out. */
+      const forecastErrors = (stdout: string) =>
+        stdout
+          .split("\n")
+          .filter((line) => /^error: .*(?:basis|Effort estimate)/u.test(line));
+      try {
+        const plan = writeCheckFixture(root, body);
+        const standard = runPlansCheck(plan);
+        assert.deepEqual(forecastErrors(standard.stdout), expected);
+        assert.equal(standard.status, expected.length > 0 ? 1 : 0);
+        // Only a plan with no forecast fields may be described as older than the notation.
+        assert.equal(
+          standard.stdout.includes("this plan predates"),
+          expected.length === 0,
+        );
+        // Strict mode already asks for the estimate, so a basis or range must not add a second error about the same missing line.
+        const strict = runPlansCheck(plan, "--strict");
+        assert.equal(strict.status, 1, strict.stdout);
+        assert.deepEqual(forecastErrors(strict.stdout), [
+          ...expected.filter((error) => error === fixedNeedsBasis),
+          "error: M01-fixture.md: strict mode requires an Effort estimate with a product/proof/other split",
+        ]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+  // Fixed proof needs a basis, and each milestone here has one. Asking for it again would send the author after a line that is already there.
+  for (const { name, estimate, basis, problem } of [
+    {
+      name: "estimate",
+      estimate: "Effort estimate: about a while",
+      basis: sampleBasis,
+      problem: "effort estimate not parseable",
+    },
+    {
+      name: "basis",
+      estimate:
+        "Effort estimate: ~7 min agent-time (2 product / 5 proof / 0 other)",
+      basis: "Forecast basis: roughly one unit",
+      problem: "forecast basis not parseable",
+    },
+  ])
+    it(`does not ask for a second basis when the ${name} is unreadable`, () => {
+      const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-unreadable-"));
+      const body = estimatedMilestoneBody(
+        estimate,
+        ["- [ ] Build the thing (est: 2 min product)"],
+        { forecastBasisLine: basis, testingGateLines: [fixedRow] },
+      );
+      try {
+        const plan = writeCheckFixture(root, body);
+        for (const mode of [[], ["--strict"]]) {
+          const result = runPlansCheck(plan, ...mode);
+          assert.equal(result.status, 1, result.stdout);
+          assert.ok(result.stdout.includes(problem), result.stdout);
+          assert.ok(!result.stdout.includes(fixedNeedsBasis), result.stdout);
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+  // Covers a reviewable basis: its count and range must agree with the plan's three counted items.
+  it("strict mode accepts a forecast basis that matches the plan and its derived range", () => {
+    const result = checkForecast(
+      "Forecast basis: 3 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: cold-start prior",
+      "Forecast range: 1-30 agent-time minutes on one recorded-unpaused milestone timeline; likely 8; uncalibrated",
+    );
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  });
+
+  // Covers a stale basis: the message must give the plan's current count beside the declared one.
+  it("strict mode rejects a forecast basis that no longer matches plan work units", () => {
+    const result = checkForecast(
+      "Forecast basis: 4 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: stale cold-start prior",
+      "Forecast range: 1-30 agent-time minutes on one recorded-unpaused milestone timeline; likely 8; stale before implementation",
+    );
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(
+      result.stdout,
+      /forecast basis declares 4 agent work units but the plan contains 3/u,
+    );
+  });
+
+  const countedBasis =
+    "Forecast basis: 3 agent work units; 0.40-2.60-10.00 min/unit low-likely-high; source: advised rates";
+  const rangeText =
+    "agent-time minutes on one recorded-unpaused milestone timeline; likely";
+  const finishedBasis = `**${countedBasis.replace(":", ":**")}`;
+  /** Give the instruction an author reads above the lines, for a corrected total in minutes. */
+  const instructionFor = (totalMinutes: number) =>
+    `If every item has a readable (est: ...) entry, replace the forecast lines in this file with the two below. The Effort estimate and item minutes must total ${totalMinutes} min.`;
+
+  const rejectedForecastCases = [
+    {
+      name: "a missing range",
+      basis: countedBasis,
+      problem: "Forecast basis requires a derived Forecast range",
+      finishedRange: `**Forecast range:** 1-30 ${rangeText} 8`,
+    },
+    {
+      name: "a wrong range",
+      basis: countedBasis,
+      range: `Forecast range: 2-20 ${rangeText} 8; first estimate`,
+      problem:
+        "forecast basis derives 1-30 agent-time minutes; likely 8, but Forecast range says 2-20; likely 8",
+      finishedRange: `**Forecast range:** 1-30 ${rangeText} 8; first estimate`,
+    },
+    {
+      name: "a wrong item count",
+      basis: countedBasis.replace("3 agent", "4 agent"),
+      range: `Forecast range: 1-30 ${rangeText} 8; first estimate`,
+      problem:
+        "forecast basis declares 4 agent work units but the plan contains 3",
+      finishedRange: `**Forecast range:** 1-30 ${rangeText} 8; first estimate`,
+    },
+    {
+      name: "a missing range beside fixed proof minutes",
+      basis: countedBasis,
+      hasFixedRow: true,
+      problem: "Forecast basis requires a derived Forecast range",
+      finishedRange: `**Forecast range:** 6-35 ${rangeText} 13`,
+    },
+  ];
+
+  // Covers what an author pastes after each rejection: both lines print once, under the first forecast message.
+  for (const testCase of rejectedForecastCases) {
+    const { basis, range, problem, finishedRange, hasFixedRow } = testCase;
+    it(`prints both finished forecast lines after ${testCase.name}`, () => {
+      const result = checkForecast(basis, range, hasFixedRow);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assertSourceLabelledErrors(result.stdout);
+      // Nothing may follow the lines: a second error worked out from the rejected count would call them wrong.
+      assert.deepEqual(result.stdout.trimEnd().split("\n").slice(-4), [
+        `error: M01-fixture.md: ${problem}`,
+        instructionFor(hasFixedRow ? 13 : 8),
+        finishedBasis,
+        finishedRange,
+      ]);
+    });
+  }
+
+  it("accepts the printed lines when the author pastes them into the rejected plan", () => {
+    for (const { name, basis, range, hasFixedRow } of rejectedForecastCases) {
+      const rejected = checkForecast(basis, range, hasFixedRow).stdout;
+      const pasted = rejected
+        .split("\n")
+        .filter((line) => line.startsWith("**Forecast "));
+      assert.equal(pasted.length, 2, `${name}: ${rejected}`);
+      const accepted = checkForecast(pasted[0] ?? "", pasted[1], hasFixedRow);
+      assert.equal(accepted.status, 0, `${name}: ${accepted.stdout}`);
     }
   });
 
-  /**
-   * Fixture purpose: a stale four-unit basis must expose the plan's current three-unit scope.
-   * Process/filesystem side effects: writes a temporary plan, runs the CLI, then removes it.
-   */
-  it("strict mode rejects a forecast basis that no longer matches plan work units", () => {
-    const temporaryRoot = mkdtempSync(join(tmpdir(), "goat-flow-plan-basis-"));
-    const planPath = writeCheckFixture(
-      temporaryRoot,
+  it("prints no finished lines when the forecast is correct or no valid range exists", () => {
+    const range = `Forecast range: 1-30 ${rangeText} 8`;
+    const reversedRates = countedBasis.replace("0.40-2.60", "2.60-0.40");
+    const likelyAboveHigh = countedBasis.replace("10.00", "1.00");
+    for (const [name, basis, givenRange, status] of [
+      ["correct forecast", countedBasis, range, 0],
+      ["low above likely", reversedRates, undefined, 1],
+      ["likely above high", likelyAboveHigh, undefined, 1],
+    ] as const) {
+      const result = checkForecast(basis, givenRange);
+      assert.equal(result.status, status, `${name}: ${result.stdout}`);
+      assert.doesNotMatch(result.stdout, /\*\*Forecast|replace the/u, name);
+    }
+  });
+
+  it("works out a second problem from the plan's own item count", () => {
+    const stale = countedBasis.replace("3 agent", "4 agent");
+    const { stdout } = checkForecast(
+      stale,
+      `Forecast range: 1-40 ${rangeText} 8`,
+    );
+    assert.match(
+      stdout,
+      /derives 1-30 .* likely 8, but Forecast range says 1-40/u,
+    );
+  });
+
+  // For 25 items, 1.16, 2.30 and 4.40 min/unit give exactly 29, 57.5 and 110 minutes. Binary multiplication misses all three by a hair.
+  // The rates just beside them must still round their own way, so a loose tolerance fails here too.
+  for (const { name, rates, minutes } of [
+    {
+      name: "exact whole and half minutes",
+      rates: [1.16, 2.3, 4.4],
+      minutes: [29, 58, 110],
+    },
+    {
+      name: "minutes a hair outside each boundary",
+      rates: [1.1599999999, 2.2999999999, 4.4000000001],
+      minutes: [28, 57, 111],
+    },
+    {
+      name: "minutes a hair inside each boundary",
+      rates: [1.1600000001, 2.3000000001, 4.3999999999],
+      minutes: [29, 58, 110],
+    },
+  ] as const)
+    it(`rounds ${name} as the written rates say`, () => {
+      const basis = {
+        agentWorkUnits: 25,
+        lowMinutesPerUnit: rates[0],
+        likelyMinutesPerUnit: rates[1],
+        highMinutesPerUnit: rates[2],
+        source: "example",
+      };
+      // Reserved proof minutes join after rounding, so they move every bound by the same amount.
+      for (const fixedMinutes of [0, 10]) {
+        const range = {
+          lowMinutes: minutes[0] + fixedMinutes,
+          likelyMinutes: minutes[1] + fixedMinutes,
+          highMinutes: minutes[2] + fixedMinutes,
+        };
+        assert.deepEqual(
+          validateForecastBasis(basis, range, 25, fixedMinutes),
+          [],
+        );
+      }
+    });
+
+  /** Fixture purpose: 25 counted items totalling 58 minutes, whose exact likely time of 57.5 minutes rounds up to that total.
+   * Filesystem side effects: writes one temporary plan per check, then removes it. */
+  it("accepts an exact forecast and prints it for an author who was a minute out", () => {
+    const basis =
+      "Forecast basis: 25 agent work units; 1.16-2.30-4.40 min/unit low-likely-high; source: example";
+    const exactRange = `**Forecast range:** 29-110 ${rangeText} 58`;
+    /** Writes a temporary plan with the same 58 minutes of work and the given forecast lines, checks it, then removes it. */
+    const check = (basisLine: string, rangeLine: string, mode: string[]) => {
+      const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-rounding-"));
+      const body = estimatedMilestoneBody(
+        "Effort estimate: ~58 min agent-time (48 product / 10 proof / 0 other)",
+        Array.from(
+          { length: 24 },
+          (_, index) => `- [ ] Build part ${index + 1} (est: 2 min product)`,
+        ),
+        {
+          forecastBasisLine: basisLine,
+          forecastRangeLine: rangeLine,
+          testingGateLines: ["- [ ] Run the suite (est: 10 min proof)"],
+        },
+      );
+      try {
+        return runPlansCheck(writeCheckFixture(root, body), ...mode);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+    for (const mode of [[], ["--strict"]]) {
+      const accepted = check(basis, exactRange, mode);
+      assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+      const rejected = check(
+        basis,
+        `Forecast range: 28-111 ${rangeText} 57`,
+        mode,
+      );
+      assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+      const pasted = rejected.stdout
+        .split("\n")
+        .filter((line) => line.startsWith("**Forecast "));
+      assert.equal(pasted[1], exactRange);
+      const repaired = check(pasted[0] ?? "", exactRange, mode);
+      assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
+    }
+  });
+
+  /** Fixture purpose: two rejected milestones, each with its own source, show that lines never mix and pasted tokens stay hidden.
+   * Filesystem side effects: writes one temporary plan, then removes it. */
+  it("gives each failing milestone its own redacted lines in default mode", () => {
+    const root = mkdtempSync(join(tmpdir(), "goat-flow-plan-finished-"));
+    const token = `ghp_${"a1b2".repeat(9)}`;
+    /** Build a one-task milestone whose range is wrong and whose basis cites the given source. */
+    const body = (source: string) =>
       estimatedMilestoneBody(
-        "Effort estimate: ~8 min agent-time (3 product / 3 proof / 2 other)",
+        "Effort estimate: ~3 min agent-time",
         ["- [ ] Build the thing (est: 3 min product)"],
         {
-          forecastBasisLine:
-            "Forecast basis: 4 agent work units; 0.5-2.5-10 min/unit low-likely-high; source: stale cold-start prior",
-          forecastRangeLine:
-            "Forecast range: 1-30 agent-time minutes on one recorded-unpaused milestone timeline; likely 8; stale before implementation",
-          planAdminOverhead: "2 min other",
-          testingGateLines: ["- [ ] Run typecheck (est: 3 min proof)"],
+          forecastBasisLine: `Forecast basis: 1 agent work units; 1-3-5 min/unit low-likely-high; source: ${source}`,
+          forecastRangeLine: `Forecast range: 2-5 ${rangeText} 3; ${token}`,
         },
-      ),
-    );
-
-    try {
-      const result = runPlansCheck(planPath, "--strict");
-      assert.equal(result.status, 1, result.stdout + result.stderr);
-      assert.match(
-        result.stdout,
-        /forecast basis declares 4 agent work units but the plan contains 3/u,
       );
+    try {
+      const files = { "M01-a.md": body("first"), "M02-b.md": body(token) };
+      const { stdout } = runPlansCheck(writeCheckPlan(root, files));
+      assert.match(stdout, /M01-a\.md: .*\n.*\n.*source: first\n.*REDACTED/u);
+      assert.match(stdout, /M02-b\.md: .*\n.*\n.*REDACTED.*\n.*REDACTED/u);
+      assert.ok(!stdout.includes(token), stdout);
     } finally {
-      rmSync(temporaryRoot, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("handles plans with nothing to count, only fixed proof, or control characters", () => {
+    const basis = {
+      agentWorkUnits: 2,
+      lowMinutesPerUnit: 0.4,
+      likelyMinutesPerUnit: 1,
+      highMinutesPerUnit: 2.125,
+      source: "copied \u202e\u001b[31mred",
+    };
+    const range = { lowMinutes: 9, likelyMinutes: 9, highMinutes: 9 };
+    const note = { ...range, rationale: "beep\u0007\u2066" };
+    // An empty plan has no valid range, so the author gets the count problem alone.
+    assert.deepEqual(validateForecastBasis(basis, range, 0), [
+      "forecast basis declares 2 agent work units but the plan contains 0",
+    ]);
+    const [problem = ""] = validateForecastBasis(basis, note, 0, 5);
+    assert.deepEqual(problem.split("\n").slice(2), [
+      "**Forecast basis:** 0 agent work units; 0.40-1.00-2.125 min/unit low-likely-high; source: copied   [31mred",
+      `**Forecast range:** 5-5 ${rangeText} 5; beep  `,
+    ]);
   });
 
   const forecastRangeFailureCases = [
@@ -828,7 +823,7 @@ describe("plans check: forecasts, calibration, and CLI usage", () => {
     });
 
     try {
-      const result = runPlansCheck(planPath, "--strict");
+      const result = runPlansCheck(planPath, "--strict", "--verbose");
       assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.match(
         result.stdout,

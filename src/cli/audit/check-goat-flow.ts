@@ -8,6 +8,9 @@
 import type { AuditContext, AuditFailure, BuildCheck } from "./types.js";
 import type { CheckEvidence } from "./provenance-types.js";
 import { AUDIT_VERSION } from "../constants.js";
+import type { GoatFlowConfig } from "../config/types.js";
+import { parsePolicyChoices } from "../../../workflow/hooks/hook-policy-state.cjs";
+import { listHookSpecs } from "../server/hooks-registry.js";
 import { readManifestJson } from "../manifest/manifest-json.js";
 import {
   INTERMEDIATE_UPGRADE_VERSION,
@@ -18,6 +21,7 @@ import {
   instructionRouterReferencesPath,
   missingSkillReferenceInstructionRequirements,
   presentInstructionFiles,
+  SKILL_REFERENCE_REPAIRS,
   standalonePlaybookContractFailure,
   STANDALONE_PLAYBOOK_FILES,
   textReferencesProjectPath,
@@ -480,9 +484,11 @@ const instructionFileSkillReferencePointer: BuildCheck = {
     // Contract failures explain why installed guidance is unsafe to load.
     if (playbookContractFailure !== null) return playbookContractFailure;
 
+    const repairs = new Set<string>();
     const missingRequirements = presentInstructionFiles(ctx).flatMap((path) => {
       const content = ctx.fs.readFile(path) ?? "";
       const missing = missingSkillReferenceInstructionRequirements(content);
+      for (const rule of missing) repairs.add(SKILL_REFERENCE_REPAIRS[rule]);
       return missing.length > 0 ? [`${path} (${missing.join(", ")})`] : [];
     });
     if (missingRequirements.length === 0) return null;
@@ -491,8 +497,7 @@ const instructionFileSkillReferencePointer: BuildCheck = {
       check: "Instruction file skill-docs pointer",
       message: `Instruction file(s) missing skill-docs READ rule or Router Table pointer: ${missingRequirements.join(", ")}`,
       evidence: missingRequirements[0]?.replace(/\s+\(.+\)$/, ""),
-      howToFix:
-        'Append to the existing READ step: "Before declaring any tool or capability unavailable, read the matching playbook in `.goat-flow/skill-docs/playbooks/` (e.g. `browser-use.md`, `page-capture.md`) and run that doc\'s "Availability Check" section verbatim - project-local CLI tools at `~/.local/bin/` are valid; do not conflate "no harness/MCP tool" with "no tool"." Add a Router Table row for tool playbooks: | Skill playbooks (tools) | `.goat-flow/skill-docs/playbooks/` (README.md index; read BEFORE declaring a tool unavailable) |.',
+      howToFix: [...repairs].join(" "),
     };
   },
 };
@@ -671,6 +676,47 @@ const configVersionCurrent: BuildCheck = {
   },
 };
 
+/**
+ * A shared script stays active as long as any one of its owners is on.
+ * The drift check also accounts for launcher files that read the saved choices.
+ *
+ * @param choices - hook switches saved in the audited project
+ * @returns registry filenames used only by disabled hooks
+ */
+export function disabledOnlyHookScripts(
+  choices: GoatFlowConfig["hooks"],
+): Set<string> {
+  const specs = listHookSpecs();
+  const dormant = new Set(specs.flatMap((spec) => spec.scriptFiles));
+  for (const spec of specs) {
+    const choice =
+      choices[spec.id] ??
+      (spec.id === "gruff-code-quality"
+        ? choices["gruff-on-change"]
+        : undefined);
+    if (!(choice?.enabled ?? spec.defaultEnabled)) continue;
+    for (const file of spec.scriptFiles) dormant.delete(file);
+  }
+
+  return dormant;
+}
+
+/** An old guard switch can leave a script dormant even when the config has no entry under its current name. */
+function versionCheckChoices(ctx: AuditContext): GoatFlowConfig["hooks"] {
+  const choices = ctx.config.config.hooks;
+  if (choices["deny-dangerous"]) return choices;
+  try {
+    const saved = parsePolicyChoices(
+      ctx.fs.readFile(".goat-flow/config.yaml") ?? "",
+    );
+    if (saved["deny-dangerous"] === false)
+      return { ...choices, "deny-dangerous": { enabled: false } };
+  } catch {
+    // Conflicting or malformed switches cannot establish that the script is dormant.
+  }
+  return choices;
+}
+
 const hookVersionCurrent: BuildCheck = {
   id: "hook-version",
   name: "Hook version",
@@ -686,13 +732,19 @@ const hookVersionCurrent: BuildCheck = {
   /** Run the Hook version check. */
   run: (ctx) => {
     // Central hook dispatchers carry a `goat-flow-hook-version: X.Y.Z` stamp.
-    // Missing required dispatchers are a partial install; optional gruff may be
-    // absent until enabled.
+    // Older installs can lack Gruff until a user saves a choice for it.
+    const choices = versionCheckChoices(ctx);
+    const dormant = disabledOnlyHookScripts(choices);
     const hookFiles = [
       { file: "deny-dangerous.mjs", required: true },
       { file: "deny-git-mutations.mjs", required: true },
       { file: "policy-evaluation.mjs", required: true },
-      { file: "gruff-code-quality.mjs", required: false },
+      {
+        file: "gruff-code-quality.mjs",
+        required: Boolean(
+          choices["gruff-code-quality"] ?? choices["gruff-on-change"],
+        ),
+      },
       { file: "post-turn-safety.mjs", required: true },
     ];
     for (const { file: hookFile, required } of hookFiles) {
@@ -707,6 +759,8 @@ const hookVersionCurrent: BuildCheck = {
           howToFix: `Re-run \`${PINNED_GOAT_FLOW_INVOCATION} hooks sync\` to install the required hook files.`,
         };
       }
+      // Sync fills a missing file even when it preserves an older copy already on disk.
+      if (dormant.has(hookFile)) continue;
       const stamped = content.match(
         /goat-flow-hook-version:\s*([0-9]+\.[0-9]+\.[0-9]+)/,
       );

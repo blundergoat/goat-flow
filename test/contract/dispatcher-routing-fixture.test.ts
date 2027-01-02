@@ -17,7 +17,7 @@ import {
 
 const DISPATCHER_PATH = "workflow/skills/goat/SKILL.md";
 const FIXTURE_PATH = "test/fixtures/dispatcher-routing/cases.jsonl";
-const EXPECTED_CASE_COUNT = 21;
+const EXPECTED_CASE_COUNT = 24;
 const ROUTE_KINDS = [
   "skill",
   "quality-flow",
@@ -382,6 +382,24 @@ describe("dispatcher routing fixture contract", () => {
     assert.deepEqual(expectedTargets, [...CANONICAL_TARGETS].sort());
     assert.equal(expectedTargets.includes("goat"), false);
   });
+
+  for (const [id, targets] of [
+    ["critique-and-apply", ["goat-critique"]],
+    ["named-review-then-qa", ["goat-review", "goat-qa"]],
+    ["qa-then-write-tests", ["goat-qa", "goat-plan"]],
+  ] as const) {
+    it(`preserves follow-up ownership and order for ${id}`, () => {
+      const fixture = ROUTING_CASES.find((entry) => entry.id === id);
+      assert.ok(fixture);
+      assert.deepEqual(
+        fixture.expected.map((route) => route.target),
+        targets,
+      );
+      if (id === "qa-then-write-tests") {
+        assert.deepEqual(fixture.expected[1].flags, ["return-to-implement"]);
+      }
+    });
+  }
 
   it("keeps pass-through, ordered multi-intent, and ambiguity explicit", () => {
     const passThroughCases = ROUTING_CASES.filter(

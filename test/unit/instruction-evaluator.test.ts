@@ -14,6 +14,7 @@ import {
   evaluateInstructions,
   scoreInstructions,
 } from "../../src/cli/quality/instruction-evaluator.js";
+import { symlinkTestOptions } from "../helpers/symlink-capability.js";
 
 type Evidence = Parameters<typeof scoreInstructions>[0][number];
 const categories = [
@@ -25,6 +26,7 @@ const categories = [
   "discoverability",
 ] as const;
 
+/** Model percentages with 100 checks per category and a single unverified check for null. */
 function vector(file: Evidence["file"], points: (number | null)[]): Evidence {
   const checks = points.flatMap((score, i) => {
     const category = categories[i]!;
@@ -49,10 +51,12 @@ function vector(file: Evidence["file"], points: (number | null)[]): Evidence {
   };
 }
 
+/** Write a disposable project and register cleanup so each report reads only this test's files. */
 function workspace(t: TestContext, agents: string) {
   const root = mkdtempSync(join(tmpdir(), "goat-instruction-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, ".goat-flow"));
+  /** Writes a file under the temporary root for the next evaluation. */
   const write = (file: string, text: string) =>
     writeFileSync(join(root, file), text);
   write("AGENTS.md", agents);
@@ -254,8 +258,14 @@ test("reports rejected reads and unsafe references without scoring the uncertain
     "npm run verify\n[unsafe](../guide.md) [linked](link.md)",
   );
   write("package.json", "{invalid");
-  symlinkSync("missing", join(root, "link.md"));
-  symlinkSync("missing", join(root, ".goat-flow/config.yaml"));
+  // A junction exercises the same link rejection on Windows hosts without file-symlink privileges.
+  const linkType =
+    process.platform === "win32" && symlinkTestOptions().skip
+      ? "junction"
+      : "file";
+  const target = join(root, "missing");
+  symlinkSync(target, join(root, "link.md"), linkType);
+  symlinkSync(target, join(root, ".goat-flow/config.yaml"), linkType);
   write("CLAUDE.md", "a".repeat(256 * 1024 + 1));
   const result = report();
   assert.equal(result.score, null);

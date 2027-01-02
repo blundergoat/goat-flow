@@ -4,6 +4,228 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 
 ## Unreleased
 
+### Added
+
+- The end-of-turn check now blocks Stripe live secret and restricted keys, Google API keys and passwords in database connection URLs.
+- When the end-of-turn check finds a possible credential, Claude Code and interactive Codex sessions tell you which file to check and to revoke or rotate it. A file or folder name that appears to contain a credential, or hidden characters that could scramble the warning, shows as `[redacted path]` after the folders above it.
+- `goat-flow hooks check "<command>" [project-path]` previews both packaged policies without running the command or project hooks.
+- The [Cypress guide](workflow/skills/playbooks/cypress.md) covers Cloud failures, local runs that preserve screenshots and spec reviews.
+- The [UI/UX design playbook](workflow/skills/playbooks/ui-ux-design.md) guides web UI work.
+- Browser tool installers add `--check`, `--repair` and `--require-gif` (`-Check`, `-Repair`, `-RequireGif` on Windows). Checks change no files.
+- `scripts/install-browser-tools.sh` adds its command folder to your shell startup files when PATH lacks it. `--no-shell-config` skips this.
+
+### Changed
+
+- **BREAKING: `goat-flow audit` fails until your instruction files include the web UI rule.** After upgrading, add the rule it prints to each file it names.
+- **BREAKING: Browser tool installers delete the old single venv after the first verified upgrade.** Call `browser-use-python`, not that venv's own Python.
+- **BREAKING: Browser tool installers no longer replace another installer's `browser-use` or `browser-use-python`.** They exit `3`: move those commands aside.
+- A plain installer run raises browser-use and Playwright to the pins, keeps newer versions and deletes Chromium builds only the old release used.
+- **BREAKING: Installed policy hooks now ship only smoke cases.** Bare `--self-test` and `--self-test=full` exit `1` on installed copies. Use `--self-test=smoke` locally. For full coverage, run both [full suites](workflow/skills/playbooks/hook-policy-testing.md#changing-the-rules) in a matching framework checkout.
+- **BREAKING: Command guards limit recursive deletion to literal paths in recognized build output and caches.** Use `git rm -r` for tracked project folders or run the delete yourself.
+- Refusals from the command guards name the real cause and a form that works, for heredocs sent with other commands, `gh api` reads, recursive deletes and variables after `timeout`. They no longer repeat words from a refused command that touches a protected file.
+- Command guards refuse an unquoted variable, or a list such as `"$@"`, in front of or in place of the command that `timeout`, `nice`, `flock` or a similar program starts. Quote single values, as in `timeout "$LIMIT" npm test`.
+- `goat-flow hooks list` and the Hooks page show each hook’s name, ID and setup status. The list groups repairs by project agent and warns when Sync could replace a customized command. Use `--format json` for the full diagnostics.
+- Command guards now block commands and suggest a repair when a guard is empty or missing its exit instruction. Commands can still run if Codex's `run-hook.mjs` is damaged or Antigravity's `antigravity-hook-bootstrap.cjs` is missing or damaged.
+- Re-sync on the Hooks page skips the disable prompt for hooks already off.
+- In Claude Code, Gruff runs after edits and writes, and no longer after every shell command. Upgrade or run `hooks sync` to switch an existing project.
+- In Copilot CLI 1.0.63 and later, only edit tools start Gruff. Older versions still run it after every tool. Upgrade goat-flow or run `hooks sync` to update an existing project.
+- Gruff usually starts the analyzer once per edited file. In this repository the wait fell from about 0.9 to 0.5 seconds.
+- Gruff reports a language without a config once per session, then stays quiet for that language. The notice no longer suggests a setting that also turns off the other languages in the folder.
+- The Hooks page, `hooks enable gruff-code-quality` and `hooks --help` list the analyzer and config file that Gruff needs. [Guide](docs/cli.md#setting-up-gruff-feedback)
+- `/goat-clarity` tightens repetitive comments and runs read-only checks across code, tests and docs without prompting for edits.
+- `/goat-clarity` updates stale in-scope comments after code renames and reports stale mentions in unselected files without editing them.
+- `/goat-clarity` leaves test-value audits to `/goat-qa` and hides full snapshots in chat until asked. [Guide](docs/skills.md#goat-clarity)
+- `/goat-clarity` edits when you ask it to check and shorten. It saves drafts you cannot recover from Git before editing, including in folders without Git. It skips files it cannot protect or where it finds credentials, other than obvious samples.
+- [`/goat`](docs/skills.md#goat---dispatcher) omits defaults, numbers separate requests and keeps only permitted follow-ups with the named skill.
+- `/goat` answers a single factual question directly only when it needs no investigation.
+- `/goat` sends manual test requests to `/goat-qa`, and rewording of text in data files to `/goat-clarity`. It also says which quality assessments need a goat-flow checkout. [Guide](docs/skills.md#goat---dispatcher)
+- Agents can reuse a check from earlier in the same session if everything it covered is still unchanged. Required final checks still run.
+- `/goat-clarity` rewords text you name in a data file or table and leaves the rest of the file unchanged. [Guide](docs/skills.md#goat-clarity)
+- `/goat-clarity` takes pasted text, at the length or tone you ask for. It lists any facts it left out and changes a file only if you ask. [Guide](docs/skills.md#goat-clarity)
+- Agents can choose `/goat-clarity` themselves for pasted text and for wording in data files.
+- `/goat-clarity` keeps to the lines you changed when you ask it to, and reports problems in older comments without editing them.
+- `/goat-clarity` reports on a pull request without editing when one of its files has uncommitted changes, and names those files.
+- `/goat-clarity` runs Gruff before and after editing in projects set up for it, and says which findings it fixed, moved or left.
+- In edit mode, `/goat-clarity` adds missing comments that Gruff flags on selected code, including private helpers and renamed functions.
+- `/goat-clarity` leads with failed checks and what they leave in doubt. Check-only replies list assessed files by directory, including clean files.
+- The [comment guide](workflow/skills/playbooks/code-comments.md) keeps limits such as “for now” and “may” when agents shorten comments.
+- The [writing guide](workflow/skills/playbooks/writing-human-facing-prose.md) asks agents to flag gaps in your notes, avoid making promises for you and put warnings at the start of irreversible steps in runbooks.
+- `/goat-review` offers once to download the matching goat-flow version when it cannot find one. It asks first, installs nothing globally and never runs a copy supplied by a pull request. If you decline, it gives you the command to run before retrying.
+- `/goat-review` answers PR bot comments only when you ask, and never takes that as permission to post.
+- `/goat-review` can say YES when checks were not needed, passed elsewhere or were not approved, or when callers were searched only as text. It opens with the verdict, how much was reviewed and the checks. [Guide](docs/skills.md#goat-review)
+- **BREAKING: `goat-flow review validate` rejects some reports saved by older versions.** They listed paths out of order, gave YES WITH CONDITIONS with unread changes, or lowered the verdict only because callers were searched as text. Run `/goat-review` again if you still need one.
+- `/goat-critique` replies say what happened, every must-fix and optional change and what you need to do, usually in 200 words or fewer. The evidence is in the saved report. [Guide](docs/skills.md#goat-critique)
+- `/goat-critique` follows your format or length limit for the whole reply, so JSON-only replies contain no extra text.
+- `/goat-critique` offers to plan the fixes in stages with `/goat-plan` when there are more than five.
+- `/goat-critique` lets you choose "Show the full report" when it could not save one, so the findings are not lost.
+- `/goat-critique` offers "Start the plan" when a plan already covers the must-fix changes, so the same work is not done twice.
+- `/goat-critique` asks every question as clickable multiple choice when your app supports it, including in planning interviews. For open choices, pick one alternative, both, neither or Skip, or type your own answer.
+- `/goat-critique` finishes its report before asking you anything, then asks every question together. The reply says what it assumed for each open choice.
+- `/goat-critique` leaves out any change that depends on a choice you skipped, even from a plan.
+- `/goat-critique` asks nothing at the end when the report was saved and there is nothing to change or decide.
+- `/goat-critique` starts without asking you to confirm the criteria or a comparison with a recent critique. It still asks when the target is unclear.
+- `/goat-critique` runs `/goat-clarity` on its questions and final reply before you see them.
+- `/goat-critique` leaves phase numbers, gate names and status codes out of chat.
+- `/goat-critique` reviewers rate problems on one shared scale, from LOW to CRITICAL, with a stated meaning for each level. [Guide](docs/skills.md#goat-critique)
+- `/goat-critique` gives two of its three reviewers the source files a plan names and up to two matching playbooks, such as the web UI guide for a UI plan. The third still reviews the work without them.
+- `/goat-critique` no longer says CLEAN while a must-fix change is open. The verdict is at least CONCERNS.
+- `/goat-critique` makes small, low-risk fixes straight away when your request also asks for them, such as "critique this plan, then fix it". Bigger changes still wait for your answer. If you also say "no questions", it makes every must-fix change that needs no approval.
+- After a `/goat-critique`, "Make every change" includes the optional changes and "Make the must-fix changes" leaves them out.
+- `/goat-critique` can change a protected file on one click when its reply named the file, what was checked and how to undo it. Otherwise it asks again.
+- `/goat-critique` checks each edit after you choose, then tells you what changed, what could not be changed and what is left.
+- `/goat-critique` checks a serious finding against the source again when its evidence fails, before listing it as an open question.
+- `/goat-critique` brings disputes it cannot settle to you, and they do not set the verdict.
+- `/goat-critique` follows "no questions" by listing open decisions with defaults, and "no edits" by writing no file. Either works alone.
+- `/goat-critique` reviewers say when an input was missing or cut off, and the report marks that part as not assessed.
+- `/goat-critique` reports nine pass or fail checks instead of a score out of 100, and adds a fact check when you ask about stale facts.
+- The [release notes guide](workflow/skills/playbooks/release-notes.md) sets one GitHub release format with 3-10 one-line highlights, and adds a command to check drafts.
+- The [test selection guide](workflow/skills/playbooks/test-selection.md) asks agents to name the wrong result each test would catch, and shows weak tests beside better ones.
+- The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md) compares scanned file lists as well as counts, where the analyzer publishes them.
+- The Gruff guide now asks agents to document flagged functions they add or change, including private helpers, and explain what an empty result means.
+- The [Gitleaks](workflow/skills/playbooks/gitleaks.md), [Semgrep](workflow/skills/playbooks/semgrep.md) and [runtime evidence](workflow/skills/playbooks/passive-runtime-evidence.md) guides let an approved report or capture stay where it is. Agents never copy its secrets or raw output.
+- The [security test guide](workflow/skills/playbooks/security-regression-testing.md) accepts records that a request was denied. CI-only scans no longer need a verified finding.
+- The [skill trial guide](workflow/skills/playbooks/skill-quality-testing/tdd-iteration.md) allows 20 tool calls for runs that must complete a task and five for runs that only decide.
+- Agents open their own headless browser without asking when a task needs one. Using your Chrome still needs approval. [Guide](workflow/skills/playbooks/browser-use.md)
+- One approval covers every page and retry when `gh` reads the same repository’s approved Dependabot alert data on `api.github.com`. [Guide](workflow/skills/playbooks/dependabot.md)
+- Agents keep detailed records of [test](workflow/skills/playbooks/test-selection.md) and [comment](workflow/skills/playbooks/code-comments.md) changes only for reviews and audits, not for ordinary edits.
+- When Playwright is missing, agents capture pages with browser-use and tell you, without stopping to ask. [Guide](workflow/skills/playbooks/page-capture.md)
+- The [playbook index](workflow/skills/playbooks/README.md) groups guides by task and shows how to add your own.
+- All `/goat-*` skills are told to check the playbook index for guides that match the files and tools in use, even when you do not name one.
+- The [hooks README](workflow/hooks/README.md) is less than half as long. It starts with what each hook blocks, how to check it and how to turn it off. [Delivery history](workflow/hooks/delivery-history.md) has its own page.
+- The [hook policy guide](workflow/skills/playbooks/hook-policy-testing.md) starts with why a command was blocked and what you can do about it.
+- One [writing diagnostics guide](workflow/skills/playbooks/writing-diagnostics.md) replaces two. Upgrades delete unedited old copies and list instruction files that still name them.
+- The [image guide](workflow/skills/playbooks/ai-image-creation.md) starts from what you asked for: a prompt, a review or an image. Agents trace bodies and buildings for parts that do not join or hold up, and follow new rules for reference images, sets and crops.
+- The [actionlint guide](workflow/skills/playbooks/actionlint.md) also checks scripts in `run:` steps when ShellCheck or Pyflakes is installed.
+- The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) records pages at desktop width, so menus that small screens hide stay visible. Recording now needs Playwright 1.61 or later.
+- The [agent instructions guide](workflow/skills/playbooks/agent-instruction-files.md) also covers Copilot and Antigravity, and lists the files each agent reads.
+- The [review comments guide](workflow/skills/playbooks/answering-review-comments.md) shows how to fetch comments left on specific lines.
+- `/goat-debug` can start from a symptom alone. It searches the project first and asks only for what it cannot find. [Guide](docs/skills.md#goat-debug)
+- `/goat-debug` code tours no longer load the diagnosis reference, and compare current with expected behaviour only when an expectation exists.
+- `/goat-debug` runs a test you name without asking, but only once if it is slow or uses the network or credentials. It still asks before production actions, changes to existing data and unclear effects. [Guide](docs/skills.md#goat-debug)
+- `/goat-debug` says when a recent change introduced the bug.
+- `/goat-qa` includes a flow diagram when you ask or when branching makes the steps hard to follow.
+- `/goat-qa` testing plans list "Already covered" apart from "Safe to skip", naming the covering test and any required check still to run. [Guide](docs/skills.md#goat-qa)
+- `/goat-qa` offers to write the tests it plans, including after an audit, and suggests `/goat-plan` only when the work needs several milestones. [Guide](docs/skills.md#goat-qa)
+- `/goat-qa` testing plans point out tests that cover the wrong risks. They name who made the change and who tests it, without rating how independent they are.
+- Agents can choose `/goat-qa` themselves when you ask to test a change by hand.
+- `/goat-qa` gives skipped tests no coverage credit, and tests that only import or construct something no credit for behaviour.
+- `/goat-qa` no longer waits for a yes on changes above 20 files or 3,000 lines, or on audits above 20 files. It covers the most important part, calls the result partial and names what it left out.
+- `/goat-qa` pauses a review with a short reply covering the biggest testing gaps, what could break, the most useful check and what ran. Ask for the full evidence when you want it.
+- `/goat-qa` manual test results open with Failed, Incomplete or Passed, and separate what to fix before shipping from what can wait. You can approve test scenarios from the chat reply. [Guide](docs/skills.md#goat-qa)
+- `/goat-qa` screenshots and GIFs keep the window size the check used, so a layout that breaks at one size shows in the evidence. Without a tested size, screenshots use a desktop size of at least 1280×800.
+- `/goat-qa` remembers captures you ask for when approving, such as `S2 with a GIF`. Files sit beside the results in `evidence/r1/`, `evidence/r2/` and so on. Two sessions testing the same scenarios each take their own round, so their evidence never mixes. [Guide](docs/skills.md#goat-qa)
+- `/goat-qa` numbers the evidence on screenshots of failed scenarios and of passing ones you ask for. A footer gives the result, what was expected and what was seen. Without Python Playwright, the notes go in the report. [Guide](docs/skills.md#goat-qa)
+- The [GIF guide](workflow/skills/playbooks/manual-test-gif.md) can save a still from the same run as the clip, so the test never runs twice for evidence. A passing check saves one only if you ask.
+- `/goat-plan` links milestones to relevant project coding standards and playbooks and explains how they apply.
+- `/goat-plan` saves plan files when you ask for a plan, including after a planning interview. Questions about approach, and plans you ask for in chat, save nothing. [Guide](docs/skills.md#goat-plan)
+- `/goat-plan` tells you when its `goat-flow` command is missing and asks before downloading it. Work starts only after the plan check passes. It corrects totals that do not add up and tells you, and asks about any other error.
+- `/goat-plan` checks each promised file before handoff. A request to verify an existing file needs no edit.
+- `/goat-plan` ends planning with the saved paths and the next authorized step, or what blocks it. It no longer says it is ready to build when you only asked for a plan.
+- `/goat-plan` records why active work is blocked, pauses the timer and stops without asking. Your request to resume counts as the approval to continue. Waiting for your answer only pauses the timer.
+- `/goat-plan` can close a plan whose agreed answer is to change nothing, without ticking work that never ran.
+- `/goat-plan` drops its word targets for milestones, tasks and progress entries. Line and heading limits no longer count the generated timing table.
+- `/goat-plan` records learnings only after a failed check, a change of course or your request, not after every milestone.
+- `goat-flow plans check` starts with active milestones, what can start and what must wait, including why work is blocked. Estimates and calibration follow. [Guide](docs/cli.md#goat-flow-plans-check-plan-path---strict---verbose---max-active-n---band-quantiles-lowhigh)
+- `goat-flow plans check` lists individual calibration samples only with `--verbose`, and leaves the calibration summaries out until a milestone is complete.
+- The plan total in `goat-flow plans check` leaves out abandoned milestones, as it already did for superseded and deferred ones.
+- `goat-flow plans time start` puts a new Timing Receipt at the end of the milestone, below the objective and tasks. Existing receipts stay where they are.
+- Agents no longer checkpoint after 15 turns. Context compaction still triggers one. Existing instruction files keep the old rule until you edit them.
+- For a milestone with a forecast basis, `goat-flow plans check` prints corrected lines to paste when its range is missing, or its range or item count is wrong.
+- `goat-flow stats --check` warns, without failing, from 14 days before `audit --harness` fails a lesson or footgun file for an old review.
+- New installs let a build request continue after planning without an LGTM, and count required learning-loop entries as in scope.
+
+### Removed
+
+- **BREAKING** The Kilo CLI installer and uninstaller scripts are gone. Use `npm install -g @kilocode/cli` or `npm uninstall -g @kilocode/cli` and manage the LM Studio configuration separately.
+- **BREAKING** The milestone reminder hook and `plans time select` and `release` commands are gone. [Start and stop the clock](docs/cli.md#start-and-stop-the-clock) directly. Upgrades keep existing receipts and remove reminder registrations and saved selections.
+- goat-flow no longer installs `skill-playbook-authoring-sync.md`, which only helped its own maintainers. [Add your own playbook](workflow/skills/playbooks/README.md#add-your-own)
+
+### Fixed
+
+- Syncing or disabling a hook preserves custom registrations for scripts with the same name outside goat-flow’s hook folders.
+- In Antigravity projects, installing, syncing or disabling a hook keeps commands you added inside a goat-flow entry.
+- The dashboard’s UI debugging prompt asks for a screenshot or console output if the browser guide is missing.
+- Setup instructions and dashboard prompts use the [browser guide](workflow/skills/playbooks/browser-use.md#availability-check) to find tools outside `PATH`. In existing projects, run `goat-flow upgrade .` with this release to update the guide. Then replace the `command -v` browser check in your agent instructions with a link to the Availability Check in `.goat-flow/skill-docs/playbooks/browser-use.md`.
+- `/goat-security` starts a Quick review for uncommitted changes or a named folder. It distinguishes an empty checkout from an incomplete inventory and requires independent evidence before applying a policy from local edits. [Guide](docs/skills.md#goat-security)
+- `/goat-security` rates severity separately from confidence and describes unproven Critical or High impact as a possibility.
+- If a security test passes before the fix, the [regression guide](workflow/skills/playbooks/security-regression-testing.md) now asks you to check the code path, test data and assertions.
+- `/goat-review` reviews your uncommitted or unstaged edits when the project also holds untouched Windows scripts with CRLF line endings. It used to stop on the first one. [Guide](docs/cli.md#goat-flow-review-snapshot-request-file)
+- `goat-flow review snapshot` gives the same fingerprint when reviewers list the same files, folders or area sample in a different order.
+- `/goat-review` gives PARTIAL when selected changes went unread. A clean review of one file out of five used to get YES WITH CONDITIONS.
+- `goat-flow review validate` prints the text that fixes three rejected-report errors: an evidence anchor with unescaped characters such as `<`, an unresolved finding with missing parts, and skipped checks without an accepted reason. It also refuses anchors with blank search text.
+- `/goat-review` keeps a bug it proved when a second model could not check it. The report checker used to reject that unless the bug was marked "Unconfirmed".
+- `/goat-review` offers a second model only when that model can read the exact code under review.
+- `/goat-review` compares a pull request with that pull request's own base before trying a configured one.
+- `goat-flow review validate` prints the scope labels to use when a report gets them wrong, including for a list of files. [Guide](docs/cli.md#goat-flow-review-validate-ledgervalidate-draftvalidate-input-file---output-path)
+- `/goat-review` checks findings in PR review summaries even without inline comments and counts only distinct issues still present.
+- `goat-flow review validate` rejects bot-comment counts in a report that says the comments could not be fetched.
+- Reconnecting to a dashboard terminal, or returning to its project, no longer leaves a running session behind the loading screen. After a reconnect, Retry there would end it.
+- A dashboard terminal no longer hides a running session behind a startup error that the agent only quoted. Retry there ended the session.
+- After a long disconnect, a dashboard terminal shows the newest output and marks where older output was dropped. It used to lose the newest.
+- `audit --harness` skips the JSON permission-rule check for agents without JSON settings. Codex used to get a pass for it.
+- With default settings, `gruff-ts` 0.8.0 now reports 74 fewer missing parameter and return descriptions in `.goat-flow/hooks/`.
+- Gruff resolves relative edits from the agent’s working folder and checks Copilot writes made with `create` and `str_replace_editor`.
+- When a batch runs out of time, Gruff returns the finished findings and tells you how many files remain unchecked.
+- Gruff no longer writes health markers through linked folders or files.
+- `hooks verify` now fails when the end-of-turn hook rejects valid input. Text output explains why a check did not run.
+- `hooks verify` reports the end-of-turn check as `incomplete` when a binary file was only checked for embedded secrets. It used to say `clean`.
+- `audit` says that the command guard also checks file-tool requests in Copilot and Antigravity. It used to say they had no file-read protection.
+- Audit and `--check-drift` no longer recommend Sync for outdated scripts used only by disabled hooks. They still report missing files that Sync can restore.
+- A turn can now end during an unfinished Git merge. Each Stop gives one warning with the number of unmerged files. Secrets in those files and conflict markers elsewhere still block the turn. Text findings include the first matching line and ask the agent to preserve changes that may belong to someone else.
+- Claude Code shows the guard's refusal reason on its own. `Policy unchecked:` explains what the guard could not read. Long commands report their segment count, and PowerShell refusals name the syntax that stopped inspection.
+- The guard [protects saved logins](docs/guardrails.md#protected-files), in any letter case or with extra slashes, and `.p12` bundles. It also blocks `.env*` in common commands that read or copy files. It checks Copilot search paths and treats filenames such as `mkfs.md` as paths. A tool description can no longer change the reply format.
+- Command guards allow [read-only checks](docs/guardrails.md#read-only-checks) with quoted variables in `gh api` paths, checks for `.env` and simple PowerShell field lists and filters.
+- The `git stash` refusal explains how stashing can hide another session’s changes in a shared checkout.
+- Command guards allow long quoted notes after safe file commands such as `mkdir`, and long data input to `redact` and review validation, when the heredoc ends the call.
+- Command guards accept quoted reports with backticks sent through `npx --no -- @blundergoat/goat-flow@<version>`. Run that save as its own first-line command.
+- Command guards block `parallel` from feeding targets to a recursive delete, as they already do for `xargs`.
+- Command guards catch a recursive delete when its option is quoted or a folder name follows `--`, such as `rm '-rf' src`.
+- Command guards let `tar` and `rsync` leave out protected files by name, such as `tar czf app.tgz --exclude=.env .`.
+- Command guards catch commands hidden by a quoted shell name, brackets (including brackets around a heredoc), a comment ending in a backslash, a nested `case` list, a looked-up value or a value that holds several commands, such as `x=$(a; b)`. Examples are `(./gen.sh | bash)`, `(cat<server.key)` and `git -C $(git rev-parse --show-toplevel) push`.
+- Command guards catch a command that follows quoted text with an apostrophe or a line break in it, such as `echo "it's" | rm -rf '/etc'`. They also stop refusing some harmless commands after such text.
+- Command guards check the commands a heredoc runs after an apostrophe or `#`, such as `Don't run $(git push)` under `<<EOF`. To keep that as plain text, write `<<'EOF'`.
+- Command guards allow downloads into a checksum.
+- Command guards find the command after `env` or `sudo` when a setting has an unusual name or an option is quoted, such as `env A-b=1 rm -rf /` or `sudo "-n" git push`. They also read quoted options after `time`, `command`, `builtin` and `nohup`. All of these used to pass unchecked.
+- Command guards refuse a Git command after `export` sets a Git configuration variable through a partly computed name, such as `export "${n}GLOBAL=file"`.
+- Command guards allow PowerShell output piped into a Bash filter, such as `powershell -Command "Get-Date" | grep '[0-9]'`.
+- The end-of-turn check finds a credential beside a changed file that it cannot open, or in a file with a name such as `:memory:`. It names the file it could not open.
+- A turn can end after you update a text file marked `binary` or `-diff` in `.gitattributes`, or remove a stray NUL byte. Clean text in such a file used to block every turn.
+- In Claude Code, a missing or broken end-of-turn scanner file blocks once, then the turn ends with a warning. It used to block every time.
+- `goat-flow stats --check` and `audit --harness` reject a `last_reviewed` date that does not exist or is over a day in the future. Correct the date to clear it.
+- `goat-flow audit --check-content` no longer tells you to replace an old goat-flow guide that you marked as your own.
+- `goat-flow audit` no longer reports a shared rule as missing when it wraps across lines in one instruction file.
+- Gruff follows moved files through later edits and checks a replacement created at the old path. It also recognizes supported `.mts` and `.cts` edits.
+- The [browser-use guide](workflow/skills/playbooks/browser-use.md) finds `browser-use` and `browser-use-python` when PATH misses their folder.
+- The [page-capture guide](workflow/skills/playbooks/page-capture.md) uses your own Python for the capture when `browser-use-python` cannot import Playwright.
+- The browser-use guide works with browser-use 1.0.12. Its version check used to report that release as unsupported.
+- The [skill reference guide](workflow/skills/reference/README.md) names the settings that change the shared preamble and conventions paths. It used to name one that goat-flow ignores.
+- The [observability guide](workflow/skills/playbooks/observability.md) recommends a log inside the active span. OpenTelemetry no longer advises span events for new code.
+- The [guide to writing agent instructions](workflow/skills/playbooks/writing-agent-facing-instructions.md) asks for skill descriptions that say only when to use the skill, as the other guides do. Log samples in the observability guide use `exception.type`.
+- The [changelog guide](workflow/skills/playbooks/changelog.md) finds long entries under `## [Unreleased]` and linked versions, in `*` lists and in files with Windows line endings.
+- `goat-flow upgrade` lists instruction, script, workflow and `package.json` lines that still name a removed file. Only `install` did.
+- `goat-flow install` no longer tells you to replace lines that name an old guide you marked as your own.
+- `goat-flow setup` prompts preview the install first. They name Markdown you added to a goat skill's `references/` folder before any install command can delete it.
+- `install --dry-run` and `audit` name Markdown you added to a goat skill's `references/` folder, which `install` deletes, and say how to keep it. For a folder it cannot read, `audit` lists what to check.
+- The [Gruff guide](workflow/skills/playbooks/gruff-code-quality.md#baselines-and-reports) saves a baseline as `gruff-baseline.json`, which Gruff loads by itself. Rename an old `.gruff-baseline.json`.
+- Browser tool installers stop under `sudo` with exit `2` instead of installing into root's home folder.
+- Stop blocks merge conflicts and literal config-file passwords in staged text that Git treats as binary, such as files marked `-diff`.
+- Stop blocks a merge conflict beside a heading underlined with `=======`. A new opening and closing marker now block even without a separator.
+- Stop finds literal passwords in config files whose names contain a space together with a quote, backslash or tab.
+- `goat-flow plans time` keeps notes you write in the Timing Receipt section. Starting or stopping the clock used to delete them. Tables and commands you add there no longer stop the clock from working.
+- `goat-flow plans check --strict` rejects a checklist item in the Timing Receipt section, where no other check counts it. Put it under its own `##` heading.
+- `goat-flow plans time stop --finalize` updates an `Actual:` that shares the estimate line. It used to add a second one, which failed the strict check.
+- `goat-flow plans time` keeps Windows line endings. It used to save its own lines with Unix ones.
+- `goat-flow plans time` handles emoji in comments and code examples. It used to insert the receipt in the middle of a line, then refuse to stop the clock.
+- `goat-flow plans time` changes nothing when an unclosed code fence or HTML comment would hide the receipt, or when a receipt row has lost its opening or closing pipe.
+- `goat-flow plans time start` reopens a finished receipt that has an HTML comment beside its state or totals. It used to call the receipt invalid.
+- `goat-flow plans check` no longer runs terminal codes pasted into an `Actual:` explanation, a `Status:`, an estimate or a forecast. They could recolour or reorder the report. Errors now spell them out.
+- `goat-flow plans check` shows recorded time on milestones that have no estimate. It used to leave them out of the report.
+- `goat-flow plans check` says "no matching section" when a milestone has only one plain-language summary. It used to blame an old heading that was not there.
+- `goat-flow plans check` accepts correct forecasts it used to reject by a minute, such as 25 items at 2.30 minutes each. The corrected lines it prints now match.
+- `goat-flow plans check` rejects a forecast basis or range that has no `Effort estimate:` line. It used to pass such a milestone as an older plan.
+- `goat-flow plans check` no longer asks for a forecast basis that is already in the file. It did this beside fixed proof time when the estimate was missing, or when the estimate or basis could not be read.
+- New installs no longer get a stop rule that reads backwards. If your instruction file says "Never: Freeze writes if interrupted", change it to "Do not keep writing after an interruption".
+
 ## v1.22.0 - 2026-12-19
 
 ### Added
@@ -64,7 +286,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `/goat-qa` shows setup in short, labelled bullets and lists numbered steps with expected results so testers can review scenarios before approval.
 - `/goat-clarity` replaces em dashes with spaced hyphens only in sentences it edits or you select for punctuation cleanup. It preserves quotations and code.
 - The install menu explains that Yes can discard local edits to conflicting managed files. Return or No keeps those edits.
-- In Claude Code projects, the Hooks page shows each enabled hook as `scenario unverified` and `audit` warns about hook coverage until `goat-flow hooks verify . --agent claude --scenario all --trusted-target` passes. Fresh Windows and WSL captures with Claude Code 2.1.346 cover both policy hooks, Gruff, Stop and milestone reminders. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
+- In Claude Code projects, the Hooks page shows each enabled hook as `scenario unverified` and `audit` warns about hook coverage until `goat-flow hooks verify . --agent claude --scenario all --trusted-target` passes. Fresh Windows and WSL captures with Claude Code 2.1.346 cover both policy hooks, Gruff, Stop and milestone reminders. [Coverage and limits](workflow/hooks/delivery-history.md#windows-and-wsl-delivery-captures)
 
 ### Fixed
 
@@ -80,7 +302,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - `setup` and the config version audit now recommend installing 1.18.0 first for projects older than 1.16.0.
 - `audit --check-content` compares release counts with goat-flow snapshots only in the goat-flow checkout.
 - The gitignore audit recommends an install preview and explains how to preserve local edits to `.goat-flow/.gitignore`.
-- In Codex and Antigravity projects, the Hooks page shows `verified on an earlier build` for both shell policy hooks, Gruff, Stop and milestone reminders. `hooks verify` checks the installed handlers. Confirming delivery on this build requires fresh Windows and WSL captures. [Coverage and limits](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
+- In Codex and Antigravity projects, the Hooks page shows `verified on an earlier build` for both shell policy hooks, Gruff, Stop and milestone reminders. `hooks verify` checks the installed handlers. Confirming delivery on this build requires fresh Windows and WSL captures. [Coverage and limits](workflow/hooks/delivery-history.md#windows-and-wsl-delivery-captures)
 - Harness assessments in consumer projects use the matching npm release for `audit` and `stats` without requiring a goat-flow source checkout.
 - Skill quality reports now credit verification checklists and direct requests for supporting evidence in playbooks.
 - `install` keeps a guard switched off under a retired name such as `guard-destructive-shell`. It used to stop with `Policy configuration is invalid or unavailable`. With no saved `deny-git-mutations` choice, the Git guard is saved off too.
@@ -140,7 +362,7 @@ For the full notes through 1.19.0, see the [archived changelog](https://github.c
 - **BREAKING: Node 20.12.0 is the new minimum.** Upgrade from 20.11.0 before installing or running this release.
 - **BREAKING: Direct upgrades start at 1.16.0.** From an earlier release, install 1.18.0 first, then 1.19.0. Downgrades to Bash-based releases are unsupported.
 - Hooks now run on Node. After upgrading, restart your agent and switch project instructions to the [Node self-tests](docs/guardrails.md#verification). Claude and Codex Stop hooks default to 4 MiB per whole file. Override with `GOAT_FLOW_POST_TURN_SAFETY_MAX_BYTES`.
-- On Windows and WSL, live runs confirmed that Claude received Gruff and Stop replies and Copilot received Gruff replies. Policy hooks and all Codex hooks had stale captures. Linux and macOS passed compatibility checks only. [Capture matrix](workflow/hooks/README.md#windows-and-wsl-delivery-captures)
+- On Windows and WSL, live runs confirmed that Claude received Gruff and Stop replies and Copilot received Gruff replies. Policy hooks and all Codex hooks had stale captures. Linux and macOS passed compatibility checks only. [Capture matrix](workflow/hooks/delivery-history.md#windows-and-wsl-delivery-captures)
 - Quality retains the full report after a failed save and tells you how to retry. Milestone reviews precede acceptance. New plans separate notes, evidence and scripts. Existing plans can opt in.
 
 ### Deprecated

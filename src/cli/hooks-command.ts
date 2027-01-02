@@ -1,52 +1,183 @@
 /**
- * Present hook list, Sync, toggle and verification results to terminal users.
+ * Present hook checks, list, Sync, toggle and verification results to terminal users.
  *
  * The shared registrar owns project changes; this adapter chooses text or JSON and prints actionable failures.
  * Unknown hooks produce usage exit 2; other registrar failures produce exit 1.
  */
 
 import { warnIfAntigravityCannotStartNode } from "./antigravity-node-runtime.js";
-import { hookCoverageRowDisplay } from "./audit/render.js";
 import { CLIError } from "./cli-error.js";
 import { writeOutput } from "./cli-output.js";
 import { BATCH_HOOK_SCENARIOS } from "./cli-types.js";
 import type { HookScenario, ParsedCLI } from "./cli-types.js";
-import type { HookState, HookRegistrarError } from "./server/hook-registrar.js";
+import { renderGruffSetup } from "./help.js";
+import type {
+  HookAgentState,
+  HookState,
+  HookRegistrarError,
+} from "./server/hook-registrar.js";
 
-/** Render desired and effective hook state as a compact terminal table. */
-function renderHooksText(hooks: HookState[]): string {
-  const lines = ["Hook state", ""];
-  // Each hook keeps agent evidence separate because shared files do not prove shared provider support.
-  for (const hook of hooks) {
-    const agentBits = Object.entries(hook.agents).map(([agentId, state]) => {
-      const display = hookCoverageRowDisplay(state);
-      const warning = display.reviewBeforeSync
-        ? "; review local edits before Sync"
-        : "";
-      const repair = state.repairCommand
-        ? `; next: ${state.repairCommand}`
-        : state.effectiveState.status === "effective"
-          ? ""
-          : `; ${display.summary}`;
-      return `${agentId}: ${display.label} [${state.effectiveState.severity}]${warning}${repair}`;
-    });
-    lines.push(
-      `${hook.id}  ${hook.enabled ? "enabled" : "disabled"}  ${agentBits.join(", ")}`,
-    );
-    // Only hooks that scan project folders show scan-root details; null means this row has no scan-root status.
-    if (hook.scanRoots !== null) {
-      const roots =
-        hook.scanRoots.roots.length === 0
-          ? "none"
-          : hook.scanRoots.roots.join(", ");
-      lines.push(`  scan roots: ${roots} [${hook.scanRoots.status}]`);
-      // A scan-root issue explains why the user's selected folders cannot currently be scanned.
-      if (hook.scanRoots.issue !== null) {
-        lines.push(`  ${hook.scanRoots.issue}`);
-      }
-    }
+/** The compact status and any advice to show above the table for this agent. */
+interface AgentStatusText {
+  label:
+    "Configured" | "Needs setup" | "Needs repair" | "Disabled" | "Unsupported";
+  warning?: string;
+  scanWarning?: string;
+  command?: string | null;
+}
+
+/** Missing registrations need setup. An existing row in the wrong place needs repair. */
+function registrationLabel(state: HookAgentState): AgentStatusText["label"] {
+  return state.effectiveState.status === "not-registered" &&
+    (!state.registrationIssue ||
+      state.registrationIssue === "registration-missing")
+    ? "Needs setup"
+    : "Needs repair";
+}
+
+/** Preserve local edits and scan-root advice ahead of any project-wide Sync. */
+function localHookProblem(
+  state: HookAgentState,
+  roots: HookState["scanRoots"],
+): AgentStatusText | undefined {
+  const scanWarning =
+    roots?.issue && state.effectiveState.status !== "disabled"
+      ? `${roots.issue} ${state.repairSummary}`
+      : "";
+  if (state.registrationIssue === "command-or-response-mismatch") {
+    return {
+      label: "Needs repair",
+      warning:
+        "The registered command differs. Review local edits before Sync.",
+      scanWarning,
+      command: state.repairCommand,
+    };
   }
-  return lines.join("\n");
+  if (state.drift === "desired-off-actual-on")
+    return {
+      label: "Needs repair",
+      warning:
+        "Disabled but still registered. Re-sync to apply the saved choice.",
+    };
+  if (scanWarning)
+    return {
+      label:
+        roots?.status === "missing" &&
+        state.effectiveState.severity !== "danger"
+          ? "Needs setup"
+          : "Needs repair",
+      scanWarning,
+    };
+  return undefined;
+}
+
+/** Describe local configuration without claiming the provider delivered a live result. */
+function agentStatusText(
+  state: HookAgentState | undefined,
+  roots: HookState["scanRoots"],
+): AgentStatusText {
+  if (!state)
+    return {
+      label: "Needs repair",
+      warning: "Missing diagnostics. Refresh hook status.",
+    };
+  const { status, severity } = state.effectiveState;
+  if (
+    !state.supported ||
+    ["provider-live-unsupported", "provider-documented-unsupported"].includes(
+      status,
+    )
+  ) {
+    return severity === "danger"
+      ? { label: "Needs repair", warning: state.repairSummary }
+      : { label: "Unsupported" };
+  }
+  const problem = localHookProblem(state, roots);
+  if (problem) return problem;
+  if (status === "disabled") return { label: "Disabled" };
+  if (status === "effective" || status === "provider-capture-earlier-build")
+    return { label: "Configured" };
+  const label = registrationLabel(state);
+  return state.repairCommand
+    ? { label, command: state.repairCommand }
+    : { label, warning: state.repairSummary };
+}
+
+/** Keep every affected hook and agent beside the shared repair, in project order. */
+function addAction(
+  actions: Map<string, string[]>,
+  message: string | null | undefined,
+  target: string,
+): void {
+  if (!message) return;
+  const targets = actions.get(message) ?? [];
+  targets.push(target);
+  actions.set(message, targets);
+}
+
+/** Put local review warnings before any command that could replace a managed registration. */
+function renderActions(
+  warnings: Map<string, string[]>,
+  commands: Map<string, string[]>,
+): string[] {
+  if (!warnings.size && !commands.size) return [];
+  const lines = ["Needs attention"];
+  for (const [message, targets] of warnings)
+    lines.push(`${targets.join(", ")}: ${message}`);
+  for (const [command, targets] of commands)
+    lines.push(`${targets.join(", ")}\n  ${command}`);
+  return [...lines, ""];
+}
+
+/** Group adjacent matches so scanning a row follows the project's agent order. */
+function compactAgentLabels(
+  entries: { agent: string; label: string }[],
+): string {
+  const groups: { agents: string[]; label: string }[] = [];
+  for (const { agent, label } of entries) {
+    const previous = groups.at(-1);
+    if (previous?.label === label) previous.agents.push(agent);
+    else groups.push({ agents: [agent], label });
+  }
+  return groups
+    .map(({ agents, label }) => `${agents.join(", ")}: ${label}`)
+    .join(" | ");
+}
+
+/**
+ * Show only project agents in terminal output. JSON retains every provider diagnostic.
+ * @param hooks - all rows for list and Sync, or the changed row for a toggle
+ * @param projectPath - selected directory to check if no project agents were detected
+ * @returns local warnings and repairs followed by the requested hook rows
+ */
+export function renderHooksText(
+  hooks: HookState[],
+  projectPath: string,
+): string {
+  if (!hooks.some((hook) => hook.projectAgentIds.length > 0)) {
+    return `No project agents detected in ${projectPath}.\nCheck the project path. To choose an agent, run goat-flow install --help.`;
+  }
+  const warnings = new Map<string, string[]>();
+  const commands = new Map<string, string[]>();
+  const rows: string[] = [];
+  for (const hook of hooks) {
+    const entries = [];
+    for (const agent of hook.projectAgentIds) {
+      const target = `${hook.id}/${agent}`;
+      const { label, warning, scanWarning, command } = agentStatusText(
+        hook.agents[agent],
+        hook.scanRoots,
+      );
+      addAction(warnings, warning, target);
+      addAction(warnings, scanWarning, target);
+      addAction(commands, command, target);
+      entries.push({ agent, label });
+    }
+    rows.push(`${hook.name} (${hook.id})`, `  ${compactAgentLabels(entries)}`);
+  }
+  return [...renderActions(warnings, commands), "Hook state", ...rows].join(
+    "\n",
+  );
 }
 
 /**
@@ -70,20 +201,24 @@ function renderHooksResult(
     options,
     options.format === "json"
       ? JSON.stringify(result, null, 2)
-      : renderHooksText(result.hooks),
+      : renderHooksText(result.hooks, options.projectPath),
   );
 }
 
 /**
  * Render the changed hook as one terminal row or a JSON object containing `hook`.
- * This preserves the existing toggle output contract for scripts.
+ * Turning Gruff on also prints what it needs. JSON leaves that out, so scripts keep the same toggle output.
  */
 function renderHookToggleResult(options: ParsedCLI, hook: HookState): void {
+  if (options.format === "json") {
+    writeOutput(options, JSON.stringify({ hook }, null, 2));
+    return;
+  }
+  const setup =
+    hook.id === "gruff-code-quality" && hook.enabled ? renderGruffSetup() : [];
   writeOutput(
     options,
-    options.format === "json"
-      ? JSON.stringify({ hook }, null, 2)
-      : renderHooksText([hook]),
+    [renderHooksText([hook], options.projectPath), ...setup].join("\n"),
   );
 }
 
@@ -104,7 +239,7 @@ async function handleHookVerification(options: ParsedCLI): Promise<void> {
   // Direct callers must select one bounded offline scenario group before target hook code runs.
   if (options.hookScenario === null) {
     throw new CLIError(
-      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", "timing-hook", or "all".',
+      'hooks verify requires --scenario "deny-hook", "git-mutations-hook", "post-turn-hook", "gruff-hook", or "all".',
       2,
     );
   }
@@ -181,7 +316,7 @@ function renderHookFailure(error: HookRegistrarError): string {
 }
 
 /**
- * Run the user's hook command and render its result through the shared guarded registrar.
+ * Route packaged checks separately from the shared registrar and configured-hook verification.
  *
  * Unknown hooks or subcommands produce usage exit 2; other registrar failures produce exit 1, and unrelated errors propagate.
  *
@@ -190,6 +325,10 @@ function renderHookFailure(error: HookRegistrarError): string {
  * @throws {CLIError} when the registrar reports a hook failure or the subcommand is unknown; any other error is rethrown unchanged
  */
 export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
+  if (options.hookSubcommand === "check") {
+    const { handleHooksCheck } = await import("./hooks-check.js");
+    return handleHooksCheck(options);
+  }
   const {
     applyHookState,
     HookRegistrarError,
@@ -253,7 +392,7 @@ export async function handleHooksCommand(options: ParsedCLI): Promise<void> {
   }
 
   throw new CLIError(
-    "Usage: goat-flow hooks <list|sync|enable <hook-id>|disable <hook-id>|verify> [path] [--agent <id>]",
+    "Usage: goat-flow hooks <list|check <command>|sync|enable <hook-id>|disable <hook-id>|verify> [path] [flags]",
     2,
   );
 }

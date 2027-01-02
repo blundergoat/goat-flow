@@ -40,6 +40,17 @@ code belongs where it is, what each name truthfully promises, and how that claim
 was checked. Responsibility and observable behaviour lead; nearby convention is
 supporting evidence, never structural authority.
 
+These illustrative names show the common fixes:
+
+| Unclear | Clearer | Why |
+|---|---|---|
+| `data`, `result` | `unpaidInvoices` | Says what it holds |
+| `user` for a list | `users` | Shows one or many |
+| `processOrder()` that only checks an order | `validateOrder()` | Says what it does |
+| `getUser()` that creates a missing user | `getOrCreateUser()` | Shows the side effect |
+| `timeout = 30` | `timeoutSeconds = 30` | Gives the unit |
+| `startUtc` holding local time | `startLocal` | Tells the truth |
+
 The route below makes diagnosis reproducible. It helps a reviewer classify and
 report defects without silently expanding a naming review into a redesign.
 
@@ -190,5 +201,4 @@ For inventories, reconcile files, identifiers, defects and comments separately, 
 ## Related References
 
 - [`code-comments.md`](./code-comments.md) - usefulness, accounting, and verification for source comments.
-- [`skill-playbook-authoring-sync.md`](./skill-playbook-authoring-sync.md) - shipped playbook shape and source/install enrollment.
 - [`writing-human-facing-prose.md`](./writing-human-facing-prose.md) - concise, evidence-led prose for reports and documentation.

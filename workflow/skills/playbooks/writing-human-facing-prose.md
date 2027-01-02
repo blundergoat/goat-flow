@@ -15,13 +15,13 @@ Project-documented prose policy governs voice, terminology, shape, and punctuati
 
 ## Intent
 
-Protect meaning before style and spend context in proportion to the defect. A small edit gets the core pass; longer prose earns a sibling only on its objective trigger.
+Protect meaning before style and spend context in proportion to the defect.
 
 Remove prose that costs the reader time and returns nothing, but do not flatten a working voice to disguise authorship.
 
 ## Scope Gate
 
-Apply this before editing. Running the rules on an exempt surface is harmful because its exemptions are load-bearing.
+Apply this before editing.
 
 Resolve conflicts in this order: verified facts and safety; the user's task, audience, and required meaning; project-documented style and supplied voice; this playbook's defaults. Integrity outranks style. Lower layers never change higher ones.
 
@@ -56,9 +56,10 @@ Run core gates first; load a sibling only on its stated trigger:
 
 - Load [`writing-fidelity-audit.md`](./writing-fidelity-audit.md) for substantive recomposition or derivation with distinct claims, or unresolved fidelity; routine corrections and unchanged prose alone do not trigger it.
 
-- Load [`writing-sentence-diagnostics.md`](./writing-sentence-diagnostics.md) when a sentence-level reader cost remains after correctness: assistant framing, vague inflation, unclear actors, leaked scaffolding, repeated cadence, punctuation residue, or a mismatch between the prose and the reader's knowledge.
-- Load [`writing-structure-diagnostics.md`](./writing-structure-diagnostics.md) when a document-level assembly defect remains: duplicated representations, append seams, compound list entries, fragmented arguments, non-parallel lists, padded triads, irrelevant chronology, or an order that hides causality and action.
-- Load the surface owner before diagnostics. Use `changelog.md` for a changelog, `release-notes.md` for release notes, or `github-bug-issues.md` for a GitHub bug report. The owner decides what belongs. Diagnostics refine admitted prose.
+- Load [`writing-diagnostics.md`](./writing-diagnostics.md) when either of these remains after correctness:
+  - A document-level assembly defect: duplicated representations, append seams, compound list entries, fragmented arguments, non-parallel lists, padded triads, irrelevant chronology, or an order that hides causality and action.
+  - A sentence-level reader cost: assistant framing, vague inflation, unclear actors, leaked scaffolding, repeated cadence, punctuation residue, or a mismatch between the prose and the reader's knowledge.
+- Load the surface owner before diagnostics. Use `changelog.md` for a changelog, `release-notes.md` for release notes, `github-bug-issues.md` for a GitHub bug report, or `ticket-notes.md` for ticket notes. The owner decides what belongs. Diagnostics refine admitted prose.
 
 Small edits passing the core checks skip diagnostics; counts, detector scores and a wish for less generated prose are not triggers. Repair structure before sentences when both apply.
 
@@ -76,8 +77,7 @@ Run this before every style rule on every in-scope surface, against the source o
 - A scope claim is checked against the diff. `comments only` is false when the diff changes executable code, configuration, or schemas. `no behavioural changes` needs implementation evidence; a rename may be non-behavioural but is never `comments only`.
 - Connect named attribution to a specific inspectable point; otherwise name the evidence or remove the prestige cue.
 - Preserve claims, constraints, uncertainty, and provenance. Do not turn a proposal into a decision, an assumption into a fact, an optional action into a required one, or a planned or pending check into a passed check.
-
-A fluent false sentence is worse than a clumsy true one. Style never outranks this gate.
+- Answer only what the source supports. Promise only what the user authorised, including follow-ups. Flag unanswered questions privately to the user outside the draft.
 
 ## Before Editing Existing Prose
 
@@ -91,22 +91,26 @@ Choose the reader and artifact before changing tone. Do not invent a generic end
 
 **Precision is not a defect.** Exact versions, flag names, error strings, counts, measurements, and paths are often the highest-value content. Do not generalise a number or swap an identifier for a category word so prose reads as less mechanical. A reader searching for `--no-cache` needs the flag, not "the relevant option".
 
-Use one canonical noun per technical referent. Synonym cycling can make one surface look like three. Retain necessary terminology, hedging, citations, and causal relationships. Remove detail only after the surface owner establishes that the reader does not need it.
+Use one canonical noun per technical referent. Retain necessary terminology, hedging, citations, and causal relationships. Remove detail only after the surface owner establishes that the reader does not need it.
 
 **Replies to people carry social meaning.** Hedges, softeners, sentence boundaries, and punctuation can express uncertainty, warmth, or a checking question. The Scope Gate sets the permission. Do not split a sentence about someone's work when the split would turn a qualified observation into an accusation. Apply the Colleague check before sending.
 
 Put the decision, behaviour, or action where the reader can find it.
 
+## How-To Pages and Runbooks
+
+- Outside release notes, start each irreversible step with its warning, even if it appears earlier. In that step, explain what to check and how to confirm success before giving the command or action.
+- Give only recovery advice the source supports. Ask the user about unresolved failures.
+
 ## Integrity
 
-These outrank every style rule here. A more readable document that breaks one of them is a worse document.
-
-- **Never invent an incident, example, metric, quotation, name, reason, or condition.** Not for illustration, not to make a point land. This is the hardest rule to keep, because invented specifics always read better than missing ones.
+- If the notes cannot support the requested length, give the shorter draft and tell the user which facts are missing. Never pad it with opinions, reasons or next steps.
+- **Never invent an incident, example, metric, quotation, name, reason, or condition.** Not for illustration, not to make a point land.
 - **Never manufacture point of view or texture.** Preserve opinions, uncertainty, humour, irritation, and limitations when the source owns them; otherwise leave them out.
 - **An illustrative example must be labelled as illustrative.** A placeholder scenario that reads as a real event becomes evidence in the next reader's hands.
 - **Prefer a visible placeholder to a fabricated detail.** `[NEEDS REAL EXAMPLE]` blocks a release. A convincing invention does not, and ships.
 - **Never describe agent-written text as human-authored.** Editing prose so it reads well is legitimate; claiming a person wrote it is not.
-- **Readability is the goal.** A rule applied to defeat authorship detection was applied for the wrong reason and produces worse prose.
+- **Readability is the goal.** Never apply a rule to defeat authorship detection.
 
 ## Quick Tests
 
@@ -136,8 +140,6 @@ The minimum pass is not a shortened rewrite. If the requested change is already 
 
 If the minimum pass is clean, stop editing. Also stop when the next change would be preference rather than a diagnosed reader cost, when the source cannot support a stronger statement, or when an exemption owns the text. Report an unresolved factual conflict to the artifact owner instead of smoothing it away.
 
-Continued editing converges documents toward one flat register and spends context without improving the reader's decision.
-
 ## Verification Gate
 
 Walk this once against the actual draft. Do not mark an item clean from memory.
@@ -154,8 +156,7 @@ If the gate passes, stop editing.
 
 ## Related References
 
-- `writing-sentence-diagnostics.md` - sentence-level reader costs after the core pass.
-- `writing-structure-diagnostics.md` - document-level assembly defects before sentence work.
+- `writing-diagnostics.md` - document and sentence problems that remain after the core pass.
 - `changelog.md` - audience, version state, categories, and cadence for changelog entries.
 - `release-notes.md` - audience, evidence selection, and output shape for release narratives.
 - `code-comments.md` - code comments and docstrings.

@@ -5,7 +5,7 @@ goat-flow-reference-version: "1.22.0"
 
 Use this when creating or editing text an agent executes from: a skill, a playbook, a shared preamble or conventions file, an instruction file (`CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`), a hook message, or a README discovery row. `writing-human-facing-prose.md` owns human-read prose and exempts these surfaces because emphasis, structure, and deliberate repetition can be compliance mechanisms; this playbook owns the control text inside that exemption.
 
-When reviewing, shortening or fixing `AGENTS.md` or `CLAUDE.md`, use [Agent Instruction Files](./agent-instruction-files.md).
+When setting up, reviewing or fixing `AGENTS.md` or `CLAUDE.md`, use [Agent Instruction Files](./agent-instruction-files.md).
 
 > **Illustrative examples - shape only; never evidence.** Examples below demonstrate form, not recorded incidents.
 
@@ -35,7 +35,7 @@ Work in this order:
 2. **Define** target behaviour, observed failure, and proof before drafting a corrective rule.
 3. **Place** each meaning in always-loaded text, a pointer, disclosed reference, executable resource, or the live environment.
 4. **Shape** the instruction to task fragility and failure class.
-5. **Test** it against the baseline in fresh contexts, including variations and near-misses.
+5. **Test** a skill against the baseline in fresh contexts, including variations and near-misses. For one rule or message, check its facts and commands, then reread it cold.
 6. **Prune** until every remaining line changes behaviour or carries a hard boundary.
 
 ## The Two Loads
@@ -65,13 +65,13 @@ A pointer names the capability or material and the distinct branches that should
 - **Front-load the trigger.** Put the task, surface, symptom, or decision first.
 - **Trigger on the work, not the filename.** Route when the agent touches the governed surface even when the user never names the document.
 - **Use one trigger per branch.** Collapse synonyms for the same case; keep genuinely different cases.
-- **Name capability plus conditions.** For a skill description, answer what it enables and when it should load.
+- **Name the material and when to load it.** A skill description needs only the second part, as `Use when ...`, because the skill name is already visible.
 - **Do not summarise the workflow in metadata.** A compressed process can become a shortcut that replaces loading the body.
 - **Use real task vocabulary.** Include meaningful symptoms, artefacts, operations, file types, and domain terms.
 - **Read the pointer alone.** It is the agent's whole discovery context before loading the target.
 
 ```yaml
-description: Reviews code changes for correctness, test integrity, and maintainability. Use when evaluating a diff, pull request, or agent-written implementation before approval.
+description: Use when evaluating a diff, pull request, or agent-written implementation before approval.
 ```
 
 Repeat `When to use` in the body only when it selects a branch, states a meaningful exclusion, or changes execution. Test discovery separately: a good pointer fires consistently on in-scope variations and stays silent on difficult near-misses.
@@ -176,7 +176,7 @@ A document's prose is a behavioural hypothesis. Give strong claims a named basis
 8. Test only authorised models and harnesses the document claims to support. Record untested scope; do not generalise beyond observed environments.
 9. Remove guidance that does not improve behaviour and watch for regressions in valid flexibility, time, or context use.
 
-For a new skill or material behaviour edit, follow `.goat-flow/skill-docs/skill-quality-testing/README.md`; its failing-test-first contract, fixtures, controls, scoring, and deployment gate own the method. Behaviour-neutral corrections use focused contract proof.
+For a new or materially changed skill, follow `.goat-flow/skill-docs/skill-quality-testing/README.md`; its failing-test-first contract, fixtures, controls, scoring, and deployment gate own the method. Behaviour-neutral corrections use focused contract proof.
 
 ## Pruning and Maintenance
 
@@ -214,7 +214,7 @@ Walk this once against the actual draft before claiming the document is done.
 
 1. The surface, audience, authority order, and source-of-truth map are clear.
 2. Every always-loaded line changes behaviour, states a hard boundary, or routes to material that does.
-3. Every pointer front-loads the trigger, names capability plus real branches, and does not summarise the hidden workflow.
+3. Every pointer front-loads the trigger, names its real branches, and does not summarise the hidden workflow.
 4. The document has one default path; every alternative has an observable condition; prescription matches task fragility and the demonstrated failure.
 5. Output-shaping rules state the positive contract; hard guardrails include the safe path and precise scope; real exceptions are conditional branches.
 6. Every procedural step ends on a checkable, sufficiently demanding completion criterion.
@@ -224,11 +224,11 @@ Walk this once against the actual draft before claiming the document is done.
 10. Illustrative examples are labelled; leading words and strong behavioural claims cite a named basis or are framed as hypotheses.
 11. A claimed behaviour improvement records its baseline or control, fresh-context tasks, sample count, acceptance rule, authorised models and harnesses, observed outcome, and untested scope. Discovery and execution were tested separately.
 12. The body remains below the project budget; pruning and disclosure ran before any increase was proposed.
-13. For a new skill or material behaviour edit, the quality-testing gate passed; behaviour-neutral corrections have focused proof.
+13. For a new or materially changed skill, the quality-testing gate passed; other edits have focused proof.
 
 ## Related References
 
 - `writing-human-facing-prose.md` - human-read prose; its Scope Gate exempts the agent-control surfaces this playbook owns.
-- `skill-playbook-authoring-sync.md` - frontmatter, first-H2, registration, budget, and structural contract for a playbook; this playbook owns the behaviour inside that frame.
+- `README.md` in this folder - how to add your own playbook.
 - `.goat-flow/skill-docs/skill-quality-testing/README.md` - failing-test-first methodology, fixtures, controls, evaluation evidence, and deployment gate for skills.
 - `code-comments.md` - code comments and docstrings, which are neither human prose nor agent control text.

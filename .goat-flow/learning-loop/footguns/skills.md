@@ -1,6 +1,6 @@
 ---
 category: skills
-last_reviewed: 2026-12-08
+last_reviewed: 2027-01-01
 ---
 
 ## Footgun: Skill parity edits can miss `.github/skills/` and fail repo-level drift checks
@@ -40,7 +40,28 @@ last_reviewed: 2026-12-08
 
 **Why it happens:** Installation overwrites the files the manifest lists, and a copy-only upgrade never deletes files a merge removed from that list.
 
-**Evidence:** A gruff-php upgrade on 2026-05-21 left `auth-authz.md`, `cicd-and-agent-surfaces.md`, `dependency-and-supply-chain.md`, and `secrets-and-data-exposure.md` under `.claude/skills/goat-security/references/` after they were merged into the v1.7.0 `identity-and-data.md` and `supply-chain-and-cicd.md` set. `src/cli/installer/apply.ts` (search: `function pruneSkillReferences`) now removes unlisted Markdown from canonical `references/` directories before copying, and `src/cli/audit/check-agent-setup.ts` (search: `checkUnexpectedSkillReferences`) fails `agent-skills` when installed references are not listed.
+**Evidence:** A gruff-php upgrade on 2026-05-21 left `auth-authz.md`, `cicd-and-agent-surfaces.md`, `dependency-and-supply-chain.md`, and `secrets-and-data-exposure.md` under `.claude/skills/goat-security/references/` after they were merged into the v1.7.0 `identity-and-data.md` and `supply-chain-and-cicd.md` set. `src/cli/installer/apply.ts` (search: `function pruneSkillReferences`) removes approved, unchanged references after copying the skills. `src/cli/audit/check-agent-setup.ts` (search: `checkUnexpectedSkillReferences`) flags unlisted files, including a project's own Markdown.
+
+---
+
+## Footgun: `goat-flow install` deletes Markdown that a project adds to a goat skill's `references/` folder
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Where to put a project's own rules, and what the dry run must show when an installer step deletes files.
+**Trigger phase:** SCOPE
+**Incident count:** 3 | **Latest occurrence:** 2027-01-01
+
+**Prevention:** Never put a project's own files in a goat skill folder. Keep codebase rules in `docs/coding-standards/` and link them from the instruction file. Keep repeatable how-tos in `.goat-flow/skill-docs/playbooks/`, marked `goat-flow-ownership: "user-owned"`. When changing cleanup, pass the paths and hashes from the revalidated preview to the writer. Test a concurrent edit, a new file, an unreadable directory and a file or link in place of the references folder.
+
+**Symptoms:** A team's Markdown file disappears from `.claude/skills/goat-review/references/` after `goat-flow install`, which prints `(removed stale reference)`. If the file was never committed, Git can't bring it back. Check `install --dry-run` for `remove` rows before applying. The installer does not ask for confirmation. Releases up to 1.22.0 omit these files from the preview.
+
+**Why it happens:** `install` treats unlisted Markdown under a canonical skill's `references/` directory as stale, whoever wrote it. It skips new or changed files after the final preview. `goat-flow upgrade` skips this cleanup entirely.
+
+**Evidence:** Reproduced on 2026-12-28 with the source CLI at 1.22.0. In a throwaway project, `install --dry-run` reported `"remove": 0`, then `install` exited 0 and deleted `our-payment-rules.md` and `team/notes.md`. The first file survived in `docs/coding-standards/`, `.goat-flow/skill-docs/playbooks/` and `.claude/rules/`. The first fix crashed on a locked folder. `test/integration/setup-install-preview.test.ts` (search: `reports a skill folder it cannot open as blocked`) checks the refusal. Audit and preview now use `src/cli/installer/skill-references.ts` (search: `export function unlistedSkillReferences`). Give the project an instruction file before running a selected-agent audit.
+
+**Recurrence 2026-12-28:** At `9912100c`, a second scan deleted a team file edited after admission. A file or link at `goat/references` also let the preview exit 0. The real installer now keeps the edit, a new file survives, and each invalid root blocks before writes. `test/integration/setup-install-preview.test.ts` (search: `keeps references created or edited after install revalidates its preview`) exercises the timing.
+
+**Recurrence 2027-01-01:** The `goat-flow setup` prompt told agents to run `install` without a preview, so an agent that followed it deleted a team file unwarned. The prompt now previews first and names the files. `test/integration/setup-install-deny-reconciliation.test.ts` (search: `names team files that install deletes before showing any install command`) covers setup and upgrades.
 
 ---
 
@@ -54,8 +75,22 @@ last_reviewed: 2026-12-08
 
 **What happened:** On Windows, Python 3.13 run as `browser-use-python -E` with its output piped reported `cp1252` as the output encoding and raised `UnicodeEncodeError` printing U+2713. `-E` ignores `PYTHONUTF8` and `PYTHONIOENCODING`: with both set the encoding stayed `cp1252`, and without `-E` the same print exited 0. The GIF recorder prints the journey's result after the journey has run, so the fault would have cost the observation and the clip. With the reconfigure call the print exited 0. Linux wrote UTF-8 to a pipe under the C locale and did not reproduce the fault.
 
-**Evidence:** `workflow/skills/playbooks/manual-test-gif-capture.py` (search: `sys.stdout.reconfigure`); `workflow/skills/playbooks/manual-test-gif.md` (search: `sys.stdout.reconfigure`). Not measured: `workflow/skills/playbooks/browser-use.md` (search: `document.querySelector('h1')`) prints page text through `browser-use`.
+**Evidence:** `workflow/skills/playbooks/manual-test-gif-capture.py` (search: `sys.stdout.reconfigure`); `workflow/skills/playbooks/manual-test-gif.md` (search: `sys.stdout.reconfigure`). Not measured: `workflow/skills/playbooks/browser-use.md` (search: `document.querySelector('h1, p')`) prints page text through `browser-use`.
 
 ## Resolved Entries
 
 > Historical record. These entries are no longer active traps.
+
+## Footgun: A test that imports a shipped Python script leaves a compiled copy for npm to package
+
+**Status:** resolved | **Created:** 2026-12-29 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Turn bytecode writing off before a test imports a script from `workflow/`.
+**Trigger phase:** ACT
+
+**Prevention:** Set `sys.dont_write_bytecode = True` before the import, or run the script as a program, which writes no compiled copy. After the suite, check that `git status` shows no `__pycache__` folder under `workflow/`.
+
+**What happened:** A new test imported the screenshot script from its source folder. Python wrote `__pycache__/manual-test-screenshot.cpython-312.pyc` beside it. The package ships the whole `workflow` folder and Git did not ignore the file, so a release from that checkout could have included it. A folder comparison caught it; every test had passed. With the setting in place the suite leaves no folder, and `npm pack --dry-run` lists only the script.
+
+**Resolution:** npm and Git now leave out every `__pycache__` folder under `workflow/`. With a compiled file in place, `npm pack --dry-run` lists only the two scripts.
+
+**Evidence:** `test/unit/manual-test-screenshot.test.ts` (search: `sys.dont_write_bytecode = True`); `package.json` (search: `"!workflow/**/__pycache__"`).

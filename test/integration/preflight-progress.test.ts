@@ -436,8 +436,16 @@ describe("preflight Tests-phase progress", () => {
       1,
     );
     assert.match(runnerResult.operatorProgress, /Tests still running/u);
-    assert.equal(await waitForFixtureProcessExit(parentProcessId), true);
-    assert.equal(await waitForFixtureProcessExit(workerProcessId), true);
+    assert.equal(
+      await waitForFixtureProcessExit(parentProcessId),
+      true,
+      "npm's script survived timeout cleanup",
+    );
+    assert.equal(
+      await waitForFixtureProcessExit(workerProcessId),
+      true,
+      "npm's worker survived timeout cleanup",
+    );
   });
 
   // A developer still gets a bounded stop result when a test helper escapes and keeps output open.

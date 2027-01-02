@@ -67,6 +67,7 @@ interface TestTerminalSession {
   idleTimer: ReturnType<typeof setTimeout> | null;
   detachBuffer: string[];
   detachBufferSize: number;
+  hasDetachGap: boolean;
   // Capture stubs the test can close, standing in for the real quality-draft watchers.
   qualityCaptures: Array<{ dispose(): void }>;
 }
@@ -202,6 +203,7 @@ function makeSession(overrides: Partial<TestTerminalSession> = {}): {
     idleTimer: null,
     detachBuffer: [],
     detachBufferSize: 0,
+    hasDetachGap: false,
     qualityCaptures: [],
     ...overrides,
   };
@@ -646,6 +648,44 @@ describe("terminal manager", () => {
     ]);
     assert.deepStrictEqual(session.detachBuffer, []);
     assert.equal(session.detachBufferSize, 0);
+  });
+
+  // The newest lines carry the result, so a long disconnect must drop old output first and say so.
+  it("keeps the newest output and reports the gap after a long disconnect", async () => {
+    const manager = makeManager();
+    const internals = managerInternals(manager);
+    const spawned = makeSpawnedPty();
+    internals.runnerPaths.set("claude", "/usr/local/bin/claude");
+    internals.nodePtyModule = { spawn: () => spawned.pty };
+    internals.nodePtyAvailable = true;
+    try {
+      const { id } = await manager.create("", PROJECT_ROOT, "claude");
+      const limit = 512 * 1024;
+      const chunk = "x".repeat(4096);
+      for (let sent = 0; sent < limit + 9 * chunk.length; sent += chunk.length)
+        spawned.emitData(chunk);
+      spawned.emitData("FINAL: 3 tests failed");
+
+      const first = new FakeWebSocket();
+      manager.attachWebSocket(id, first.asTerminalSocket());
+      const [notice, ...kept] = first.sent.map((message) =>
+        message.type === "output" ? message.data : "",
+      );
+      assert.match(notice ?? "", /Older output was not kept/u);
+      const output = kept.join("");
+      assert.ok(output.endsWith("xFINAL: 3 tests failed"));
+      assert.ok(output.length <= limit);
+      assert.ok(output.length > limit - 2 * chunk.length);
+
+      // The next short disconnect has no gap to report.
+      first.close();
+      spawned.emitData("short");
+      const second = new FakeWebSocket();
+      manager.attachWebSocket(id, second.asTerminalSocket());
+      assert.deepStrictEqual(second.sent, [{ type: "output", data: "short" }]);
+    } finally {
+      manager.shutdown();
+    }
   });
 
   it("routes decoded input and clamps unsafe resize dimensions", () => {

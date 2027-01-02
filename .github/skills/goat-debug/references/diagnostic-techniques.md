@@ -1,30 +1,11 @@
 ---
 name: goat-debug-diagnostic-techniques
-description: "Progressive ranking, causal, reduction-method, mutation-safety, and report guidance for goat-debug diagnosis."
+description: "Progressive ranking, causal, reduction-method, and mutation-safety guidance for goat-debug diagnosis."
 goat-flow-reference-version: "1.22.0"
 ---
 # Diagnostic Techniques
 
-Load this reference only when the root skill routes here. The root owns mode selection, approval gates, mandatory causal confidence, and required output; this file supplies conditional techniques and report layouts, never mutation authority.
-
-## Investigate Report
-
-Read at I3; preserve its reporting gate and scope. This layout requires no diagnosis or fix history.
-
-```markdown
-## TL;DR  <!-- purpose + top signal -->
-## Scope
-- **In scope:** [files / dirs]
-- **Out of scope:** [what was deliberately skipped]
-- **Read estimate vs actual:** [N planned / M actually read]
-## Reading  <!-- one row per file read -->
-| File | Role | Connections | Evidence |
-| --- | --- | --- | --- |
-| `file + semantic anchor` | [role] | [what calls / is called by this] | OBSERVED/INFERRED |
-## Current vs Expected State
-## What I Didn't Read  <!-- skipped files + reasons -->
-## Open Questions
-```
+Load this reference only when the root skill routes here. The root owns mode selection, approval gates, mandatory causal confidence, and required output; this file supplies conditional techniques, never mutation authority.
 
 ## Hypothesis Ranking Matrix
 
@@ -34,7 +15,7 @@ Apply the root's likelihood/cost ranking before expensive tracing, reduction, or
 |---|---|---|---|
 | **HIGH** likelihood | 1st | 2nd | 3rd |
 | **MEDIUM** likelihood | 2nd | 3rd | 4th |
-| **LOW** likelihood | 3rd | 4th | Skip |
+| **LOW** likelihood | 3rd | 4th | Defer until cheap options are eliminated |
 
 ## Distinguish Symptom from Cause
 
@@ -65,10 +46,10 @@ Repository instructions and the user's current-session authority always win.
 | Class | Examples | Required handling |
 |---|---|---|
 | Read-only observation | file reads, searches, existing logs, status | Proceed within repository rules; record literal evidence. |
-| Safe local execution | focused reproducer or test against disposable state | Disclose target-controlled execution (running the target's own code or configuration) when local policy requires it. |
+| Safe local execution | existing tests and supplied reproductions with only disposable output, or a focused reproducer against disposable state | Check effects before running in place. Ask before slow, networked or credentialed runs, except one disclosed run of a command the user named. Always ask if existing data could change or effects are unclear. Disclose target-controlled execution (running the target's own code or configuration) when local policy requires it. |
 | Temporary instrumentation | logs, assertions, trace flags, config toggles | Before editing, name target, signal, affected state, approval, rollback, marker, and cleanup check. |
-| State-mutating local | database write, queue consumption, restart, generated state | Require explicit approval, pre-state evidence, bounded target, rollback, and post-state verification. |
-| Network, production, or sensitive | external call, production action, sensitive-data access | Apply the governing stricter gate; default to proposal or human-owned execution when authority is unclear. |
+| State-mutating local | tests or experiments changing existing local or shared data, configuration, databases or queues, restarts | Require explicit approval, pre-state evidence, bounded target, rollback, and post-state verification. |
+| Network, production, or sensitive | external call, production action, sensitive-data access | Apply the governing stricter gate; default to proposal or human-owned execution when authority is unclear. A command the user named may run once with network or credential use if you say so; ask before repeating it. Production actions and data changes still need approval. |
 
 Never persist secret values, raw credentials, or unsanitised sensitive payloads. An approved diagnostic mutation is evidence gathering, not the permanent fix. Track its marker until targeted search and final-diff inspection prove cleanup. Never remove a diagnostic that pre-dated the investigation without the owner's permission.
 

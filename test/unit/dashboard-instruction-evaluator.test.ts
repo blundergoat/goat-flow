@@ -26,8 +26,10 @@ const scripts = [
 });
 const view = "instruction-evaluator";
 const report = evaluateInstructions(resolve(import.meta.dirname, ".."));
+/** Let the current fetch and watcher callbacks finish before checking the next visit. */
 const settle = () => new Promise<void>((done) => setImmediate(done));
 
+/** Expose both ways to finish a request so tests can deliver responses out of order. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
@@ -38,6 +40,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+/** Run the real dashboard watchers in a VM and let the test control navigation and network replies. */
 function dashboard() {
   const requests: {
     url: string;
@@ -71,14 +74,19 @@ function dashboard() {
     $nextTick: (callback: () => void) => callback(),
     $refs: {
       instructionEditor: {
+        /** The VM has no document focus. Only text selection matters for manual copy. */
         focus() {},
+        /** Record that the fallback selected the draft for a manual copy. */
         select() {
           selected = true;
         },
       },
     },
+    /** Leaving the workspace has no terminal to detach in this fixture. */
     detachTerminal() {},
+    /** Keep navigation independent of a live terminal session. */
     reconnectTerminal() {},
+    /** Project changes have no session counter to refresh in the VM. */
     updateSessionCount() {},
   });
   sandbox.page = page;
@@ -86,10 +94,11 @@ function dashboard() {
     "dashboardRegisterViewWatchers(page);dashboardRegisterRunnerAndProjectWatchers(page)",
     sandbox,
   );
-  function navigate(field: "projectPath" | "activeView", value: string) {
+  /** Deliver the old and new field contents to the same watcher used in the browser. */
+  function navigate(field: "projectPath" | "activeView", destination: string) {
     const old = page[field];
-    page[field] = value;
-    watchers.get(field)?.(value, old);
+    page[field] = destination;
+    watchers.get(field)?.(destination, old);
   }
   navigate("activeView", view);
   return { page, requests, navigate, sandbox, selected: () => selected };
@@ -123,18 +132,23 @@ test("decodes the real report, keeping evidence, zero and null distinct and reje
       }),
     /Invalid instruction report/,
   );
-  for (const value of [-1, 101, 0.5, "0", undefined]) {
+  for (const invalidScore of [-1, 101, 0.5, "0", undefined]) {
     assert.throws(
-      () => decode({ ...input, score: value }),
+      () => decode({ ...input, score: invalidScore }),
       /Invalid instruction report/,
+      "report score " + JSON.stringify(invalidScore),
     );
     assert.throws(
       () =>
         decode({
           ...input,
-          categories: input.categories.map((c) => ({ ...c, score: value })),
+          categories: input.categories.map((c) => ({
+            ...c,
+            score: invalidScore,
+          })),
         }),
       /Invalid instruction report/,
+      "category score " + JSON.stringify(invalidScore),
     );
   }
 });
@@ -145,9 +159,11 @@ test("slash leaves an open evaluator dialog in place and opens search after dism
   let open = true;
   sandbox.document.querySelector = (selector: string) =>
     open && selector === ".gf-ie-dialog[open]" ? {} : null;
+  /** Send the search shortcut through the global handler with the current dialog state. */
   const slash = () =>
     sandbox.dashboardHandleGlobalShortcut(page, {
       key: "/",
+      /** Synthetic keyboard events have no browser action to cancel. */
       preventDefault() {},
     });
   slash();

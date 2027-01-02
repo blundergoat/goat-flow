@@ -185,6 +185,26 @@ describe("skill-quality-testing evaluation doctrine", () => {
     );
   });
 
+  it("gives trial runs that complete a task more tool calls than runs that only decide", () => {
+    assertForEachSection(
+      TDD_GUIDES,
+      "Dispatch protocol",
+      (section, guidePath) => {
+        // Each number is matched with its own condition, so swapping the two allowances fails.
+        assert.match(
+          section,
+          /State the run's tool-call allowance in the prompt: up to 20 when it must complete a task in a project, five when it only decides from supplied text\./u,
+          guidePath,
+        );
+        assert.match(
+          section,
+          /Exceed 20 only when a measured walk-through of the task sets the allowance: its call count plus a quarter\./u,
+          guidePath,
+        );
+      },
+    );
+  });
+
   it("records TDD evidence at a repository-approved task location", () => {
     assertForEachSection(TDD_GUIDES, "Iteration log", (section, guidePath) => {
       assert.match(

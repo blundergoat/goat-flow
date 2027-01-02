@@ -1,6 +1,6 @@
 ---
 category: contract-pinned-wording
-last_reviewed: 2026-12-18
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Changing prose, a path, an adjacent section, or a word budget that tests or semantic anchors already pin, and the full-suite failures that follow when the exact old text was not searched first. Other pinned-contract lessons, such as anchor-preserving compaction and user-visible serialization, are [contract-testing.md](contract-testing.md); instruction and reference word budgets are [instruction-word-budgets.md](instruction-word-budgets.md).
@@ -9,13 +9,27 @@ last_reviewed: 2026-12-18
 
 **Status:** active | **Created:** 2026-04-25 | **Evidence:** OBSERVED
 **Severity:** INTEGRATION
-**Incident count:** 36 | **Latest occurrence:** 2026-12-18
+**Incident count:** 44 | **Latest occurrence:** 2027-01-02
 **Merged:** 2026-10-11 - moved here from `.goat-flow/learning-loop/lessons/verification-testing.md` when that bucket was split to recover its headroom.
 
 **Prevention:** Before changing prose, a path, or an adjacent command, search the tests and durable semantic anchors for the exact old text; sibling parity proves agreement, not preservation of downstream contracts. Keep fixtures inside their consuming subtest. When fixture size feeds a derived assertion, recompute it with the production formula after every fixture edit. Update a contract only when product semantics change. Before drafting in a near-cap skill, measure the current word budget and pay for additions from unpinned text; before quoting a budget or score outcome, measure the exact sizes with the function the gate uses and state the margin.
 
 Read Markdown helper signatures before calling them; a setup exception is not evidence that the intended contract is missing.
 
+- **Recurrence 2027-01-02:** Removing `existing` and `network` from the approval list in `workflow/skills/goat-debug/SKILL.md` failed a test that protects the list from `source, configuration` onward. I had searched the tests for a phrase starting with `existing`, which that test does not contain, so the search found nothing. The list kept `network`, and a short exception now covers the one permitted run. Search for the words that stay as well as the words you remove. `test/contract/skill-hardening-skills-1.test.ts` (search: "applies repository authority to goat-debug diagnostic mutations").
+
+- **Recurrence 2027-01-02:** Adding `Pasted text` to the target list in `workflow/skills/goat-clarity/SKILL.md` broke the parser described in the second 2026-12-31 entry below. It accepts only `/goat-clarity` command rows, and the quality prompt states how many there are. The skill's own contract test had passed, and the index had returned this lesson, but I did not open it. Moving the words into the next sentence fixed it. Before adding, removing or reordering rows in a skill's list, run every test that reads that list. `test/unit/quality-report-contract.test.ts` (search: "matches goat-clarity's declared target-selector count").
+
+- **Recurrence 2026-12-31:** Shortening the local Quick intake removed the instruction to cite the index blob for staged changes and the working file for unstaged changes. The Git delta contract failed. Restoring the sentence preserved that distinction and passed the skill word limit. `test/contract/skill-hardening-security-1.test.ts` (search: "covers versioned application and agentic threats plus every Git delta state"). During the folder retry, the policy contract also caught a shortened condition for an unresolved trusted base. Restoring its wording brought the same 112 tests back to green within the word limit. See the same test file (search: "binds goat-security policy exceptions and scanners to trusted authorities").
+
+- **Recurrence 2026-12-31:** The focused guidance tests passed after I shortened the Clarity selector heading, but the full suite failed because `test/unit/quality-report-contract.test.ts` (search: "goat-clarity target forms must stay parseable") extracts the supported targets after `Accept one target form:`. Search the full test tree before trimming headings and keep parsed labels intact.
+
+- **Recurrence 2026-12-31:** I inserted capture suggestions at the end of `workflow/skills/goat-qa/references/scenario-files.md` instead of under `Before Approval`. The section check in `test/contract/goat-qa-execution.test.ts` (search: "lets a tester approve scenarios from the chat reply alone") failed even though the words were present. Anchor insertions to an adjacent list item and check the owning section before syncing copies.
+
+- **Recurrence 2026-12-31:** A disposable Clarity draft fit the word limit but shortened a required instruction. Restoring just that phrase cleared the failed contract and put the draft one word over budget. Run the wording and size checks together before starting trials. See `test/contract/skill-hardening-clarity.test.ts` (search: "run required project gates and applicable focused checks") and `test/contract/skill-hardening-contracts.test.ts` (search: "functional skills stay within the 2500-word cap").
+
+- **Recurrence 2026-12-28:** Adding the web UI route as a separate group passed the playbook tests but broke the group count in `test/unit/manifest.test.ts` (search: "owns the existing shared instruction-parity phrase contract"). Before adding a manifest group, search tests for the collection name and check how the reader groups it. In `src/cli/audit/check-drift.ts` (search: "function compareInstructionParity"), the audit checks each phrase independently. The existing playbook group could cover both the new trigger and its path.
+- **Recurrence 2026-12-22:** I added 44 lines of wording tests to a file with room for three, so it passed the 1,000-line limit in `.gruff-ts.yaml` (search: `size.file-length`). Count the file's lines before drafting. Sharing one helper for repeated file reads restored the limit without changing an assertion. `test/contract/command-phrases.test.ts` (search: `function readProjectFile`).
 - **Recurrence 2026-12-18:** I added provenance to the middle of `Keep every lead in the JSON` in `workflow/skills/playbooks/gitleaks.md` and its installed copy. Both failed the shared comparison check in `test/unit/playbook-contract.test.ts` (search: `never reads a missing lead as a fix`). Check shared assertions as well as the scanner's own tests. Put the provenance requirement in a separate sentence.
 - **Recurrence 2026-11-29:** The agent reported a skill reference's `description:` frontmatter as an inconsistency and removed it. A contract requires that line through a regular expression, so a literal search for the removed text found no pin and the focused contract suite failed. Before deleting a line, search the test tree for the file's path and read every assertion on that file; a regular-expression pin need not contain the literal text it matches. Evidence: `test/contract/skill-hardening-skills-1.test.ts` (search: `The discovery pointer must name reduction`) and `workflow/skills/goat-debug/references/diagnostic-techniques.md` (search: `description: "Progressive ranking`).
 - **Recurrence 2026-11-28 (PR #71):** Changing installer advice to a release-pinned npm command left both direct-Bash decisions-guide assertions expecting `goat-flow install`. Slow shard 5/6 failed on both paths, and a focused local replay reproduced both failures. Search the old invocation across integration tests when command guidance changes. Run the affected slow suite and assert the running release, target and provider. Evidence: `src/cli/installer/apply.ts` (search: `decisions guide ownership requires the public CLI`) and `test/integration/setup-install-decisions-readme.test.ts` (search: `refuses direct Bash before mutation when an inherited guide exists`).
@@ -88,12 +102,12 @@ Read Markdown helper signatures before calling them; a setup exception is not ev
 
 - **Recurrence 2026-09-08:** Clarity owner delegation missed public-reader assertions and the explicit selector exception in `docs/skills.md`; the
   optional catalogue rewrite was rewound. `test/contract/skill-hardening-clarity.test.ts` (search: `keeps the reference manifest and public documentation aligned`)
-  caught the mismatch. `stats --check` also caught a historical pointer to `workflow/skills/goat-clarity/SKILL.md` (search:
-  `Added-test dispositions`); retain semantic anchors beside delegated owners and inspect every consumer before deleting its text.
+  caught the mismatch. `stats --check` also caught a historical pointer to `Added-test dispositions` in
+  `workflow/skills/goat-clarity/SKILL.md` at `65c0c399`. Retain semantic anchors beside delegated owners and inspect every consumer before deleting its text.
 
 - **Recurrence 2026-09-09:** The clarity dependency case passed a path to a helper that requires Markdown text and a source label. The missing-heading
   setup exception did not test the intended rule. Correct arguments exposed the actual missing instruction before guidance changed.
-  `test/contract/skill-hardening.helpers.ts` (search: `readMarkdownSubsection`), `test/contract/skill-hardening-clarity.test.ts` (search: `uses
+  `test/contract/skill-hardening.helpers.ts` (search: `readMarkdownSubsection`), `test/contract/skill-hardening-clarity-proof.cases.ts` (search: `uses
   drift-safe selector inventories and content identity`).
 
 - **Recurrence 2026-09-09:** A claimed complete critique fixture omitted its second-pass prompt and clean marker. One original-loaded reader

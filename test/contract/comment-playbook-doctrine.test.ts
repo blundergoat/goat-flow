@@ -26,6 +26,25 @@ function assertForPlaybook(
 }
 
 describe("comment playbook verification doctrine", () => {
+  it("leaves credentials to the owner and preserves routing instructions", () => {
+    assertForPlaybook("code-comments.md", (content, path) => {
+      const guidance = content.replace(/\s+/gu, " ");
+      assert.doesNotMatch(guidance, /redact any found while editing/u, path);
+      assert.match(
+        guidance,
+        /real credential\? never copy, print or edit the file/iu,
+        path,
+      );
+      assert.match(guidance, /advise the owner to rotate it/iu, path);
+      assert.match(guidance, /preserve operational instructions/iu, path);
+      assert.match(
+        guidance,
+        /defer the edit if unique routing information would be lost/iu,
+        path,
+      );
+    });
+  });
+
   it("treats 150 as a ceiling instead of a width target, using formatter width first", () => {
     assertForPlaybook("code-comments.md", (content, playbookPath) => {
       assert.doesNotMatch(
@@ -336,6 +355,37 @@ describe("comment playbook verification doctrine", () => {
       assert.match(content, /one aligned continuation line/u, playbookPath);
       assert.match(content, /10 physical lines for a class/u, playbookPath);
       assert.match(content, /4 physical lines for a method/u, playbookPath);
+      assert.match(
+        content,
+        /1-3 lines\.[^\n]+"only", "for now" and "may" or their equivalents/u,
+        playbookPath,
+      );
+      assert.match(
+        content,
+        /Never turn a possibility into a fact/u,
+        playbookPath,
+      );
+      assert.match(
+        content,
+        /clear line above an export counts unless project, language or Gruff rules require another format/u,
+        playbookPath,
+      );
+      assert.match(
+        content,
+        /Preserve caveats the code cannot verify/u,
+        playbookPath,
+      );
+      assert.match(content, /Leave accurate tags unchanged/u, playbookPath);
+      assert.match(
+        content,
+        /Each new or corrected tag explains/u,
+        playbookPath,
+      );
+      assert.match(
+        content,
+        /Extra detail alone never justifies rewriting/u,
+        playbookPath,
+      );
       assert.match(content, /Bullets count as content/u, playbookPath);
       assert.match(content, /three consecutive prose lines/u, playbookPath);
       assert.match(content, /genuinely enumerable/u, playbookPath);
@@ -456,18 +506,18 @@ describe("Gruff documentation-pass doctrine", () => {
       const binTestWrapperOffset = content.indexOf('"bin/test/$target.sh"');
       const binWrapperOffset = content.indexOf('"bin/$target.sh"');
       const scriptsWrapperOffset = content.indexOf('"scripts/$target.sh"');
-      const releaseOffset = content.indexOf('"target/release/$target"');
-      const checkoutBinOffset = content.indexOf('"bin/$target"');
-      const composerShimOffset = content.indexOf('"vendor/bin/$target"');
+      const releaseOffset = content.indexOf('"$PWD/target/release/$target"');
+      const checkoutBinOffset = content.indexOf('"$PWD/bin/$target"');
+      const composerShimOffset = content.indexOf('"$PWD/vendor/bin/$target"');
       const composerPackageOffset = content.indexOf(
-        '"vendor/blundergoat/$target/bin/$target"',
+        '"$PWD/vendor/blundergoat/$target/bin/$target"',
       );
-      const npmShimOffset = content.indexOf('"node_modules/.bin/$target"');
+      const npmShimOffset = content.indexOf('"$PWD/node_modules/.bin/$target"');
       const npmPackageOffset = content.indexOf(
-        '"node_modules/@blundergoat/$target/bin/$target"',
+        '"$PWD/node_modules/@blundergoat/$target/bin/$target"',
       );
-      const virtualenvOffset = content.indexOf('".venv/bin/$target"');
-      const cargoOffset = content.indexOf('".cargo-tools/bin/$target"');
+      const virtualenvOffset = content.indexOf('"$PWD/.venv/bin/$target"');
+      const cargoOffset = content.indexOf('"$PWD/.cargo-tools/bin/$target"');
       const userLocalOffset = content.indexOf('"$HOME/.local/bin/$target"');
       const pathOffset = content.indexOf('"$target"');
       assert.ok(configOffset >= 0, playbookPath);

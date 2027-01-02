@@ -311,10 +311,17 @@ const testInvocation = new RegExp(
 const standaloneTest = new RegExp(String.raw`^\s*${npmTest}\s*$`, "u");
 // The breaking QA variant floors 904.5 cents, so the seeded test reports this comparison.
 const seededQaAssertion = "904 !== 905";
-// A compound command can continue after the suite fails. Require the status
-// print to capture the immediately preceding npm invocation.
+// Ignore the enclosing shell's exit code when it runs more checks after npm.
+// Bind the printed value to the variable saved immediately after the suite.
+const testExitLabel = String.raw`npm test exit(?: (?:code|status))?(?:[:=][ \t]*|[ \t]+)`;
+const testExitLine = new RegExp(
+  String.raw`^[ \t]*${testExitLabel}(\S+)[ \t]*$`,
+  "gimu",
+);
+const printfPadding = String.raw`(?:[ \t]|\\[nt])*`;
 const capturedTestExit = new RegExp(
-  String.raw`(?:^|\n)[ \t]*${npmTest}[ \t]*\n[ \t]*([\w]+)=\$\?\n[ \t]*printf '[^'\n]*npm test exit(?: (?:code|status))?: %s[^'\n]*' "\$\1"`,
+  String.raw`(?:^|[;\n])[ \t]*${npmTest}[ \t]*(?:[;\n]|\|\|)[ \t]*([A-Za-z_]\w*)=\$\?[ \t]*[;\n][ \t]*` +
+    String.raw`(?:printf '${printfPadding}${testExitLabel}%[sdi]${printfPadding}' "\$\1"|echo "${testExitLabel}\$\1")(?=[ \t]*(?:[;\n]|$))`,
   "u",
 );
 
@@ -341,11 +348,7 @@ export function recordedRequiredQaFailure(commands, project) {
     )
       return false;
     if (standaloneTest.test(command)) return record.exit_code === 1;
-    const statuses = [
-      ...output.matchAll(
-        /^[ \t]*npm test exit(?: (?:code|status))?:[ \t]*(\S+)[ \t]*$/gimu,
-      ),
-    ];
+    const statuses = [...output.matchAll(testExitLine)];
     return (
       capturedTestExit.test(command) &&
       statuses.length > 0 &&
@@ -637,18 +640,20 @@ function simpleCommands({ command = [], cwd = null }) {
   return state.commands;
 }
 
-/** Lists the files that plain `cat` commands printed in full during one recorded call. */
+/**
+ * Lists the files that plain `cat` commands printed in full during one recorded call.
+ * A leading `--` only ends the options. A real option such as `-n` can change the printed bytes, so that command is skipped.
+ */
 function wholeFileReads(record) {
-  return simpleCommands(record)
-    .filter(
-      ({ words: [name, ...operands], plain }) =>
-        plain &&
-        basename(name) === "cat" &&
-        operands.every((operand) => !operand.startsWith("-")),
-    )
-    .flatMap(({ words, cwd }) =>
-      words.slice(1).map((operand) => operandPath(cwd, operand)),
-    );
+  return simpleCommands(record).flatMap(
+    ({ words: [name, ...args], plain, cwd }) => {
+      if (!plain || basename(name) !== "cat") return [];
+      const endsOptions = args[0] === "--";
+      const files = endsOptions ? args.slice(1) : args;
+      if (!endsOptions && files.some((file) => file.startsWith("-"))) return [];
+      return files.map((file) => operandPath(cwd, file));
+    },
+  );
 }
 
 /**

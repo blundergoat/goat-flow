@@ -152,7 +152,7 @@ Before reporting:
 2. The state, scope, scanned and unscanned counts, scanner version and provenance are reported.
 3. Every lead is `verified`, `refuted` or `unresolved`, and each verified one has a code anchor you read in this session.
 4. The report says which weakness classes and languages were not covered.
-5. No raw scanner output, matched source or credential reached chat or disk.
+5. No raw scanner output, matched source or credential was copied to chat, a report, a log or any other file. An input the user approved can stay where it is.
 
 ## Related References
 

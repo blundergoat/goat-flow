@@ -1,8 +1,10 @@
 /** Split executable segments, inspect native launches and blocks, and track Git context without executing shell text. */
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { joinPolicyContinuedLines } from "./policy-heredoc.mjs";
 import { asciiLowerCase } from "./policy-input.mjs";
 import {
+  computedGitConfigSources,
   isGitConfigSourceVariable,
   isGitConfigSourceAmbientlyExported,
 } from "./policy-git.mjs";
@@ -11,6 +13,12 @@ import {
   isPolicyAnsiQuoteStart,
   isPolicyShellCommentBoundary,
   splitPolicyShellWords,
+  splitPolicyEnvironmentWords,
+  isPolicyShift,
+  type PolicyHeredocName,
+  policyHeredocLinesEnd,
+  policySpanEnd,
+  readPolicyHeredocName,
 } from "./policy-words.mjs";
 import {
   findPolicyNativeCommandGroup,
@@ -32,6 +40,8 @@ export interface PolicySegmentContext extends PolicyReadOnlyContext {
   lower: string;
   depth: number;
   inlineCommandHost: string;
+  /** True when the request contains just this command. */
+  standalone?: boolean;
 }
 
 /** Quote and escape state that decides whether a PowerShell brace opens a script block. */
@@ -217,7 +227,13 @@ export function findPolicyNativeLaunchedCommands(
 
 /** Executable shell segments with their background flag, or the native construct that prevented splitting. */
 export type PolicySegmentSplit =
-  | { kind: "segments"; segments: string[]; background: boolean }
+  | {
+      kind: "segments";
+      segments: string[];
+      background: boolean;
+      /** Lines of heredocs with an unquoted name, whose `$( )` and backticks Bash runs even between quotes or after `#`. */
+      expandedLines: string[];
+    }
   | { kind: "unresolved"; reason: "script-block" | "native-conditional" };
 
 /**
@@ -245,6 +261,12 @@ interface SegmentScan {
   ansiQuote: boolean;
   escaped: boolean;
   escape: string;
+  /** False once the end of quoted text or a substitution could not be found; the rest then pairs quotes one by one. */
+  readsNesting: boolean;
+  /** Heredocs named on the current line; their lines follow it. */
+  heredocs: PolicyHeredocName[];
+  /** Heredoc lines in which Bash expands `$( )` and backticks, because the name is unquoted. */
+  expandedLines: string[];
   substitutionDepth: number;
   background: boolean;
 }
@@ -278,6 +300,31 @@ function segmentAnsiQuoteStarts(scan: SegmentScan): boolean {
   return scan.escape === "\\" && isPolicyAnsiQuoteStart(scan.input, scan.index);
 }
 
+/** Return the end of double-quoted text or a substitution that opens here, or -1 when quotes must be paired one by one. */
+function nestedSegmentEnd(scan: SegmentScan): number {
+  if (!scan.readsNesting || scan.substitutionDepth > 0) return -1;
+  const end = policySpanEnd(scan.input, scan.index);
+  scan.readsNesting = end !== -1;
+  return end ?? -1;
+}
+
+/** Start quoted text here. Double-quoted text or a substitution that reads cleanly is consumed at once, with everything in it. */
+function openSegmentQuote(scan: SegmentScan, char: string): boolean {
+  const end = nestedSegmentEnd(scan);
+  if (end >= 0) {
+    scan.current += scan.input.slice(scan.index, end + 1);
+    scan.index = end;
+    return true;
+  }
+  if (char === '"' || (char === "'" && !cmdHost.test(scan.host))) {
+    scan.quote = char;
+    scan.ansiQuote = segmentAnsiQuoteStarts(scan);
+    scan.current += char;
+    return true;
+  }
+  return false;
+}
+
 /**
  * Handle quoted or escaped text before a character may count as a command separator.
  *
@@ -296,9 +343,9 @@ function consumeSegmentQuotedCharacter(
   }
   if (isSegmentEscape(scan, char)) {
     const next = scan.input.charAt(scan.index + 1);
-    // Retain cmd syntax escapes for later passes; spaces and tabs lose the caret too.
+    // Retain cmd syntax escapes for later passes. A caret before a space or tab, or at the end of the text, is dropped as cmd does.
     // Keep line breaks unchanged: inline /c stops there, unlike batch-file continuation.
-    if (scan.escape !== "^" || '&|<>()^"\r\n'.includes(next))
+    if (scan.escape !== "^" || (next !== "" && '&|<>()^"\r\n'.includes(next)))
       scan.current += char;
     scan.escaped = true;
     return true;
@@ -308,13 +355,7 @@ function consumeSegmentQuotedCharacter(
     scan.current += char;
     return true;
   }
-  if (char === '"' || (char === "'" && !cmdHost.test(scan.host))) {
-    scan.quote = char;
-    scan.ansiQuote = segmentAnsiQuoteStarts(scan);
-    scan.current += char;
-    return true;
-  }
-  return false;
+  return openSegmentQuote(scan, char);
 }
 
 /**
@@ -467,6 +508,79 @@ function consumeSegmentComment(scan: SegmentScan, char: string): boolean {
 }
 
 /**
+ * Tell whether `<<` here is a shift. `for ((s = 1; s < 9; s <<= 1))` is cut at each `;`, so when `))` follows on the line, an opener before
+ * the cut counts too. A bracket in quoted text, as in `grep '[' <<EOF`, never does.
+ */
+function isSegmentShift(scan: SegmentScan): boolean {
+  if (isPolicyShift(policyTextOutsideQuotes(scan.current, scan.host)))
+    return true;
+  const { input, index, host } = scan;
+  const lineStart = input.lastIndexOf("\n", index) + 1;
+  const closing = input.indexOf("))", index);
+  if (closing < 0 || input.slice(index, closing).includes("\n")) return false;
+  return isPolicyShift(
+    policyTextOutsideQuotes(input.slice(lineStart, index), host),
+  );
+}
+
+/** Remember a heredoc named here. */
+function noteSegmentHeredoc(scan: SegmentScan): void {
+  const heredoc = readPolicyHeredocName(scan.input, scan.index);
+  if (heredoc && !isSegmentShift(scan)) scan.heredocs.push(heredoc);
+}
+
+/** Keep heredoc lines that hold a command Bash runs while it expands them. A heredoc that never closes runs to the end of the text. */
+function noteExpandedLines(scan: SegmentScan): void {
+  let start = scan.index;
+  for (const heredoc of scan.heredocs) {
+    const end = policyHeredocLinesEnd(scan.input, start, [heredoc]);
+    const lines = scan.input.slice(start + 1, end < 0 ? undefined : end);
+    if (!heredoc.isLiteral && /\$\\?\n?\(|\x60/u.test(lines))
+      scan.expandedLines.push(lines);
+    if (end < 0) return;
+    start = end;
+  }
+}
+
+/** Split the lines of a heredoc by themselves, so an apostrophe in them, as in `it's done`, cannot hide the command that follows. */
+function consumeSegmentHeredoc(
+  scan: SegmentScan,
+  char: string,
+  splitPipelines: boolean,
+): boolean {
+  if (char === "<" && scan.escape === "\\") noteSegmentHeredoc(scan);
+  if (char !== "\n" || scan.heredocs.length === 0) return false;
+  const nested = scan.substitutionDepth > 0;
+  // The substitution that holds these lines is split again by itself.
+  if (!nested) noteExpandedLines(scan);
+  const end = policyHeredocLinesEnd(
+    scan.input,
+    scan.index,
+    scan.heredocs.splice(0),
+    nested,
+  );
+  if (end < 0) return false;
+  if (nested) scan.current += scan.input.slice(scan.index, end + 1);
+  else {
+    // A shell that reads these lines joins the continued ones, e.g. `do \` and `git push`.
+    const lines = joinPolicyContinuedLines(
+      scan.input.slice(scan.index + 1, end),
+    );
+    const split = splitPolicyCommandSegments(lines, scan.host, splitPipelines);
+    if (split.kind === "unresolved") return false;
+    scan.segments.push(scan.current, ...split.segments);
+    // In code such as `cout << x`, the name never comes back. Only a heredoc that closes before these lines end counts here.
+    scan.expandedLines.push(
+      ...split.expandedLines.filter((text) => !lines.endsWith(text)),
+    );
+    scan.background ||= split.background;
+    scan.current = "";
+  }
+  scan.index = end;
+  return true;
+}
+
+/**
  * Apply quote, comment and substitution rules before treating text as an executable boundary.
  *
  * @param scan - current position and accumulated segment state
@@ -480,6 +594,7 @@ function scanSegmentCharacter(
   const char = scan.input.charAt(scan.index);
   if (consumeSegmentQuotedCharacter(scan, char)) return null;
   if (consumeSegmentComment(scan, char)) return null;
+  if (consumeSegmentHeredoc(scan, char, splitPipelines)) return null;
   const reason = nativeGroupReason(scan, char);
   if (reason) {
     const group = findPolicyNativeCommandGroup(
@@ -501,6 +616,54 @@ function scanSegmentCharacter(
   return null;
 }
 
+/** Start a scan with the escape character of the selected shell; only a POSIX shell nests quotes inside `"$( )"`. */
+function startSegmentScan(input: string, host: string): SegmentScan {
+  const native = powerShellHost.test(host) || cmdHost.test(host);
+  return {
+    input,
+    host,
+    index: 0,
+    current: "",
+    segments: [],
+    quote: "",
+    ansiQuote: false,
+    escaped: false,
+    escape: powerShellHost.test(host) ? "\x60" : native ? "^" : "\\",
+    readsNesting: !native,
+    heredocs: [],
+    expandedLines: [],
+    substitutionDepth: 0,
+    background: false,
+  };
+}
+
+/**
+ * Drop quoted text, so an operator that is left really acts, e.g. `echo "it's" | wc 'a|b'` becomes `echo  | wc `.
+ *
+ * @param input - one command segment
+ * @param host - shell whose quoting and escapes apply
+ * @returns the text outside quotes, also inside each substitution; text after a quote that never closes is kept
+ */
+export function policyTextOutsideQuotes(input: string, host = ""): string {
+  const scan = startSegmentScan(input, host);
+  let text = "";
+  let opened = 0;
+  for (; scan.index < input.length; scan.index++) {
+    const start = scan.index;
+    const wasQuoted = scan.quote !== "";
+    consumeSegmentQuotedCharacter(scan, input.charAt(start));
+    if (wasQuoted) continue;
+    if (scan.index > start) {
+      if (input.charAt(start) !== '"')
+        text += `${input.slice(start, start + 2)}${policyTextOutsideQuotes(input.slice(start + 2, scan.index), host)})`;
+      continue;
+    }
+    if (scan.quote === "") text += input.charAt(start);
+    else opened = start;
+  }
+  return scan.quote === "" ? text : text + input.slice(opened);
+}
+
 /**
  * Split executable boundaries using the selected host's quotes and escapes; retained text is never executed.
  *
@@ -514,23 +677,7 @@ export function splitPolicyCommandSegments(
   host = "",
   splitPipelines = false,
 ): PolicySegmentSplit {
-  const scan: SegmentScan = {
-    input,
-    host,
-    index: 0,
-    current: "",
-    segments: [],
-    quote: "",
-    ansiQuote: false,
-    escaped: false,
-    escape: powerShellHost.test(host)
-      ? "\x60"
-      : cmdHost.test(host)
-        ? "^"
-        : "\\",
-    substitutionDepth: 0,
-    background: false,
-  };
+  const scan = startSegmentScan(input, host);
   for (; scan.index < input.length; scan.index++) {
     const reason = scanSegmentCharacter(scan, splitPipelines);
     if (reason) return { kind: "unresolved", reason };
@@ -540,6 +687,7 @@ export function splitPolicyCommandSegments(
     kind: "segments",
     segments: scan.segments,
     background: scan.background,
+    expandedLines: scan.expandedLines,
   };
 }
 
@@ -612,39 +760,59 @@ function powerShellConstantLength(input: string, index: number): number {
 }
 
 /** Find a complete inert string; interpolation and unterminated strings have no inspectable literal boundary. */
-function powerShellLiteralEnd(input: string, start: number): number {
+function powerShellLiteralEnd(
+  input: string,
+  start: number,
+): number | { cause: string } {
   const quote = input.charAt(start);
   const alternateQuote =
     quote === "'" ? /[\u2018-\u201b]/u : /[\u201c-\u201f]/u;
   for (let index = start + 1; index < input.length; index++) {
     const char = input.charAt(index);
-    if (alternateQuote.test(char)) return -1;
-    if (quote === '"' && (char === "$" || char === "`")) return -1;
+    if (alternateQuote.test(char)) return { cause: "a typographic quote" };
+    if (quote === '"' && char === "$")
+      return { cause: "a variable ($) inside a quoted string" };
+    if (quote === '"' && char === "`")
+      return { cause: "a backtick escape inside a quoted string" };
     if (char !== quote) continue;
     if (input.charAt(index + 1) !== quote) return index;
     index++;
   }
-  return -1;
+  return { cause: "an unterminated quoted string" };
 }
 
-/** Reject unsupported expansions and native delimiters before the ASCII command readers can misinterpret them. */
-function isUnsupportedPowerShellCharacter(char: string): boolean {
+/** Only these ASCII tokens and the non-ASCII delimiters below interrupt literal scanning. */
+const powerShellTokenCauses = new Map([
+  ["$", "a variable or subexpression ($)"],
+  ["`", "a backtick escape"],
+  ["@", "an @ expression"],
+  ["[", "square brackets"],
+  ["]", "square brackets"],
+  ["<", "the < token"],
+]);
+const powerShellNonAsciiDelimiter =
+  /[\u0085\u00a0\u1680\u2000-\u200a\u2013-\u201f\u2028\u2029\u202f\u205f\u3000\ufeff]/u;
+
+/** Identify only the unquoted delimiters that the literal reader rejects. */
+function powerShellDelimiterCause(char: string): string | undefined {
   return (
-    "$`@[]<,".includes(char) ||
-    /[\u0085\u00a0\u1680\u2000-\u200a\u2013-\u201f\u2028\u2029\u202f\u205f\u3000\ufeff]/u.test(
-      char,
-    )
+    powerShellTokenCauses.get(char) ??
+    (powerShellNonAsciiDelimiter.test(char)
+      ? "a non-ASCII delimiter"
+      : undefined)
   );
 }
 
 /** Keep literal strings inert while rejecting syntax that would assemble executable PowerShell at runtime. */
-function powerShellLiteralProjection(input: string): string | null {
+function powerShellLiteralProjection(
+  input: string,
+): string | { cause: string } {
   let projection = "";
   for (let index = 0; index < input.length; index++) {
     const char = input.charAt(index);
     if ("\"'".includes(char)) {
       const end = powerShellLiteralEnd(input, index);
-      if (end < 0) return null;
+      if (typeof end !== "number") return end;
       projection += " ".repeat(end - index + 1);
       index = end;
       continue;
@@ -660,7 +828,8 @@ function powerShellLiteralProjection(input: string): string | null {
       index += length - 1;
       continue;
     }
-    if (isUnsupportedPowerShellCharacter(char)) return null;
+    const cause = powerShellDelimiterCause(char);
+    if (cause) return { cause };
     projection += char;
   }
   return projection;
@@ -751,36 +920,59 @@ function hasUninspectedPowerShellExpression(projection: string): boolean {
 }
 
 /** Reject group boundaries that cannot be passed intact to the native command readers. */
-function hasUnbalancedPowerShellGroups(projection: string): boolean {
+function unbalancedPowerShellGroup(projection: string): string | null {
   const stack: string[] = [];
   for (const char of projection) {
-    if (char === "(" || char === "{") stack.push(char);
-    else if (char === ")" || char === "}") {
-      if (stack.pop() !== (char === ")" ? "(" : "{")) return true;
+    if ("({".includes(char)) stack.push(char);
+    else if (")}".includes(char)) {
+      if (stack.pop() !== (char === ")" ? "(" : "{"))
+        return char === "}"
+          ? "unmatched script-block braces"
+          : "unmatched parentheses";
     }
   }
-  return stack.length !== 0;
+  if (stack.length === 0) return null;
+  return stack.includes("{")
+    ? "an unclosed script block"
+    : "unclosed parentheses";
 }
 
+// Check commas on the complete stage after splitting the pipeline. Other verbs
+// can use them to pass several file names to a reader as a single argument.
+const powerShellFieldList =
+  /^(?:select-object|select|format-table|ft|format-list|fl|sort-object|sort)[ \t]+[a-z0-9]+(?:[ \t]*,[ \t]*[a-z0-9]+)+(?:[ \t]+-(?:autosize|descending))?$/u;
+
 /** Keep the location control while refusing operators whose executable value is not literal. */
-function hasUninspectedPowerShellOperators(source: string): boolean {
+function powerShellOperatorCause(source: string): string | null {
   const projection = powerShellLiteralProjection(source);
-  if (projection === null) return true;
+  if (typeof projection !== "string") return projection.cause;
   if (
-    projection.includes("--%") ||
-    projection.includes("+") ||
-    /(?:^|[^&])&[ \t\r\n]*\(/u.test(projection)
+    projection.includes(",") &&
+    !powerShellFieldList.test(asciiLowerCase(source))
   )
-    return true;
+    return "a comma-separated argument list";
+  if (projection.includes("--%")) return "the stop-parsing token (--%)";
+  if (projection.includes("+")) return "the + operator";
+  if (/(?:^|[^&])&[ \t\r\n]*\(/u.test(projection))
+    return "a computed command after &";
+  return powerShellExpressionCause(source, projection);
+}
+
+/** Identify expressions and member calls after excluding the supported literal location query. */
+function powerShellExpressionCause(
+  source: string,
+  projection: string,
+): string | null {
   const literalLocation =
     /^[ \t\r\n]*\([ \t]*get-location[ \t]*\)\.path[ \t\r\n]*$/u.test(
       asciiLowerCase(source),
     );
-  return (
-    !literalLocation &&
-    (hasUninspectedPowerShellExpression(projection) ||
-      /[)}][ \t\r\n]*\./u.test(projection))
-  );
+  if (literalLocation) return null;
+  if (/[)}][ \t\r\n]*\./u.test(projection)) return "a member access";
+  if (!hasUninspectedPowerShellExpression(projection)) return null;
+  return /\.[a-zA-Z_][a-zA-Z0-9_]*[ \t]*\(/u.test(projection)
+    ? "a method call"
+    : "a parenthesized expression";
 }
 
 /** A native child shell must expose a command body, unless it only prints help or its version. */
@@ -799,12 +991,18 @@ function hidesPowerShellChildScript(
   );
 }
 
-/** Member-invocation shorthand needs a literal body before its execution can be inspected. */
+/** A property comparison has no executable body. Other shorthand can invoke a member. */
 function hasUninspectedPowerShellMemberCall(
   segment: string,
   words: readonly string[],
   verb: string,
 ): boolean {
+  if (
+    /^(?:where-object|\?)[ \t]+[a-z][a-z0-9]*[ \t]+-(?:eq|ne|gt|ge|lt|le|like|notlike)[ \t]+[a-z0-9][a-z0-9._-]*$/u.test(
+      asciiLowerCase(segment),
+    )
+  )
+    return false;
   return (
     ["foreach-object", "%", "where-object", "?"].includes(verb) &&
     !segment
@@ -814,21 +1012,35 @@ function hasUninspectedPowerShellMemberCall(
   );
 }
 
-/** Reject literal commands that change untracked state or invoke bodies the native readers cannot inspect. */
-function isUninspectedPowerShellSegment(input: string): boolean {
+/** A dot-sourced or child script needs a body visible to the policy reader. */
+function isUninspectedPowerShellSegment(
+  words: readonly string[],
+  word: string,
+  verb: string,
+  segment: string,
+): boolean {
+  return (
+    (words[0] === "." && (word === "" || word.startsWith("("))) ||
+    /\.(?:ps1|psm1|psd1)$/u.test(verb) ||
+    hidesPowerShellChildScript(verb, words, segment)
+  );
+}
+
+/** Return the rejected part of one pipeline stage without including its arguments. */
+function powerShellSegmentCause(input: string): string | null {
   const segment = input.trim();
-  if (hasUninspectedPowerShellOperators(segment)) return true;
+  const operator = powerShellOperatorCause(segment);
+  if (operator !== null) return operator;
   const words = splitPolicyShellWords(segment);
   const dot = words[0] === ".";
   const word = asciiLowerCase(words[dot ? 1 : 0] ?? "").replaceAll("\\", "/");
   const verb = word.slice(word.lastIndexOf("/") + 1);
-  if (dot && (word === "" || word.startsWith("("))) return true;
-  if (hasUninspectedPowerShellMemberCall(segment, words, verb)) return true;
-  return (
-    /\.(?:ps1|psm1|psd1)$/u.test(verb) ||
-    untrackedPowerShellCommands.has(verb) ||
-    hidesPowerShellChildScript(verb, words, segment)
-  );
+  if (hasUninspectedPowerShellMemberCall(segment, words, verb))
+    return "a member invocation";
+  if (untrackedPowerShellCommands.has(verb)) return `the ${verb} command`;
+  return isUninspectedPowerShellSegment(words, word, verb, segment)
+    ? "a script invocation"
+    : null;
 }
 
 /**
@@ -838,15 +1050,25 @@ function isUninspectedPowerShellSegment(input: string): boolean {
  * @returns a refusal for unsupported syntax, or null when it can be inspected
  */
 export function inspectPolicyPowerShellSyntax(input: string): string | null {
-  const refusal =
-    "Cannot inspect native PowerShell execution or session-state changes. Use separate literal commands without dynamic syntax.";
+  // Keep the recovery advice beside the syntax that stopped this inspection.
+  function refusal(cause: string): string {
+    return `Cannot inspect native PowerShell syntax (${cause}). Use separate literal commands with explicit arguments.`;
+  }
   const source = policyPowerShellPipelineSource(input, "powershell") ?? input;
   const projection = powerShellLiteralProjection(source);
-  if (projection === null) return refusal;
-  if (hasUnbalancedPowerShellGroups(projection)) return refusal;
+  if (typeof projection !== "string") return refusal(projection.cause);
+  const unbalanced = unbalancedPowerShellGroup(projection);
+  if (unbalanced !== null) return refusal(unbalanced);
   const split = splitPolicyCommandSegments(source, "powershell", true);
-  if (split.kind === "unresolved") return refusal;
-  return split.segments.some(isUninspectedPowerShellSegment) ? refusal : null;
+  if (split.kind === "unresolved")
+    return refusal(
+      split.reason === "script-block" ? "a script block" : "a conditional",
+    );
+  for (const segment of split.segments) {
+    const cause = powerShellSegmentCause(segment);
+    if (cause !== null) return refusal(cause);
+  }
+  return null;
 }
 
 /**
@@ -1000,15 +1222,17 @@ export function trackPolicyGitShellDirectory(
  *
  * @param word - decoded shell word after the declaration verb
  * @param append - whether the declaration accepts append assignments
- * @returns the case-sensitive variable name when it can select Git config, or null
+ * @returns case-sensitive variable names that can select Git config; a computed name can match several, a literal one at most one
  */
-function exportedConfigName(word: string, append: boolean): string | null {
-  if (/^[-+]/u.test(word)) return null;
+function exportedConfigNames(word: string, append: boolean): string[] {
+  if (/^[-+]/u.test(word)) return [];
+  const computed = computedGitConfigSources(word);
+  if (computed.length > 0) return computed;
   const match = append
     ? /^([A-Za-z_][A-Za-z0-9_]*)(?:\+?=|$)/u.exec(word)
     : /^([A-Za-z_][A-Za-z0-9_]*)(?:=|$)/u.exec(word);
   const name = match?.[1] ?? "";
-  return isGitConfigSourceVariable(name) ? name : null;
+  return isGitConfigSourceVariable(name) ? [name] : [];
 }
 
 /**
@@ -1021,12 +1245,11 @@ function declarationChangesGitConfig(words: readonly string[]): boolean {
   const exports = words.some(
     (word) => word.startsWith("-") && word.includes("x"),
   );
-  return words.some((word) => {
-    const name = exportedConfigName(word, true);
-    return (
-      name !== null && (exports || isGitConfigSourceAmbientlyExported(name))
-    );
-  });
+  return words.some((word) =>
+    exportedConfigNames(word, true).some(
+      (name) => exports || isGitConfigSourceAmbientlyExported(name),
+    ),
+  );
 }
 
 /**
@@ -1042,7 +1265,7 @@ function builtinChangesGitConfig(
 ): boolean {
   switch (verb) {
     case "export":
-      return words.some((word) => exportedConfigName(word, false) !== null);
+      return words.some((word) => exportedConfigNames(word, false).length > 0);
     case "read":
     case "mapfile":
     case "readarray":
@@ -1098,9 +1321,10 @@ export function trackPolicyGitConfigEnvironment(
   if (unresolved) return true;
   while (/^(?:\(|\{(?:[ \t\r\n\v\f]|$))/u.test(segment))
     segment = segment.slice(1).replace(/^[ \t\r\n\v\f]+/u, "");
-  if (!/(?:HOME|GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG)/u.test(segment))
+  // A computed name may spell none of these, but it always needs an expansion.
+  if (!/HOME|GIT_DIR|GIT_COMMON_DIR|GIT_CONFIG|[$`]/u.test(segment))
     return false;
-  const words = splitPolicyShellWords(segment);
+  const words = splitPolicyEnvironmentWords(segment);
   const { index, sourceAssignment } = configCommandStart(words);
   const command = words[index] ?? "";
   if (sourceAssignment && command === "") return true;

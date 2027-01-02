@@ -1,6 +1,6 @@
 ---
 name: goat-qa
-description: "Use when running existing tests, evaluating coverage gaps, planning test strategy, assessing testing risk for code changes, or verifying that an applied fix works."
+description: "Use when running existing tests, evaluating coverage gaps, planning test strategy, planning or running manual tests of a change, assessing testing risk for code changes, or verifying that an applied fix works."
 goat-flow-skill-version: "1.22.0"
 ---
 # /goat-qa
@@ -17,7 +17,7 @@ goat-qa maps risk to coverage. In Standard mode it also runs the target project'
 ## Boundary Commands
 
 - **NEVER:** Write or edit tests or application code, generate test code, review code, or certify merges.
-- **ALWAYS:** In every mode, report each check run with its actual result and include Verification Integrity. For coverage, map risks to the tests you read and assign tiers.
+- **ALWAYS:** In every mode, report each check run with its actual result and what stays unverified. Full reports include Verification Integrity. For coverage, map risks to the tests you read and assign tiers.
 - **DEFER TO:** `/goat-debug` for new failures and their root cause, `/goat-review`, `/goat-plan`, or the dispatcher.
 
 | Excuse | Reality |
@@ -29,7 +29,7 @@ goat-qa maps risk to coverage. In Standard mode it also runs the target project'
 
 | Level | Meaning |
 |-------|---------|
-| NONE | No current automated assertion or documented run found after a bounded search; unexecuted plans stay NONE |
+| NONE | No applicable active test or documented run found after a bounded search; unexecuted plans stay NONE |
 | STRUCTURAL | Imports, constructs, snapshots, or collaborator choreography only - no behaviour assertion |
 | PARTIAL-BEHAVIOURAL | Happy path or narrow behaviour only; error/edge paths untested |
 | BEHAVIOURAL | Meaningful output, side-effect, error-path, or invariant coverage |
@@ -45,7 +45,7 @@ Assign one tier per risk/coverage pair in Standard and Audit.
 | MEDIUM | High-value | High-value | High-value | Defer |
 | LOW | Defer | Defer | Defer | Defer |
 
-Standard maps Blocking to Must test, High-value to Should test, and Defer to Safe to skip. Audit uses the matrix labels directly. Unexecuted plans stay NONE (CRITICAL stays Blocking / Must test) as separate pending work; documented runs credit only exercised behaviour (partial stays PARTIAL-BEHAVIOURAL, never untested siblings).
+Standard maps Blocking to Must test, High-value to Should test, BEHAVIOURAL Defer to Already covered, and other Defer to Safe to skip. Audit uses the matrix labels directly. Unexecuted plans stay NONE (CRITICAL stays Blocking / Must test) as separate pending work; documented runs credit only exercised behaviour (partial stays PARTIAL-BEHAVIOURAL, never untested siblings).
 
 ## Test Selection Contract
 
@@ -69,7 +69,7 @@ Before every gated or final output, re-read the evidence for each candidate and 
 - `kill as false positive` - current evidence disproves the candidate, so exclude it from gaps and recommendations.
 - `keep with named missing evidence` - the available evidence cannot settle the candidate; keep it `UNRESOLVED` and name the next check.
 
-Preserve every killed candidate under `Refuted Candidates`: claim, exclusion reason, evidence quality/method/summary, nullable file/line, and any command, exit, or excerpt. Static evidence cites file and semantic anchor; runtime/mixed evidence names command and exit. Write `None` when empty. Never promote killed candidates into gaps or recommendations.
+Keep every killed candidate for the full report's `Refuted Candidates`: claim, exclusion reason, evidence quality/method/summary, nullable file and semantic anchor, and any command, exit, or excerpt. Static evidence cites file and semantic anchor; runtime/mixed evidence names command and exit. Write `None` when empty. Never promote killed candidates into gaps or recommendations.
 
 ## Step 0 - Intake
 
@@ -86,9 +86,11 @@ Preserve every killed candidate under `Refuted Candidates`: claim, exclusion rea
 
 **Depth mapping:** Regression Guard reads cited evidence plus code/tests. Scope semantics outrank dispatcher depth.
 
+Before selecting web UI checks, read `.goat-flow/skill-docs/playbooks/ui-ux-design.md` for journeys and recovery. Respect no-run limits.
+
 **Gather:** scope, existing test plan, audience.
 
-**Standard Scope-Size Gate:** Count changed files before deep analysis. Above 20 files or 3000 changed lines, rank a load-bearing/interface slice; proceed after confirmation.
+**Standard Scope-Size Gate:** Count changed files before deep analysis. Above 20 files or 3000 changed lines, rank by impact and continue on a named slice, or the user's scope. "Every" below then means every one in that slice. Report the rest as unverified and the result as partial.
 
 **Footgun check:** Run the preamble's target-area learning-loop retrieval. Emit matches or an explicit miss; never broad-load a bucket.
 
@@ -117,9 +119,6 @@ For each CRITICAL/HIGH change, trace callers, consumers, user-visible flows, dow
 
 **Output: Change Risk Map**
 
-| File | Lines Changed | What Changed (plain English) | Risk | Blast Radius | User-Visible Impact |
-|------|-------------|---------------------------|------|-------------|-------------------|
-
 **CHECKPOINT:** "Risk map complete. [N] CRITICAL, [M] HIGH risk changes. Proceeding to gap analysis."
 
 ## Phase 2 - Gap Analysis
@@ -139,7 +138,7 @@ For CRITICAL items with no coverage, annotate why: new path / missed coverage on
 
 Map each expectation to its code path. Intent-code gaps are undertested-risk candidates.
 
-**BLOCKING GATE (auto-released on explicit test-plan intent):** Run Existing-Test Execution and the Candidate Disproval Pass, then present gap analysis, test results, Refuted Candidates, and Verification Integrity. Ask "Continue to Phase 3, or adjust first?" unless the invocation explicitly requested what to test or a test plan; then treat it as a CHECKPOINT and continue. Reserve diagrams for Phase 3, then suggest `/goat-plan`.
+**BLOCKING GATE (auto-released on explicit test-plan intent):** Run Existing-Test Execution and the Candidate Disproval Pass. For a person, send the Short Reply from `references/output-templates.md` and ask once: full evidence, a testing plan, or adjust first? Headless runs get the full Phase 2 report and still stop here. An explicit request for a test plan or what to test, or a sub-agent run, makes this a CHECKPOINT: continue. After the plan, offer to write its tests outside this skill. Suggest `/goat-plan` only when that work needs several milestones.
 
 **Illustrative scenario - input/output shape only; never evidence.**
 
@@ -147,14 +146,15 @@ Map each expectation to its code path. Intent-code gaps are undertested-risk can
 
 ## Phase 3 - Targeted Testing Plan
 
-Order recommendations by risk. For human steps, follow [Steps for Human Testers](references/manual-testing.md#steps-for-human-testers).
+For human steps, follow [Steps for Human Testers](references/manual-testing.md#steps-for-human-testers).
 
 **Must test (matrix Blocking):** value-gated recommendations with dispositions, what breaks, and grounded effort estimate; if effort is unknown, write `unknown - needs harness/project context`
 **Should test if time allows (matrix High-value):** same record, lower priority
-**Safe to skip this round (matrix Defer):** name considered areas, disposition, and why they can wait
+**Already covered (BEHAVIOURAL Defer, any risk):** name the covering test, disposition, and any required check still to run
+**Safe to skip this round (other matrix Defer):** name considered areas, disposition, and why they can wait
 **Misaligned effort:** assign an evidence-backed existing-test disposition; do not turn mismatch into deletion authority
 
-**CHECKPOINT:** "Targeted testing plan ready. Want a flow diagram for any CRITICAL item?"
+**CHECKPOINT:** "Targeted testing plan ready."
 
 ---
 
@@ -173,7 +173,7 @@ If unsure, ask before A1.5.
 
 ### A1.5 - Scope-Size Gate
 
-Count files before deep analysis. Above 20 files, rank a load-bearing/interface slice; proceed after confirmation.
+Count files before deep analysis. Above 20 files, follow the Standard gate's slice and partial-result rules.
 
 ### A2 - Inventory and Risk Ranking
 
@@ -194,7 +194,7 @@ File role sets inspection priority, not risk. Assign risk from each named behavi
 For each in-scope file:
 1. Inventory named behaviours/invariants with a code anchor and risk before coverage; CRITICAL/HIGH/MEDIUM inventory must be exhaustive.
 2. Create one row per named behaviour; files may have multiple rows/labels.
-3. Search all tests, documented runs, and exported-symbol references. No assertion or documented run → coverage `NONE`; note unexecuted plans separately.
+3. Search all tests, documented runs, and exported-symbol references. No applicable active test or documented run → coverage `NONE`; import or construction alone is STRUCTURAL; skipped tests earn no credit; note unexecuted plans separately.
 4. Read matches; classify assertions for that behaviour. Mock choreography stays STRUCTURAL and skipped real boundaries stay explicit.
 
 A file summary cannot promote a row. BEHAVIOURAL applies only to the named behaviour/invariant actually asserted.
@@ -212,9 +212,9 @@ Rank each behaviour row by `Risk × uncovered fraction` within its matrix tier: 
 
 **Illustrative scenario - input/output shape only; never evidence.**
 
-**Worked Audit example:** Read tests, not filenames: integration coverage can make a file PARTIAL-BEHAVIOURAL. Classify `<target-project>/src/content-check.ts` as NONE only after checking unit, integration, and exported-symbol references.
+**Worked Audit example:** Read tests, not filenames: integration coverage can make a behaviour PARTIAL-BEHAVIOURAL. Classify a behaviour in `<target-project>/src/content-check.ts` as NONE only after checking unit, integration, and exported-symbol references.
 
-**BLOCKING GATE:** Run the Candidate Disproval Pass, then present the gap report and Refuted Candidates. Wait for human decision before generating a testing plan response. Create no plan file unless separately approved. After approval, preserve the A4 tiers in the Audit post-gate template in `references/output-templates.md`.
+**BLOCKING GATE:** Run the Candidate Disproval Pass, then present the gap report and Refuted Candidates. Wait for human decision before generating a testing plan response. Create no plan file unless separately approved. After approval, preserve the A4 tiers in the Audit post-gate template in `references/output-templates.md`. After that plan, offer to write its tests as Phase 2 does.
 
 ## Regression Guard Mode
 
@@ -223,14 +223,10 @@ After a verified fix, cite its source; define the human-readable invariants; com
 ## Constraints
 
 - Coverage analysis MUST assess gaps in BOTH directions against manual plans and tests. Report undertested risks and misaligned effort, or `none found`.
-- MUST use the declared mode's priority tiers: Standard uses "must test / should test / safe to skip"; Audit uses "Blocking / High-value / Defer"
-- MUST include Verification Integrity section
-- MUST run the Candidate Disproval Pass before every gated or final output and preserve killed candidates under Refuted Candidates
-- MUST apply the preamble's Proof Gate to every claim made in the gap analysis or testing plan.
-- MUST apply `test-selection.md` before recommending an addition or an existing-test change; priority never substitutes for disposition
-- If flow diagrams are requested, use Mermaid flowcharts (8-15 nodes, happy path first, annotate gap status per node).
+- Use the declared mode's matrix labels: Standard as mapped above; Audit uses "Blocking / High-value / Defer"
+- Apply the preamble's Proof Gate to every claim made in the gap analysis or testing plan.
 - MUST defend zero-gap results explicitly: state what was checked and why no gaps surfaced. Zero gaps without justification is an error condition, not a clean bill.
 
 ## Output Format
 
-After analysis, read `references/output-templates.md` and select only the template matching the mode and gate reached. Do not load the reference during intake; the phase bodies above define analysis and gate behaviour.
+After analysis, read `references/output-templates.md` and select only the template matching the mode and gate reached. Do not load the reference during intake.

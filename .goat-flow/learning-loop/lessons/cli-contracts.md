@@ -1,6 +1,6 @@
 ---
 category: cli-contracts
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-27
 ---
 
 **Scope:** The CLI's own surface contract - parser headroom before refactoring, omission tests for required choices, path-argument shapes, output shape across one and many selections, and what an id-based comparison actually compares. Cooperation between separately-correct components is [integration-verification.md](integration-verification.md).
@@ -148,9 +148,10 @@ last_reviewed: 2026-12-15
 **Decision changed:** Test valid, invalid, omitted, and explicit fallback forms; preserve invocation shape when omission selects a fallback.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
-**Incident count:** 6 | **Latest occurrence:** 2026-09-05
+**Incident count:** 7 | **Latest occurrence:** 2026-12-23
 
 **Prevention:** Add omission RED tests before implementation.
+When one rule reads two fields, test each field both missing and unreadable, and check that no message asks for a line the user already has.
 Exercise a missing option argument through the CLI process as well as the parser: a raw parser exception can select the fatal exit instead of the promised usage exit.
 Required values must fail when absent; optional transport metadata must be omitted rather than converted to a new sentinel value.
 When the parser maps omission to a fallback, test omitted and explicit fallback forms separately.
@@ -169,10 +170,6 @@ Evidence anchors: `src/cli/cli-parser.ts` (search: `parseHookScenarioArg`), `src
 
 **Recurrence 2026-08-01 (relationship order):** A Claude/reporting-only relationship was added ahead of the owner relationship. The first missing-owner fixture omitted `accessMode`, so it exercised the new mode guard instead of the intended owner guard; `src/cli/server/decoders.ts` (search: `is supported only for Claude reporting sessions`) owns that earlier relationship.
 
-A second incident added a required quality-report owner whenever staged draft capture is enabled. The first retry implementation forwarded an absent owner as explicit `null`, and the existing retry contract caught the changed payload shape during VERIFY.
-
-A third incident added a Claude/reporting-only relationship ahead of the owner relationship. The first missing-owner fixture omitted `accessMode`, so it exercised the new mode guard instead of the intended owner guard.
-
 **Recurrence update (2026-08-22):** The first contextual-help GREEN rendered `menu` help for global `--help`.
 The parser deliberately normalizes that request to the fallback `menu` command.
 Command-topic tests passed, but the existing root-help contract failed.
@@ -190,6 +187,8 @@ Evidence: `src/cli/help.ts` (search: `Structural failures exit 1`) and `test/uni
 
 **Recurrence 2026-09-05:** The first `--max-active` implementation validated supplied values, but a missing argument raised Node's raw option error and the CLI exited 1. The process-level omission test required exit 2. `src/cli/cli-parser.ts` (search: `parseCLITokens`) now translates this option-value error into `CLIError`; other option errors retain their existing behavior. The reproduction in `test/unit/config-reader.test.ts` (search: `rejects the cap on export, every timing action, and non-plan commands`) passed after that correction.
 
+**Recurrence 2026-12-23:** `plans check` told authors to add a forecast basis that was already in the file. I fixed that for a missing estimate and tested only the missing form. An unreadable estimate or basis still gave the wrong message, which I found on rereading the diff. The parser now decides, because only it knows whether the line is there. Evidence: `src/cli/plans-effort.ts` (search: `function warnAboutMissingBasis`) and `test/unit/plans-check-forecast.test.ts` (search: `does not ask for a second basis`).
+
 **Root cause:** I treated omitted/defaulted fields as harmless while testing one relationship.
 An earlier relationship could still reject the same payload first.
 The same assumption erased the difference between an omitted command and an explicitly selected fallback command.
@@ -203,9 +202,9 @@ The same assumption erased the difference between an omitted command and an expl
 **Trigger phase:** VERIFY
 **Incident count:** 1 | **Latest occurrence:** 2026-08-09
 
-**Prevention:** When a documented command selects optional files, execute its literal body with one, many, and zero inputs. Require explicit path-labelled output when users need to identify the source, and require a named failure for empty selection. Evidence: `test/unit/playbook-contract.test.ts` (search: `runs the documented registration command in a consumer checkout`).
+**Prevention:** When a documented command selects optional files, execute its literal body with one, many, and zero inputs. Require explicit path-labelled output when users need to identify the source, and require a named failure for empty selection. Evidence: `test/integration/preflight-deny-policy.test.ts` (search: `requires complete canonical runtime in the documented verification command`) runs a guide's literal command this way.
 
-**What happened:** Present-file selection fixed hook-registration exit handling, but the first GREEN run passed only one consumer config to `rg`. Ripgrep then omitted the filename, so users saw the matching line without knowing which registration file supplied it; the focused suite reported 8/9 until `--with-filename` made single- and multi-file output consistent.
+**What happened:** Present-file selection fixed hook-registration exit handling, but the first GREEN run passed only one consumer config to `rg`. Ripgrep then omitted the filename, so users saw the matching line without knowing which registration file supplied it; the focused suite reported 8/9 until `--with-filename` made single- and multi-file output consistent. The guide now uses `goat-flow hooks list` instead of that search.
 
 **Root cause:** The command relied on ripgrep's input-count-dependent filename default while its output was evidence about file ownership.
 
@@ -221,7 +220,7 @@ The same assumption erased the difference between an omitted command and an expl
 **Merged:** 2026-09-05 - moved here from `.goat-flow/learning-loop/lessons/test-snapshots.md`; this is a command output-shape contract, which this bucket owns.
 
 **Prevention:** Evaluate fallback messages from their owning result lanes, or emit them before unrelated diagnostics join the report. Pair every new
-advisory lane with existing empty-input and legacy-output contracts. Evidence anchors: `src/cli/plans-check.ts` (search: `No effort rows and no errors`),
+advisory lane with existing empty-input and legacy-output contracts. Evidence anchors: `src/cli/plans-check.ts` (search: `No estimates and no errors`),
 `test/unit/plans-check-forecast.test.ts` (search: `default mode preserves legacy plans`), and `test/unit/plans-check.test.ts` (search: `single info line`).
 
 **What happened:** The change appended plain-language warnings to `plans check` before testing whether a legacy plan had no effort report. The warnings made
@@ -263,7 +262,7 @@ array without changing the plan's effort state.
 
 **Evidence:** `src/hooks/deny-dangerous/patterns-paths.mts` (search: `keyMaterialPathTouch`) preserves dotAll for that filename rule. `test/unit/hook-policy-paths.test.ts` (search: `private\nname.key`) retains both reproduced operands beside ordinary key files and query-data controls.
 
-**Recurrence 2026-10-21:** The post-turn scanner port copied three `grep -E` patterns without dotAll. A carriage return before a tracked AWS key or private-key header, or between an untracked credential label and its `_sk-` token, was blocked by Bash and passed by Node. Two code reviews caught the tracked-token case before commit, and differential probes found the other two. All three patterns carried the `s` flag at the time. The 2026-11-08 scanner rewrite removed the labelled-token regex: content splits on `\n` only, so a carriage return stays inside the line, the API-token label check is positional in `src/hooks/post-turn/scanner.mts` (search: `reportFirstRealApiToken`), and the private-key header matches explicit `\r` separators (search: `const PRIVATE_KEY =`). The three carriage-return cases in `test/integration/post-turn-safety-hook-scanning.test.ts` (search: `after a carriage return`) still pass.
+**Recurrence 2026-10-21:** The post-turn scanner port copied three `grep -E` patterns without dotAll. A carriage return before a tracked AWS key or private-key header, or between an untracked credential label and its `_sk-` token, was blocked by Bash and passed by Node. Two code reviews caught the tracked-token case before commit, and differential probes found the other two. All three patterns carried the `s` flag at the time. The 2026-11-08 scanner rewrite removed the labelled-token regex: content splits on `\n` only, so a carriage return stays inside the line, the API-token label check is positional in `src/hooks/post-turn/scanner.mts` (search: `reportFirstRealApiToken`), and the private-key header matches explicit `\r` separators in `src/hooks/post-turn/binary.mts` (search: `const PRIVATE_KEY =`). The three carriage-return cases in `test/integration/post-turn-safety-hook-scanning.test.ts` (search: `after a carriage return`) still pass.
 
 ---
 
@@ -300,15 +299,17 @@ array without changing the plan's effort state.
 **Status:** active | **Created:** 2026-12-09 | **Evidence:** ACTUAL_MEASURED
 **Decision changed:** Before changing a guard, message or prompt line for the case in front of you, list every caller and variant that reaches it and check each one against the new behaviour.
 **Trigger phase:** ACT | **Caught at:** VERIFY
-**Incident count:** 3 | **Latest occurrence:** 2026-12-09
+**Incident count:** 4 | **Latest occurrence:** 2026-12-27
 
-**Prevention:** A change made for one case reaches every caller of the same code. Before editing, search the source for callers and the tests for uses of the changed input or text. Check each variant against the new behaviour. Where one differs, give it its own wording and its own test; a test that lists specific forbidden phrases does not catch a new phrase.
+**Prevention:** Search for callers and tests that use the changed text or input. Run the owning suites, including slow tests. Give each distinct outcome its own wording and assertion.
 
-**What happened:** `quality --mode process` and `--mode skills` started refusing a folder that is not the goat-flow checkout. The new focused test and the quality suites passed. The full `npm test` run then failed one integration test that ran `quality prompt <temporary folder> --mode skills` to check that saved peer claims reach the prompt. Its fixture report already declared `scope: "framework-self"`, but the temporary folder had no goat-flow `package.json`.
+**What happened:** The new checkout check for `quality --mode process` and `--mode skills` passed focused tests. In `npm test`, the saved peer claims fixture declared `scope: "framework-self"` but lacked goat-flow's `package.json`, so `quality prompt` refused its temporary folder.
 
 **Recurrence 2026-12-09:** I reworded the closing reminder of the agent-setup quality prompt to name the bounded saver. Dashboard-launched sessions receive the same reminder, and their prompt forbids running a saver command. Every suite passed, because the staged-prompt test listed specific saver phrases and the new one was not among them. A later re-read of the diff found it.
 
 **Recurrence 2026-12-09:** I changed a Git error inside a repository from "non-Git workspace" to a failed Git check. Configured scan roots share that result, so a broken child repository lost its name from the message, and the repair told the user to run Git in the project root, where it only prints "not a git repository".
+
+**Recurrence 2026-12-27:** A warning about rewriting inherited hooks replaced the byte-stability guarantee for version-only installs. The slow suite caught it in `test/integration/setup-install-upgrade-1150.test.ts` (search: "discloses a config version migration").
 
 **Fix and evidence:** `src/cli/quality/quality-command.ts` (search: `assertFrameworkModeTarget`) owns the refusal. `test/integration/quality-history-ownership.test.ts` (search: `passes saved peer claims through the CLI prompt entrypoint`) now writes the framework's package name, matching its report. `src/cli/prompt/compose-quality-static-sections.ts` (search: `Persist the JSON report only as`) names the report section and no saver; `test/unit/quality-report-contract.test.ts` (search: `staged variant still names the bounded saver`) fails on any saver mention. `src/cli/server/hook-registrar.ts` (search: `SCAN_ROOT_GIT_CHECK_ISSUE_PREFIX`) names the scan root; `test/unit/hook-registrar-surfaces.test.ts` (search: `names the configured scan root whose Git check failed`) covers it.
 

@@ -4,7 +4,9 @@
  * Consumes the live `SharedFacts` pipeline - no second on-disk read path and no persisted derived counts.
  * `--check` mode reuses the same report data to decide pass/fail, so CI and the human-readable report never disagree.
  */
+import { posix } from "node:path";
 import { DECISION_META_FILES } from "../facts/shared/decision-files.js";
+import { REVIEW_AGE_LIMIT_DAYS } from "../facts/shared/learning-loop-common.js";
 import type {
   SharedFacts,
   BucketFreshness,
@@ -70,7 +72,8 @@ interface StatsWarning {
     | "decision-metadata"
     | "empty-learning-loop"
     | "index-missing"
-    | "memory-quality";
+    | "memory-quality"
+    | "review-age";
   message: string;
 }
 
@@ -394,8 +397,8 @@ function collectFindings(section: BucketSection): StatsFinding[] {
       ) {
         continue;
       }
-      // Invalid date syntax gets a dedicated rule so users can find the exact formatting repair.
-      if (/invalid last_reviewed format/.test(diagnosticMessage)) {
+      // An invalid date gets a dedicated rule so users can see what is wrong with it.
+      if (/invalid last_reviewed/.test(diagnosticMessage)) {
         findings.push({
           file: section.path,
           rule: "invalid-last-reviewed",
@@ -457,6 +460,67 @@ function collectWarnings(section: BucketSection): StatsWarning[] {
       message: `${bucket.path}: ${bucket.sizeBytes} bytes leaves ${BUCKET_SIZE_WARN_BYTES - bucket.sizeBytes} bytes before the ${BUCKET_SIZE_WARN_BYTES}-byte blocking threshold; split into narrower category buckets`,
     }));
   return [...emptyStateWarnings, ...headroomWarnings];
+}
+
+/** Days of notice before the harness audit fails a file for its review age. */
+const REVIEW_AGE_NOTICE_DAYS = 14;
+const MAX_REVIEW_AGE_EXAMPLES = 3;
+
+/**
+ * Give the first UTC date on which the harness audit fails a file for its review age.
+ *
+ * @param lastReviewed - valid YYYY-MM-DD review date
+ * @returns that date as YYYY-MM-DD
+ */
+function reviewAgeFailureDate(lastReviewed: string): string {
+  const failureDate = new Date(`${lastReviewed}T00:00:00Z`);
+  failureDate.setUTCDate(failureDate.getUTCDate() + REVIEW_AGE_LIMIT_DAYS + 1);
+  return failureDate.toISOString().slice(0, 10);
+}
+
+/**
+ * Warn when files in one directory are close to or past the review age the harness audit accepts.
+ * It stays a warning because a date passing with no code change must not fail a project's CI.
+ *
+ * @param section - one learning-loop directory with the review age of each file
+ * @returns one warning naming the oldest files, or an empty list when no review is due
+ */
+function collectReviewAgeWarnings(section: BucketSection): StatsWarning[] {
+  const dueReviews = section.buckets
+    .flatMap(({ path, lastReviewed, freshnessDays }) =>
+      // Without a readable review date there is no age to warn about. `checkBucketLastReviewed` reports missing and invalid dates.
+      lastReviewed !== null &&
+      freshnessDays !== null &&
+      freshnessDays > REVIEW_AGE_LIMIT_DAYS - REVIEW_AGE_NOTICE_DAYS
+        ? [{ path, lastReviewed, freshnessDays }]
+        : [],
+    )
+    .sort(
+      (left, right) =>
+        right.freshnessDays - left.freshnessDays ||
+        left.path.localeCompare(right.path),
+    );
+  if (dueReviews.length === 0) return [];
+
+  const examples = dueReviews
+    .slice(0, MAX_REVIEW_AGE_EXAMPLES)
+    .map(({ path, lastReviewed, freshnessDays }) => {
+      const failureDate = reviewAgeFailureDate(lastReviewed);
+      return freshnessDays > REVIEW_AGE_LIMIT_DAYS
+        ? `${posix.basename(path)} (overdue since ${failureDate})`
+        : `${posix.basename(path)} (harness audit fails from ${failureDate})`;
+    });
+  const omittedCount = dueReviews.length - examples.length;
+  const omittedSuffix = omittedCount > 0 ? `; +${omittedCount} more` : "";
+  const reviewLabel =
+    dueReviews.length === 1 ? "file needs a review" : "files need a review";
+  return [
+    {
+      file: section.path,
+      rule: "review-age",
+      message: `${section.path}: ${dueReviews.length} ${reviewLabel}: ${examples.join(", ")}${omittedSuffix}. Check the entries against current code, then update last_reviewed.`,
+    },
+  ];
 }
 
 const VALID_TRIGGER_PHASES = new Set(["READ", "SCOPE", "ACT", "VERIFY"]);
@@ -783,6 +847,8 @@ export function checkStats(report: StatsCheckInput): StatsCheckReport {
   const warnings = [
     ...collectWarnings(report.footguns),
     ...collectWarnings(report.lessons),
+    ...collectReviewAgeWarnings(report.footguns),
+    ...collectReviewAgeWarnings(report.lessons),
     ...collectMemoryQualityWarnings(learningLoopEntries),
     ...decisionWarnings,
     ...indexWarnings,

@@ -35,7 +35,10 @@ import {
   writeProjectFile,
 } from "./dashboard-server.helpers.js";
 import type { AgentId } from "../../src/cli/types.js";
-import { getHookSpec } from "../../src/cli/server/hooks-registry.js";
+import {
+  getHookSpec,
+  hookTemplatePath,
+} from "../../src/cli/server/hooks-registry.js";
 import {
   verifyDashboardAndCliSyncHistory,
   verifyDashboardCodexPreservation,
@@ -541,7 +544,7 @@ describe("dashboard /api/audit", () => {
         await writeProjectFile(
           project.root,
           `.goat-flow/hooks/${hookFile}`,
-          readFileSync(join(PROJECT_PATH, "workflow/hooks", hookFile), "utf8"),
+          readFileSync(hookTemplatePath(hookFile), "utf8"),
         );
       }
       // The selected project configures a launcher that records execution before delegating to the managed script. A passive per-agent audit must

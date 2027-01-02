@@ -12,8 +12,15 @@ import {
 import {
   getHookSpec,
   listHookSpecs,
+  hookTemplatePath,
 } from "../../../src/cli/server/hooks-registry.js";
 import { compareHooks } from "../../../src/cli/audit/check-drift-hooks.js";
+import { configuredGuardCommands } from "../../../src/cli/audit/check-agent-deny-runtime.js";
+import {
+  buildDenyRegistration,
+  buildHookRegistration,
+} from "../../../src/cli/facts/agent/hook-registration.js";
+import { prepareAgentHookState } from "../../../src/cli/server/agent-hook-writer.js";
 import type { DriftFinding } from "../../../src/cli/audit/types.js";
 import {
   AGENT_CHECKS,
@@ -34,6 +41,67 @@ import { join } from "node:path";
 import { applyHookState, checkHookRuntimeSmoke } from "../../src.js";
 import { withTempProject } from "../hook-registrar.helpers.js";
 
+describe("audit after Sync with same-named user hooks", () => {
+  const agent = PROFILES.codex;
+  const ids = ["deny-dangerous", "deny-git-mutations"] as const;
+  const custom = [
+    { type: "command", command: "node ./scripts/deny-dangerous.mjs" },
+    {
+      type: "command",
+      command: "node",
+      args: ["./scripts/deny-git-mutations.mjs"],
+    },
+  ];
+  const expected = ids.map((id) => `.goat-flow/hooks/${id}.mjs`);
+  let text = JSON.stringify({
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: custom }] },
+  });
+  for (const id of ids) {
+    const spec = getHookSpec(id);
+    assert.ok(spec);
+    text = prepareAgentHookState(text, agent, spec, true);
+  }
+  const groups = JSON.parse(text).hooks.PreToolUse;
+  it("preserves both the shell and argv user commands", () => {
+    assert.deepEqual(groups[0].hooks, custom);
+  });
+  for (const first of ["user", "managed"]) {
+    it(`selects only managed policies with the ${first} hooks first`, () => {
+      const installed = {
+        hooks: {
+          PreToolUse: first === "user" ? groups : [...groups].reverse(),
+        },
+      };
+      const paths = ids.map(
+        (id) => buildDenyRegistration(agent, installed, id).denyRegisteredPath,
+      );
+      assert.deepEqual(paths, expected);
+      const ctx = makeCtx({
+        fs: stubFS({ readFile: () => JSON.stringify(installed) }),
+      });
+      const commands = configuredGuardCommands(ctx, stubAgentFacts({ agent }));
+      assert.deepEqual(
+        commands.map((entry) => entry.scriptPath).sort(),
+        expected,
+      );
+    });
+  }
+
+  it("prefers the managed Stop hook even with redundant path separators", () => {
+    const hooks = [
+      { command: "node ./scripts/post-turn-safety.mjs" },
+      { command: "node ./.goat-flow/hooks/./post-turn-safety.mjs" },
+    ];
+    const facts = buildHookRegistration(agent, {
+      hooks: { Stop: [{ hooks }] },
+    });
+    assert.equal(
+      facts.postTurnRegisteredPath,
+      ".goat-flow/hooks/post-turn-safety.mjs",
+    );
+  });
+});
+
 describe("Copilot split-policy registration order", () => {
   const configPath = ".github/hooks/hooks.json";
   const template = JSON.parse(
@@ -52,9 +120,8 @@ describe("Copilot split-policy registration order", () => {
       readFile: (path) => {
         if (path === configPath) return installed;
         if (path.startsWith(".goat-flow/hooks/")) {
-          const sourcePath = resolve(
-            PROJECT_ROOT,
-            path.replace(".goat-flow/hooks/", "workflow/hooks/"),
+          const sourcePath = hookTemplatePath(
+            path.slice(".goat-flow/hooks/".length),
           );
           return existsSync(sourcePath)
             ? readFileSync(sourcePath, "utf8")
@@ -314,7 +381,7 @@ function installedGuardrailContent(
     listHookSpecs().flatMap((spec) => spec.scriptFiles),
   )) {
     files[`.goat-flow/hooks/${file}`] ??= readFileSync(
-      resolve(PROJECT_ROOT, "workflow/hooks", file),
+      hookTemplatePath(file),
       "utf8",
     );
   }

@@ -1,9 +1,19 @@
 ---
 category: verification-environment
-last_reviewed: 2026-12-17
+last_reviewed: 2027-01-02
 ---
 
 **Scope:** Whether the build, tree, or sandbox that produced the evidence is the one the claim is about - a published package standing in for local source, a mutation sandbox that is not the checkout, and suite results taken while another session writes the tree. What counts as proof in general is [verification.md](verification.md); what a test must establish is [verification-testing.md](verification-testing.md).
+
+## Lesson: Git can skip a successful patch replay under the repository scratchpad
+
+**Status:** active | **Created:** 2026-12-28 | **Evidence:** OBSERVED
+**Decision changed:** Before replaying a saved diff, check which repository Git sees and compare the patched files with the expected bytes.
+**Trigger phase:** VERIFY
+
+**Prevention:** From the replay folder, check `git rev-parse --show-toplevel`. Run `git apply` at the root of a disposable checkout or in an extracted tree outside any repository. Verify each target with `cmp` or a recorded hash. If a file stays unchanged, `git apply --verbose --check` can show which paths Git skipped.
+
+**What happened:** A Gruff trial replay extracted the original files under `.goat-flow/scratchpad/`. Both the check and apply commands exited zero. The copy of `workflow/skills/playbooks/gruff-code-quality.md` still matched the old guide. Git treated the scratch folder as a subdirectory of the surrounding checkout and skipped the paths in the diff. A fresh replay outside the checkout reproduced both guide files, both adapters and the two tests. Reversing the hook patch also restored all four original files.
 
 ## Lesson: Stryker sandboxes need local-state ignores and mutation-safe test selection
 
@@ -42,7 +52,7 @@ See `scripts/mutation-test.sh` (search: `test_filter`).
 **Severity:** CORRECTNESS
 **Decision changed:** In a checkout another session or verification command is writing to, prove attribution from the change set and the failure message before reporting a suite result as yours or as pre-existing.
 **Trigger phase:** VERIFY
-**Incident count:** 6 | **Latest occurrence:** 2026-10-10
+**Incident count:** 8 | **Latest occurrence:** 2027-01-02
 
 **Prevention:** Keep a written list of the files you actually edited; that list, not `git diff`, is your change set. Prove a failure is not yours by reading its assertion and showing it names a file outside that list, because a filename overlap proves nothing either way. Run the focused contracts covering your change as the gate you claim, and report any full-suite number separately with its attribution stated. Treat build commands that replace shared outputs such as `dist` as writers, and run package or archive tests only after those builds finish. Never `git stash` to isolate, because a second session can commit between the stash and the pop. Write contention on the same file is a different failure, covered by `.goat-flow/learning-loop/lessons/verification-environment.md` (search: `Parallel sessions need concurrency-safe file patterns`).
 
@@ -50,14 +60,13 @@ See `scripts/mutation-test.sh` (search: `test_filter`).
 
 **Root cause:** A whole-repo gate was used as proof of a scoped change. In a shared checkout the suite measures the tree rather than the diff, and `git status` and `git diff` describe that tree identically for every author, so neither separates authorship.
 
-**Recurrence 2026-08-23:** The no-schema gate used broad `src/cli` and `test` status as an ownership signal; it ran clean before the session wrote its decision, then a concurrent playbook batch made twelve paths appear dirty although the session had not edited them. Proof was narrowed to the exact paths owned by the session plus an all-diff search for checkpoint-schema vocabulary. `src/cli/audit/skill-docs-contract.ts` (search: `.goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md`), `workflow/skills/goat-plan/SKILL.md` (search: `mid-proof before switching modules`).
-**Recurrence 2026-08-24 (details not recorded):** Commit `aa7a1e54` set the count to 3 and the latest occurrence to 2026-08-24 while recording only the 2026-08-23 recurrence above.
-
-**Recurrence 2026-08-27:** Running `npm run build` and the packaged-hook canary concurrently let the build delete and recreate `dist` while the test archived the package, so the archive exposed the declared CLI path without its file and the combined run failed 91/92. The isolated canary after the build completed passed 2/2, proving verification-command interference rather than a package regression. `package.json` (search: `rmSync('dist'`), `test/integration/packaged-hook-install.test.ts` (search: `existsSync(declaredCliEntryPath)`).
-
-**Recurrence 2026-10-08:** I edited the Bash installer while a focused installer suite was still running. The local-settings repeat in `test/integration/setup-install-permission-convergence.test.ts` (search: `converges historical permissions once`) then exited with a Bash syntax error, although the final script passed `bash -n`. That mixed-revision run cannot verify the final source. Finish source edits before launching the suite and keep every executed script frozen until it exits; this applies to one session overlapping its own work as well as concurrent agents.
-
-**Recurrence 2026-10-10:** The first PR #67 preflight overlapped this session's installer-fixture edits. Its formatter and warning-ratchet test inspected intermediate files and failed on formatting and `size.file-length`, while later focused checks inspected the corrected bytes. Finish formatting and the targeted analyzer check, freeze the files, then rerun the full gate; retain the mixed run as a failure rather than final verification. Anchors: `scripts/preflight-checks.sh` (search: `Typecheck + build`) and `test/integration/gruff-warning-ratchet.test.ts` (search: `launches the installed analyzer through the production ratchet`).
+- **Recurrence 2026-08-23:** Another session changed twelve playbooks during a schema check. Check the session's exact paths and search the full diff for the retired vocabulary. See `src/cli/audit/skill-docs-contract.ts` (search: `.goat-flow/skill-docs/playbooks/writing-agent-facing-instructions.md`) and `workflow/skills/goat-plan/SKILL.md` (search: `mid-proof before switching modules`).
+- **Recurrence 2026-08-24:** Commit `aa7a1e54` counted a third incident. It recorded no details for that date.
+- **Recurrence 2026-08-27:** A build replaced `dist` during packaging. The archive lacked its declared CLI entry and one of 92 checks failed. Both canary checks passed after the build. See `package.json` (search: `rmSync('dist'`) and `test/integration/packaged-hook-install.test.ts` (search: `existsSync(declaredCliEntryPath)`).
+- **Recurrence 2026-10-08:** I edited the installer during the suite. The repeat install hit a Bash syntax error. The final script passed `bash -n`. Keep executed scripts stable until the suite finishes. See `test/integration/setup-install-permission-convergence.test.ts` (search: `converges historical permissions once`).
+- **Recurrence 2026-10-10:** The first preflight on PR #67 read unfinished fixtures. Formatting and `size.file-length` failed. Run both focused checks before preflight, then keep the files stable. See `scripts/preflight-checks.sh` (search: `Typecheck + build`) and `test/integration/gruff-warning-ratchet.test.ts` (search: `launches the installed analyzer through the production ratchet`).
+- **Recurrence 2027-01-02:** A concurrent edit to the test selection guide, its installed copy and the changelog overlapped preflight. Two installation tests failed. One reported changed inputs in `src/cli/install-command.ts` (search: `revalidateManagedInstallPreview`). Both suites passed all 31 tests in isolation. A shared changelog edit also invalidated the review snapshot. Preserve the other entry, take a fresh snapshot and repeat the full gate.
+- **Recurrence 2027-01-02:** I regenerated the launcher while the first installation suite was running. The saved Gruff opt-out test hit the stale file check in `src/cli/server/hook-operation.ts` (search: `revalidateAdmittedHookChange`). It passed in isolation once the generated files stopped changing. Keep the runtime stable through the last installation test.
 
 ---
 
@@ -65,7 +74,7 @@ See `scripts/mutation-test.sh` (search: `test_filter`).
 
 **Status:** active | **Created:** 2026-04-05
 **Severity:** INTEGRATION
-**Incident count:** 2 | **Latest occurrence:** 2026-11-06
+**Incident count:** 3 | **Latest occurrence:** 2026-12-25
 **Decision changed:** Before overlapping operations, compare their write sets and snapshot read sets. Serialize work on a shared file, and re-read immediately before a read-modify-write.
 **Trigger phase:** ACT
 **Caught at:** VERIFY
@@ -79,3 +88,5 @@ Treat a helper that snapshots a shared control record as owning that record unti
 **Root cause:** goat-flow was designed for single-agent sessions, so nothing serialises two appends to one bucket and a whole-file write from a stale read silently discards the other session's entry.
 
 **Recurrence 2026-11-06:** An offline hook rehearsal matched all five checks, but the host started a transport recorder before the rehearsal wrapper exited. Both used the same capture record. The recorder changed it between the wrapper's snapshots, and the wrapper rejected the phase with `Capture record changed during the phase`. No provider task ran and no one-use claim was spent. Preserve the failed receipt and require a fresh serialized rehearsal rather than granting the gate from the inner result. `AGENTS.md` (search: `Stop-the-line`) owns the recovery rule.
+
+**Recurrence 2026-12-25:** A trial patch passed every check on a copy of the code from the evening before. Overnight, another session committed an entry that cites a line which the patch replaces, so two preflight rows failed on the current code. A copy is a snapshot too: repeat `npm run check:touched` and preflight on the current commit before you hand over a patch. The entry is `.goat-flow/learning-loop/footguns/hook-performance.md` (search: `tsx-cache-$(id -u)`).

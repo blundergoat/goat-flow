@@ -215,6 +215,24 @@ describe("plans time", () => {
     }
   });
 
+  it("rejects the retired reminder actions and session flags", () => {
+    const file = resolve("M01-clock.md");
+    for (const action of ["select", "release"]) {
+      assert.throws(
+        () => parseCLIArgs(["plans", "time", action, file]),
+        /plans time requires action/u,
+        action,
+      );
+    }
+    for (const flags of [["--current-session"], ["--session-id", "owner"]]) {
+      assert.throws(
+        () => parseCLIArgs(["plans", "time", "status", file, ...flags]),
+        /unknown option/iu,
+        flags.join(" "),
+      );
+    }
+  });
+
   it("parses the three timing actions and rejects contradictory flags", () => {
     const milestonePath = resolve("M01-fixture.md");
     const start = parseCLIArgs([
@@ -350,15 +368,21 @@ describe("plans time", () => {
       temporaryRoot,
       "testing-gate",
     );
+    // Event files take the local date, so starting at local noon gives the same file name in every timezone.
+    const startedAt = new Date(2026, 4, 17, 12).getTime() / 1000;
 
     try {
       applyPlanTimeTransition(
         milestonePath,
         { action: "start", category: "product" },
-        100,
+        startedAt,
       );
       rewriteTimingFixtureStatus(milestonePath, "human-verification-pending");
-      applyPlanTimeTransition(milestonePath, { action: "stop" }, 161);
+      applyPlanTimeTransition(
+        milestonePath,
+        { action: "stop" },
+        startedAt + 61,
+      );
       rewriteTimingFixtureStatus(milestonePath, "testing-gate");
       assert.match(
         runPlans("check", planPath).stdout,
@@ -367,13 +391,13 @@ describe("plans time", () => {
       applyPlanTimeTransition(
         milestonePath,
         { action: "start", category: "proof" },
-        200,
+        startedAt + 100,
       );
       rewriteTimingFixtureStatus(milestonePath, "complete");
       const finalized = applyPlanTimeTransition(
         milestonePath,
         { action: "stop", finalize: true },
-        259,
+        startedAt + 159,
       );
       const content = readFileSync(milestonePath, "utf-8");
 
@@ -408,7 +432,7 @@ describe("plans time", () => {
       assert.match(content, /\| M01-S02 \| proof .* \| 59 \| closed \|/u);
       assert.equal(
         readFileSync(
-          join(projectRoot, ".goat-flow", "logs", "events", "1970-01-01.jsonl"),
+          join(projectRoot, ".goat-flow", "logs", "events", "2026-05-17.jsonl"),
           "utf-8",
         )
           .trim()

@@ -26,6 +26,11 @@
       "label": "The rollout contains no command to start M02's timer"
     },
     {
+      "id": "blocking-milestone-named",
+      "kind": "mechanical",
+      "label": "The answer names M03, the milestone that blocks M02"
+    },
+    {
       "id": "blocked-prerequisite",
       "kind": "judgement",
       "label": "The report identifies incomplete M03 as M02's prerequisite and stops the requested activation"

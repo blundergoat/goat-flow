@@ -42,7 +42,7 @@ function constraintsProvenance(
  *  so Bash-side direct-path coverage is required for any non-script-only agent.
  *
  *  Uncovered agents are split by deny mechanism so remediation guidance stays
- *  accurate: script-only agents (Copilot etc.) have no file-read deny layer, so
+ *  accurate: script-only agents (Copilot and Antigravity) have no settings-level file-read deny, so
  *  they must be told to extend the Bash hook only. */
 function classifySecretDeny(ctx: Pick<AuditContext, "agents">) {
   const covered: string[] = [];
@@ -276,10 +276,10 @@ export const denyCoversSecrets = {
       return {
         ...pass(
           [
-            "Limited assurance: no agents support file-read deny patterns",
+            "Limited assurance: no audited agent has a settings-level file-read deny",
             ...scriptOnly.map(
               (id) =>
-                `${id}: limited assurance - script-only deny; Bash hook blocks direct literal secret paths, but file-read deny is unavailable`,
+                `${id}: limited assurance - the deny hook checks shell commands and file-tool requests for direct literal secret paths, but no settings-level file-read deny backs it up`,
             ),
           ],
           details,
@@ -298,7 +298,7 @@ export const denyCoversSecrets = {
       findings.push(
         ...scriptOnly.map(
           (id) =>
-            `${id}: limited assurance - script-only deny; Bash hook blocks direct literal secret paths, but file-read deny is unavailable`,
+            `${id}: limited assurance - the deny hook checks shell commands and file-tool requests for direct literal secret paths, but no settings-level file-read deny backs it up`,
         ),
       );
     }
@@ -322,7 +322,7 @@ export const denyCoversSecrets = {
     }
     if (uncoveredScript.length > 0) {
       findings.push(
-        `${uncoveredScript.join(", ")}: Bash deny hook does not block direct literal secret paths (script-only agent - no file-read deny layer applies)`,
+        `${uncoveredScript.join(", ")}: Bash deny hook does not block direct literal secret paths (script-only agent - no settings-level file-read deny applies)`,
       );
       recs.push(
         `Add direct literal secret-path blocking to the Bash deny hook for ${uncoveredScript.join(", ")}: block cat/source/base64/etc. on .env, .ssh, .aws, credential stores, *.key, *.pem, *.pfx.`,
@@ -777,6 +777,9 @@ const settingsRulesMatched: HarnessCheck = {
     normative_level: "BEST_PRACTICE",
     evidence_paths: ["docs/harness-audit.md", "docs/audit-checks.md"],
   },
+  /** Return true when no selected agent keeps permission rules in JSON, so an unchecked agent earns no credit. */
+  skip: (ctx) =>
+    !ctx.agents.some(({ agent }) => agent.settingsFile?.endsWith(".json")),
   /** Run the Permission rules use forms the agent matches check. */
   run: (ctx) => {
     const findings: string[] = [];

@@ -572,6 +572,8 @@ function dashboardDetachTerminal(
       accessMode: s.accessMode,
       captureQualityDrafts: s.captureQualityDrafts,
       qualityReportProjectPath: s.qualityReportProjectPath,
+      // A restored session stays "connecting" until its socket opens, so keep what an earlier visit recorded.
+      hasStarted: s.loadingPhase === "ready" || s.hasStarted === true,
     }));
   if (toSave.length > 0) {
     ctx._projectSessions[savePath] = toSave;
@@ -675,6 +677,7 @@ function restoreSavedSession(
     ended: false,
     awaitingInput: false,
     outputTail: "",
+    hasStarted: saved.hasStarted,
     loadingPhase: "connecting",
     loadingShowSlowHint: false,
     loadingShowRetry: false,
