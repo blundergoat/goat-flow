@@ -1,6 +1,6 @@
 ---
 category: multi-agent
-last_reviewed: 2026-09-05
+last_reviewed: 2027-01-02
 ---
 
 ## Pattern: Multi-agent critique - how to run it effectively
@@ -9,9 +9,9 @@ last_reviewed: 2026-09-05
 
 **Approach:**
 1. Give each reviewer the same prompt. Don't share prior reviews - contamination defeats independence.
-2. Use different models, not just different instances. Each family has its own systematic blind spots; among the supported runners (`src/cli/audit/drift-values.ts`, search: `KNOWN_AGENT_IDS`) that means one each of Codex, Antigravity, and Copilot beside Claude rather than three Claudes.
-3. Synthesize and verify after each review. Track first-discovery per finding and dispute false claims with source evidence before accepting them; expect 15-20% of claims per review to need verification.
-4. Stop when score variance drops. Consecutive reviews clustering in a tight band means coverage is probably adequate; wide variance means major categories are still being missed.
+2. Use different models, not just different instances. Each family has its own systematic blind spots, and a review counts towards model diversity only when you know which model ran it; among the supported runners (`src/cli/audit/drift-values.ts`, search: `KNOWN_AGENT_IDS`) that means one each of Codex, Antigravity, and Copilot beside Claude rather than three Claudes.
+3. Synthesize and verify after each review. Track first-discovery per finding. Check every claim that could change the conclusion against its source before accepting it; no fixed share of claims is safe to skip.
+4. Stop when the verified findings and the coverage of the requested scope support the decision, not when scores agree. Similar scores do not prove that coverage is adequate: `.goat-flow/learning-loop/lessons/review-feedback.md` (search: `Similar reviewer scores`).
 
 **Sweet spot by task type:**
 - Routine PR or module review: 1, maybe 2 if high-stakes

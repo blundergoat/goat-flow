@@ -1,6 +1,6 @@
 ---
 category: workflow
-last_reviewed: 2026-12-12
+last_reviewed: 2027-01-02
 ---
 
 ## Pattern: Phase-boundary PR template for oversize work
@@ -15,17 +15,21 @@ last_reviewed: 2026-12-12
 
 **Context:** Adding or changing a deny hook rule for an external CLI with subcommands, inherited flags, or pipeline use.
 
-**Approach:** Before syncing hook mirrors, write paired block and allow tests that cover the command grammar, not only the incident command. For each recognised option record whether it stands alone, consumes the next value, accepts an attached short value, or accepts an equals value, and verify that table against the installed CLI's `--help` or manual before coding. Cover direct forms, flags before and after subcommands, short forms, supported wrappers, pipeline consumers, API write methods, and read-only controls; probe overlapping short and long options directly. Run ShellCheck and the canonical full self-test before copying, then require byte parity and the installed full self-test.
+**Approach:** Before you generate the hook runtime, write paired block and allow tests that cover the command grammar, not only the incident command. For each recognised option record whether it stands alone, consumes the next value, accepts an attached short value, or accepts an equals value, and verify that table against the installed CLI's `--help` or manual before coding. Cover direct forms, flags before and after subcommands, short forms, supported wrappers, pipeline consumers, API write methods, and read-only controls; probe overlapping short and long options directly. Edit the rule in `src/hooks/`, then run `npm run generate:hook-runtime`, which writes the framework and installed copies. In the goat-flow repository, run both framework guards with `--self-test=full`. Then run both installed guards with `--self-test=smoke`; an installed project holds only the smoke set, so `--self-test=full` exits 1 there. `.goat-flow/skill-docs/playbooks/hook-policy-testing.md` (search: `Changing the rules`) has the commands. ShellCheck applies only to Bash files.
 
-**Evidence (ACTUAL_MEASURED, 2026-08-10):** GNU Parallel's `--halt` was first treated as a standalone flag although the manual defines a required value, and a Bash short-option glob shadowed `--rcfile`; ShellCheck exposed the overlap, and direct probes showed the first correction still missed `-c` and `-cl`. Anchors: `src/hooks/policy-words.mts` (search: `--halt`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `A short option bundle containing`), `workflow/hooks/deny-dangerous/corpus.json` (search: `parallel halt value before`).
+**Evidence (ACTUAL_MEASURED, 2026-08-10):** In the Bash guard, GNU Parallel's `--halt` was first treated as a standalone flag although the manual defines a required value, and a Bash short-option glob shadowed `--rcfile`; ShellCheck exposed the overlap, and direct probes showed the first correction still missed `-c` and `-cl`. Anchors: `src/hooks/policy-words.mts` (search: `--halt`), `test/fixtures/hooks-bash/workflow/hooks/deny-dangerous/patterns-shell.sh` (search: `A short option bundle containing`), `workflow/hooks/deny-dangerous/corpus.json` (search: `parallel halt value before`).
 
 ## Pattern: Dry-run readiness belongs beside the command
 
 **Context:** A command can write files, launch terminals, mutate harness config, or ask an agent to act.
 
-**Approach:** Give the command its own dry-run or readiness output. Share the admission checks and planning code with execution so the preview identifies the same blockers and remedies. List the exact paths and actions. Keep secrets, raw prompts, scrollback and file contents out of the report.
+**Approach:** Give the command its own dry-run or readiness output. Share the admission checks and planning code with execution so the preview identifies the same blockers and remedies. List the exact paths and actions, and name any work the preview leaves out. Keep secrets, raw prompts, scrollback and file contents out of the report.
 
-In `src/cli/install-command.ts` (search: `async function installManagedFiles`, `function dryRunInstallPreview`), preview and apply use the same plan and overwrite authority. The dry run returns before installer writes. See `test/integration/setup-install-preview.test.ts` (search: `blocks a changed template over a local edit until the user supplies force`) for both outcomes. The learning-loop scaffold also checks the proposed entry before writing in `src/cli/learn-scaffold.ts` (search: `Dry-run performs every check above`).
+In `src/cli/install-command.ts` (search: `async function installManagedFiles`, `function dryRunInstallPreview`), preview and apply use the same plan and overwrite authority. The dry run returns before installer writes. See `test/integration/setup-install-preview.test.ts` (search: `blocks a changed template over a local edit until the user supplies force`) for both outcomes.
+
+That preview does not cover everything. It omits the old skill folders that `--clean-deprecated` removes and the path moves from versions before 1.9: `docs/cli.md` (search: `deprecated skill folders`). The code for both is in `src/cli/installer/apply.ts` (search: `if (!options.upgrade) migrateInstallerDirectories`) and `src/cli/installer/apply.ts` (search: `if (options.cleanDeprecated)`).
+
+The learning-loop scaffold also checks the proposed entry before writing in `src/cli/learn-scaffold.ts` (search: `Dry-run performs every check above`).
 
 ## Pattern: Skill-playbook structural template
 
