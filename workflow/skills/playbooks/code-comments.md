@@ -118,7 +118,7 @@ export function resolveExportDirectory(
 }
 ```
 
-## Doc Comments and Tags (tiers 1 and 4)
+## Doc Comments and Tags (rules 1 and 4)
 
 Rule 1 of the standard says when a doc comment is needed and how long its description may be. Reserve PHP file-level PHPDoc for classless scripts, bootstrap/config, or generated entry files; module-oriented languages use a file/module comment when that is the useful boundary.
 
@@ -147,7 +147,7 @@ Before a requested width sweep, measure the longest existing comment line to che
 - Use bullets only when points are genuinely enumerable. A longer block may use one or two lead lines, a blank, then one lead line and 3-5 bullets.
 - Shape serves meaning: never cut a qualifier, limitation, tenancy rule, or user consequence to meet the layout.
 
-## Context Comments (tier 3)
+## Context Comments (rule 3)
 
 Rule 3 of the standard applies to `if`, loops, chained transformations, null/empty fallbacks, `else`, `switch` / `case`, `match`, ternaries, and default returns.
 

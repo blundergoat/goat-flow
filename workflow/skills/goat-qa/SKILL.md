@@ -1,6 +1,6 @@
 ---
 name: goat-qa
-description: "Use when running existing tests, evaluating coverage gaps, planning test strategy, assessing testing risk for code changes, or verifying that an applied fix works."
+description: "Use when running existing tests, evaluating coverage gaps, planning test strategy, planning or running manual tests of a change, assessing testing risk for code changes, or verifying that an applied fix works."
 goat-flow-skill-version: "1.22.0"
 ---
 # /goat-qa
@@ -138,7 +138,7 @@ For CRITICAL items with no coverage, annotate why: new path / missed coverage on
 
 Map each expectation to its code path. Intent-code gaps are undertested-risk candidates.
 
-**BLOCKING GATE (auto-released on explicit test-plan intent):** Run Existing-Test Execution and the Candidate Disproval Pass. For a person, send the Short Reply from `references/output-templates.md` and ask once: full evidence, a testing plan, or adjust first? Headless runs get the full Phase 2 report and still stop here. An explicit request for a test plan or what to test, or a sub-agent run, makes this a CHECKPOINT: continue. After the plan, suggest `/goat-plan`.
+**BLOCKING GATE (auto-released on explicit test-plan intent):** Run Existing-Test Execution and the Candidate Disproval Pass. For a person, send the Short Reply from `references/output-templates.md` and ask once: full evidence, a testing plan, or adjust first? Headless runs get the full Phase 2 report and still stop here. An explicit request for a test plan or what to test, or a sub-agent run, makes this a CHECKPOINT: continue. After the plan, offer to write its tests outside this skill. Suggest `/goat-plan` only when that work needs several milestones.
 
 **Illustrative scenario - input/output shape only; never evidence.**
 
@@ -212,9 +212,9 @@ Rank each behaviour row by `Risk × uncovered fraction` within its matrix tier: 
 
 **Illustrative scenario - input/output shape only; never evidence.**
 
-**Worked Audit example:** Read tests, not filenames: integration coverage can make a file PARTIAL-BEHAVIOURAL. Classify `<target-project>/src/content-check.ts` as NONE only after checking unit, integration, and exported-symbol references.
+**Worked Audit example:** Read tests, not filenames: integration coverage can make a behaviour PARTIAL-BEHAVIOURAL. Classify a behaviour in `<target-project>/src/content-check.ts` as NONE only after checking unit, integration, and exported-symbol references.
 
-**BLOCKING GATE:** Run the Candidate Disproval Pass, then present the gap report and Refuted Candidates. Wait for human decision before generating a testing plan response. Create no plan file unless separately approved. After approval, preserve the A4 tiers in the Audit post-gate template in `references/output-templates.md`.
+**BLOCKING GATE:** Run the Candidate Disproval Pass, then present the gap report and Refuted Candidates. Wait for human decision before generating a testing plan response. Create no plan file unless separately approved. After approval, preserve the A4 tiers in the Audit post-gate template in `references/output-templates.md`. After that plan, offer to write its tests as Phase 2 does.
 
 ## Regression Guard Mode
 
@@ -229,4 +229,4 @@ After a verified fix, cite its source; define the human-readable invariants; com
 
 ## Output Format
 
-After analysis, read `references/output-templates.md` and select only the template matching the mode and gate reached. Do not load the reference during intake; the phase bodies above define analysis and gate behaviour.
+After analysis, read `references/output-templates.md` and select only the template matching the mode and gate reached. Do not load the reference during intake.
